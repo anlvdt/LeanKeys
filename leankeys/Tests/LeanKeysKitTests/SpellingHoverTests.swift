@@ -82,8 +82,10 @@ final class SpellingHoverTests: XCTestCase {
         var canSetText = true
         var setTextCalls = 0
         var setSelections: [NSRange] = []
+        var onRead: (() -> Void)?
         init(text: String, sel: NSRange) { self.text = text; self.sel = sel }
         func string(in range: NSRange) -> String? {
+            onRead?()
             let ns = text as NSString
             guard range.location >= 0, NSMaxRange(range) <= ns.length else { return nil }
             return ns.substring(with: range)
@@ -109,7 +111,7 @@ final class SpellingHoverTests: XCTestCase {
     func testReplaceWritesAndRestoresCaret() {
         let ax = FakeAX(text: "Tôi khogn biết", sel: NSRange(location: 14, length: 0))
         var typed: [String] = []
-        let outcome = SpellingReplacer.replace(wordMark, with: "không", access: ax, settle: 0) { typed.append($0) }
+        let outcome = SpellingReplacer.replace(wordMark, with: "không", access: ax, settle: 0) { typed.append($0); return true }
         XCTAssertEqual(outcome, .written)
         XCTAssertEqual(ax.text, "Tôi không biết")
         XCTAssertEqual(ax.sel, NSRange(location: 14, length: 0))
@@ -119,8 +121,8 @@ final class SpellingHoverTests: XCTestCase {
     func testReplaceRefusesWhenTextChanged() {
         let ax = FakeAX(text: "Tôi khong biết", sel: NSRange(location: 14, length: 0))
         var typed: [String] = []
-        let outcome = SpellingReplacer.replace(wordMark, with: "không", access: ax, settle: 0) { typed.append($0) }
-        XCTAssertEqual(outcome, .failed)
+        let outcome = SpellingReplacer.replace(wordMark, with: "không", access: ax, settle: 0) { typed.append($0); return true }
+        XCTAssertEqual(outcome, .stale)
         XCTAssertEqual(ax.setTextCalls, 0)
         XCTAssertTrue(ax.setSelections.isEmpty)
         XCTAssertTrue(typed.isEmpty)
@@ -130,16 +132,54 @@ final class SpellingHoverTests: XCTestCase {
         let ax = FakeAX(text: "Tôi khogn biết", sel: NSRange(location: 14, length: 0))
         ax.canSetText = false
         var typed: [String] = []
-        let outcome = SpellingReplacer.replace(wordMark, with: "không", access: ax, settle: 0) { typed.append($0) }
+        let outcome = SpellingReplacer.replace(wordMark, with: "không", access: ax, settle: 0) { text in
+            typed.append(text)
+            ax.text = (ax.text as NSString).replacingCharacters(in: ax.sel, with: text)  // the app took the keys
+            return true
+        }
         XCTAssertEqual(outcome, .typed)
         XCTAssertEqual(typed, ["không"])
+        XCTAssertEqual(ax.sel, NSRange(location: 14, length: 0))
+    }
+
+    func testTypedPathFailsWhenReadBackShowsNoChange() {
+        let ax = FakeAX(text: "Tôi khogn biết", sel: NSRange(location: 14, length: 0))
+        ax.canSetText = false
+        let outcome = SpellingReplacer.replace(wordMark, with: "không", access: ax, settle: 0) { _ in true }  // typed, nothing happened
+        XCTAssertEqual(outcome, .failed)
+        XCTAssertEqual(ax.text, "Tôi khogn biết")
+        XCTAssertEqual(ax.sel, NSRange(location: 14, length: 0))  // original selection given back
+    }
+
+    func testTypedPathRetriesForSlowApp() {
+        let ax = FakeAX(text: "Tôi khogn biết", sel: NSRange(location: 14, length: 0))
+        ax.canSetText = false
+        var readsAfterTyping = -1
+        ax.onRead = {
+            guard readsAfterTyping >= 0 else { return }
+            readsAfterTyping += 1
+            if readsAfterTyping == 2 { ax.text = "Tôi không biết" }  // appears only on the retry
+        }
+        let outcome = SpellingReplacer.replace(wordMark, with: "không", access: ax, settle: 0) { _ in
+            readsAfterTyping = 0
+            return true
+        }
+        XCTAssertEqual(outcome, .typed)
+    }
+
+    func testFallbackReturningFalseFails() {
+        let ax = FakeAX(text: "Tôi khogn biết", sel: NSRange(location: 14, length: 0))
+        ax.canSetText = false
+        let outcome = SpellingReplacer.replace(wordMark, with: "không", access: ax, settle: 0) { _ in false }
+        XCTAssertEqual(outcome, .failed)
+        XCTAssertEqual(ax.sel, NSRange(location: 14, length: 0))
     }
 
     func testReplaceFailsWhenSelectionCannotBeSet() {
         let ax = FakeAX(text: "Tôi khogn biết", sel: NSRange(location: 14, length: 0))
         ax.canSetSelection = false
         var typed: [String] = []
-        let outcome = SpellingReplacer.replace(wordMark, with: "không", access: ax, settle: 0) { typed.append($0) }
+        let outcome = SpellingReplacer.replace(wordMark, with: "không", access: ax, settle: 0) { typed.append($0); return true }
         XCTAssertEqual(outcome, .failed)
         XCTAssertEqual(ax.setTextCalls, 0)
         XCTAssertTrue(typed.isEmpty)

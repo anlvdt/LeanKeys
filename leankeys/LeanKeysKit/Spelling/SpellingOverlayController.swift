@@ -218,7 +218,12 @@ public final class SpellingOverlayController {
         scanQueue.async { [weak self] in
             let outcome = SpellingReplacer.replace(mark, with: correction, access: AXElementTextAccess(element: field.element)) { text in
                 // The normal injection path types over the selected word. Synchronous so the caret restore comes after.
-                DispatchQueue.main.sync { self?.inject?(0, Array(text)) }
+                // `inject` has no result, so a refusal (passthrough) is caught by the replacer's read-back instead.
+                DispatchQueue.main.sync {
+                    guard let inject = self?.inject else { return false }
+                    inject(0, Array(text))
+                    return true
+                }
             }
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
@@ -227,11 +232,12 @@ public final class SpellingOverlayController {
                     switch outcome {
                     case .written: line = "[spell] replace ok"
                     case .typed: line = "[spell] replace=typed"
+                    case .stale: line = "[spell] replace=stale role=\(field.role)"
                     case .failed: line = "[spell] replace=fail role=\(field.role)"
                     }
                     DebugLog.appendLine(line + "\n")
                 }
-                if outcome != .failed {
+                if outcome == .written || outcome == .typed {
                     // The text changed under Vikey: forget the word and drop the mirror's pending text (not learned).
                     self.router?.resetWordAfterPrediction(deleteCount: 0, inserted: [])
                     self.router?.mirror.discard()
