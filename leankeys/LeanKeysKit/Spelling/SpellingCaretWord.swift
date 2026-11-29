@@ -26,6 +26,8 @@ public struct SpellingCaretWord: Equatable {
             word.insert(last, at: word.startIndex)
             rest = rest.dropLast()
         }
+        // A tail of `gov.vn ` or `an@vidu.vn `: the run follows a break that is not whitespace.
+        guard rest.isEmpty || rest.last!.isWhitespace else { return nil }
         return word.count >= 2 ? SpellingCaretWord(word: word, trailing: trailing) : nil
     }
 }

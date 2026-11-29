@@ -53,6 +53,30 @@ final class SpellingCaretTests: XCTestCase {
         XCTAssertNil(SpellingCaretWord.find(currentWord: "", typedTail: "khogn    "), "more than three break characters")
     }
 
+    func testUrlAndEmailTailsAreNotChecked() {
+        XCTAssertNil(SpellingCaretWord.find(currentWord: "", typedTail: "gov.vn "))
+        XCTAssertNil(SpellingCaretWord.find(currentWord: "", typedTail: "an@vidu.vn "))
+        XCTAssertEqual(SpellingCaretWord.find(currentWord: "", typedTail: "đi khogn, "),
+                       SpellingCaretWord(word: "khogn", trailing: ", "))
+    }
+
+    func testRowAfterCommaKeepsTheBreak() {
+        let (c, router, done) = make()
+        defer { done() }
+        for ch in "khogn, " { router.mirror.typed(ch) }
+        refresh(c, router, afterSpace: true)
+        XCTAssertEqual(c.currentCandidates.first?.deleteCount, 7)
+        XCTAssertEqual(c.currentCandidates.first?.insertion, "không, ")
+    }
+
+    func testWordAfterDotIsNotCheckedMidWord() {
+        let (c, router, done) = make(wrong: ["vnn"], guesses: ["vnn": ["vân"]])
+        defer { done() }
+        for ch in "gov.vnn" { router.mirror.typed(ch) }
+        refresh(c, router, afterSpace: false)
+        XCTAssertFalse(c.isVisible)
+    }
+
     func testCorrectionRowsReplaceCompletionsWhenWordIsWrong() {
         let (c, router, done) = make()
         defer { done() }

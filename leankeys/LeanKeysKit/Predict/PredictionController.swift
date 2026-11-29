@@ -359,7 +359,7 @@ public final class PredictionController: ObservableObject {
     /// Correction rows for the word at the caret; empty when spelling is off, the word is fine, or it has no guesses.
     /// Main thread: NSSpellChecker is asked here, and `SpellingChecker` caches its answers.
     private func correctionRows(router: EngineRouter, isVietnamese: Bool) -> [PredictionCandidate] {
-        guard spellingEnabled, let spelling,
+        guard spellingEnabled, let spelling, !router.mirror.currentWordFollowsBreak,
               let found = SpellingCaretWord.find(currentWord: router.mirror.currentWord,
                                                  typedTail: router.mirror.typedTail) else { return [] }
         let triggers = Set(shortcutsProvider().map { $0.trigger.lowercased() })
