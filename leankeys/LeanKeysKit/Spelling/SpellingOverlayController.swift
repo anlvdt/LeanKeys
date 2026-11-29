@@ -40,7 +40,7 @@ public final class SpellingOverlayController {
     private var hover = SpellingHover()
     private var hoverTimer: Timer?
     /// The clickable correction list (separate from the prediction panel's instance).
-    private let hoverPanel = CandidatePanelController()
+    private let hoverPanel = CandidatePanelController(hint: nil)  // clicks only: no key hint
 
     init() {}
 

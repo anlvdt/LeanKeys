@@ -67,7 +67,12 @@ public final class CandidatePanelController {
         return panel.frame.contains(point)
     }
 
-    public init() {}
+    /// The key hint under the rows; nil shows none (the spelling hover list takes only clicks).
+    public let hintText: String?
+
+    public init(hint: String? = CandidatePanelController.hint) {
+        hintText = hint
+    }
 
     /// Row text: the typed part (`deleteCount` leading characters of `display`) regular, the rest bold.
     static func attributedRow(_ c: PredictionCandidate) -> NSAttributedString {
@@ -237,11 +242,11 @@ public final class CandidatePanelController {
             r.onClick = { [weak self] in self?.onAccept(i) }
             return r
         }
-        let hint = NSTextField(labelWithString: Self.hint)
+        let hint = NSTextField(labelWithString: hintText ?? "")
         hint.font = .systemFont(ofSize: 10)
         hint.textColor = .tertiaryLabelColor
 
-        let stack = NSStackView(views: rowViews + [hint])
+        let stack = NSStackView(views: rowViews + (hintText == nil ? [] : [hint]))
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 1

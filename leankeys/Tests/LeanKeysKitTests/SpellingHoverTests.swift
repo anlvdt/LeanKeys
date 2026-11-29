@@ -215,4 +215,10 @@ final class SpellingHoverTests: XCTestCase {
         hover.reset()
         XCTAssertFalse(hover.isShowing(0))
     }
+
+    /// The hover list takes only clicks, so it shows no key hint; the caret list keeps its hint.
+    func testHoverListHasNoKeyHint() {
+        XCTAssertNil(CandidatePanelController(hint: nil).hintText)
+        XCTAssertEqual(CandidatePanelController().hintText, CandidatePanelController.hint)
+    }
 }
