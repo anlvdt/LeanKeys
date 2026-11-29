@@ -75,6 +75,7 @@ public enum InjectionTuning {
         guard let name, let bundleID, let t = tuned[name] else { return nil }
         if t.apps.contains(bundleID) { return t }
         if name == "slow:code", CodeApps.isVSCodeFamily(bundleID) { return t }
+        if name == "emptyChar:browser", AppKind.isChromiumBrowser(bundleID: bundleID) { return t }
         return nil
     }
 
@@ -184,20 +185,11 @@ extension BrowserEditorInjection {
 }
 
 extension BrowserEditorInjection {
-    private static let electronLock = NSLock()
-    private static var electronApps: [String: Bool] = [:]
-
-    /// Whether the app ships Electron, cached per bundle ID: only those (and browsers) are asked for DOM classes,
-    /// so Terminal, Xcode or TextEdit never pay for the extra Accessibility query.
+    /// Whether the app ships Electron (`AppKind.isElectron`: Codex renames the framework), cached per bundle ID:
+    /// only those (and browsers) are asked for DOM classes, so Terminal, Xcode or TextEdit never pay for the extra
+    /// Accessibility query.
     public static func isElectronApp(bundleID: String) -> Bool {
-        if let known = electronLock.withLock({ electronApps[bundleID] }) { return known }
-        var electron = false
-        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
-            let framework = url.appendingPathComponent("Contents/Frameworks/Electron Framework.framework")
-            electron = FileManager.default.fileExists(atPath: framework.path)
-        }
-        electronLock.withLock { electronApps[bundleID] = electron }
-        return electron
+        AppKind.isElectron(bundleID: bundleID)
     }
 }
 
