@@ -107,6 +107,21 @@ final class SpellingCaretTests: XCTestCase {
         XCTAssertEqual(c.currentCandidates.first?.insertion, "không ")
     }
 
+    func testCorrectWordOnCacheMissDoesNotRefreshTwice() {
+        let (c, router, done) = make()
+        defer { done() }
+        for ch in "không " { router.mirror.typed(ch) }
+        c.refreshNow(router: router, bundleID: "com.apple.TextEdit", isVietnamese: true, atWordStartAfterSpace: true)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        XCTAssertEqual(c.refreshRunCount, 1)
+        let (c2, router2, done2) = make()
+        defer { done2() }
+        for ch in "khogn " { router2.mirror.typed(ch) }
+        c2.refreshNow(router: router2, bundleID: "com.apple.TextEdit", isVietnamese: true, atWordStartAfterSpace: true)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        XCTAssertEqual(c2.refreshRunCount, 2, "a wrong word reruns once with the answer")
+    }
+
     func testLookupResultAfterAnotherKeyIsDropped() {
         let (c, router, done) = make()
         defer { done() }

@@ -84,8 +84,9 @@ public final class SpellingChecker {
     private let oracle: SpellingOracle
     private let keepWord: (String) -> Bool
     private let kept: SpellingKeptWords
-    /// False when the Vietnamese dictionary is missing: the checker then answers nil for every word.
-    private let available: Bool
+    /// False when the Vietnamese dictionary is missing: the checker then answers nil for every word. Unknown (nil)
+    /// until the first background lookup asks the oracle, so building the checker costs the main thread nothing.
+    private var available: Bool?
     private let lock = NSLock()
     private var cache: [String: Verdict] = [:]
 
@@ -95,7 +96,6 @@ public final class SpellingChecker {
         self.oracle = oracle
         self.keepWord = keepWord
         self.kept = kept
-        self.available = oracle.hasVietnamese
     }
 
     /// What the cache alone knows about a word, without ever calling the oracle or waiting for the lock.
@@ -120,22 +120,29 @@ public final class SpellingChecker {
     /// nil when the word is not wrong; the corrections (up to 3, possibly none) when it is. May call the oracle and
     /// wait for the lock: not for the main thread (use `cachedCorrections` there).
     public func corrections(for word: String, context: SpellingContext) -> [String]? {
-        guard !isSkipped(word, context: context) else { return nil }
+        lock.lock()
+        let isAvailable = available ?? oracle.hasVietnamese
+        available = isAvailable
+        lock.unlock()
+        guard !isSkipped(word, context: context, available: isAvailable) else { return nil }
         return build(word, verdict: lookup(word), context: context)
     }
 
     /// Main-thread variant: never calls the oracle, and a held lock counts as a miss.
     public func cachedCorrections(for word: String, context: SpellingContext) -> CachedLookup {
-        guard !isSkipped(word, context: context) else { return .hit(nil) }
         guard lock.try() else { return .miss }
+        let isAvailable = available
         let verdict = cache[word]
         lock.unlock()
+        // Availability unknown yet: the first background lookup finds out.
+        guard let isAvailable else { return .miss }
+        guard !isSkipped(word, context: context, available: isAvailable) else { return .hit(nil) }
         guard let verdict else { return .miss }
         return .hit(build(word, verdict: verdict, context: context))
     }
 
     /// Words that are never checked: not a candidate token, no dictionary, or allowed by a list.
-    private func isSkipped(_ word: String, context: SpellingContext) -> Bool {
+    private func isSkipped(_ word: String, context: SpellingContext, available: Bool) -> Bool {
         guard available, Self.isCandidateToken(word) else { return true }
         return keepWord(word) || Self.properNouns.contains(word.lowercased()) || kept.contains(word)
             || context.extraAllowed(word)

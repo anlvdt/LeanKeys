@@ -67,6 +67,8 @@ public final class PredictionController: ObservableObject {
     private var refreshToken: UInt64 = 0
     /// Bumped by every key, accept and hide: a spelling lookup that returns after any of them is dropped.
     private var spellGeneration: UInt64 = 0
+    /// Test aid: how many refreshes got past the guards.
+    private(set) var refreshRunCount = 0
     private var cachedTriggers: (at: CFAbsoluteTime, set: Set<String>)?
     private var navigator = SuggestionListNavigator()
     private var trace = PredictionTrace()
@@ -274,6 +276,7 @@ public final class PredictionController: ObservableObject {
             return
         }
 
+        refreshRunCount += 1
         trace.refreshStarted()
         let currentWord = router.mirror.currentWord
         let previousWords = router.mirror.recentWordsBeforeCurrent
@@ -431,7 +434,8 @@ public final class PredictionController: ObservableObject {
             let generation = spellGeneration
             let word = found.word
             spellLookupQueue.async { [weak self] in
-                _ = spelling.corrections(for: word, context: context)
+                // A correct word needs no rerun: predictions stay exactly as the first pass made them.
+                guard spelling.corrections(for: word, context: context) != nil else { return }
                 DispatchQueue.main.async {
                     guard let self, self.spellGeneration == generation else { return }
                     onMiss()
