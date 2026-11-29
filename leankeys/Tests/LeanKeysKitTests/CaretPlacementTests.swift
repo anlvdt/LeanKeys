@@ -1,3 +1,4 @@
+import ApplicationServices
 import CoreGraphics
 @testable import LeanKeysKit
 import XCTest
@@ -160,5 +161,74 @@ final class CaretPlacementTests: XCTestCase {
                                                      displays: [primary, right])
         XCTAssertEqual(o.x, 1728 + 1920 - 260 - 8)
         XCTAssertTrue(right.visible.contains(CGRect(origin: o, size: panel)))
+    }
+
+    // MARK: - Codex (Electron ProseMirror) losing its caret mid-text
+
+    /// Codex's prompt box, 2026-11-29: the range answer is always (0,1117,0,0); the text-marker answer is the caret
+    /// (1373,980,0,23) with text, the whole line (633,977,998,29) when empty, and about 1 read in 20 right after an
+    /// edit nothing at all. Without a caret the list went to the box's left edge, while the caret was at the end.
+    private let codexBox = CGRect(x: 633, y: 977, width: 998, height: 57)
+    private let codexCaret = CGRect(x: 1373, y: 980, width: 0, height: 23)
+    private let zeroRange = CGRect(x: 0, y: 1117, width: 0, height: 0)
+
+    private func codex(marker: CGRect?, location: Int?, memory: CaretLocator.CaretMemory) -> CaretLocator.CaretAnchor? {
+        CaretLocator.anchor(role: "AXTextArea", rangeBounds: zeroRange, markerBounds: { marker }, elementFrame: codexBox,
+                            screens: screens, primaryScreenHeight: screenH, caretLocation: location, memory: memory)
+    }
+
+    func testCodexLostCaretMidTextUsesTheRecentCaret() {
+        let memory = CaretLocator.CaretMemory(seenCaret: true, recent: codexCaret)
+        for marker in [nil, CGRect(x: 633, y: 977, width: 998, height: 29)] {
+            XCTAssertEqual(codex(marker: marker, location: 77, memory: memory),
+                           CaretLocator.CaretAnchor(rect: cocoa(codexCaret), isFieldFallback: false))
+        }
+    }
+
+    func testCodexLostCaretWithNoRecentCaretHidesTheList() {
+        XCTAssertNil(codex(marker: nil, location: 77, memory: CaretLocator.CaretMemory(seenCaret: true, recent: nil)))
+    }
+
+    func testFieldThatNeverShowedACaretKeepsTheFieldFallback() {
+        let a = codex(marker: nil, location: 77, memory: CaretLocator.CaretMemory())
+        XCTAssertEqual(a?.isFieldFallback, true)
+        XCTAssertEqual(a?.rect, cocoa(CGRect(x: 645, y: 1014, width: 2, height: 20)))
+    }
+
+    func testCaretAtTheStartKeepsTheFieldFallback() {
+        // Empty box (whole-line marker) or caret at 0: the left edge is where the caret is.
+        let memory = CaretLocator.CaretMemory(seenCaret: true, recent: codexCaret)
+        for location in [0, nil] as [Int?] {
+            XCTAssertEqual(codex(marker: CGRect(x: 633, y: 977, width: 998, height: 29), location: location,
+                                 memory: memory)?.isFieldFallback, true)
+        }
+    }
+
+    func testAReportedCaretWinsOverTheRecentOne() {
+        let now = CGRect(x: 1400, y: 980, width: 0, height: 23)
+        XCTAssertEqual(codex(marker: now, location: 78, memory: CaretLocator.CaretMemory(seenCaret: true, recent: codexCaret)),
+                       CaretLocator.CaretAnchor(rect: cocoa(now), isFieldFallback: false))
+    }
+
+    func testRecentCaretOutsideTheFieldIsNotUsed() {
+        // The box moved or another field took its place: an old caret that is not inside it is no anchor.
+        let memory = CaretLocator.CaretMemory(seenCaret: true, recent: CGRect(x: 100, y: 200, width: 0, height: 23))
+        XCTAssertNil(codex(marker: nil, location: 77, memory: memory))
+    }
+
+    func testCaretMemoryIsPerElementAndExpires() {
+        let store = CaretLocator.CaretMemoryStore()
+        let a = AXUIElementCreateApplication(1), b = AXUIElementCreateApplication(2)
+        XCTAssertFalse(store.recall(element: a, now: 10).seenCaret)
+        store.remember(element: a, quartz: codexCaret, now: 10)
+        XCTAssertEqual(store.recall(element: a, now: 11).recent, codexCaret)
+        XCTAssertFalse(store.recall(element: b, now: 11).seenCaret)
+        let old = store.recall(element: a, now: 10 + CaretLocator.recentCaretLifetime + 0.1)
+        XCTAssertTrue(old.seenCaret)
+        XCTAssertNil(old.recent)
+    }
+
+    func testQuartzCocoaRoundTrip() {
+        XCTAssertEqual(CaretLocator.quartzRect(fromCocoa: cocoa(codexCaret), primaryScreenHeight: screenH), codexCaret)
     }
 }
