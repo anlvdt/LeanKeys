@@ -109,4 +109,13 @@ final class SpellingScanTests: XCTestCase {
         XCTAssertEqual(SpellingOverlayController.logLine(words: 120, wrong: 3, ms: 6.2, role: "AXTextArea"),
                        "[spell] scan words=120 wrong=3 ms=6.2 role=AXTextArea")
     }
+
+    func testPlausibleDropsWrappedWordRect() {
+        let line = mark(CGRect(x: 120, y: 230, width: 40, height: 18))
+        let wrapped = mark(CGRect(x: 120, y: 230, width: 300, height: 36))
+        let kept = SpellingScan.plausible([line, line, wrapped, line], elementFrame: field, screens: [screen])
+        XCTAssertEqual(kept, [line, line, line])
+        // Not a bad answer: a wrapped rect among few still leaves the rest drawn.
+        XCTAssertEqual(SpellingScan.plausible([line, line, wrapped], elementFrame: field, screens: [screen]), [line, line])
+    }
 }

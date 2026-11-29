@@ -55,7 +55,15 @@ public enum SpellingScan {
     public static func plausible(_ marks: [SpellingMark], elementFrame: CGRect, screens: [CGRect]) -> [SpellingMark] {
         let good = marks.filter { isPlausible($0.rect, elementFrame: elementFrame, screens: screens) }
         let bad = marks.count - good.count
-        return bad * 2 > marks.count ? [] : good
+        guard bad * 2 <= marks.count else { return [] }
+        // A word wrapped across two lines answers one tall rect: a wave along its bottom would sit under the wrong
+        // line. Such rects (over 1.6 times the median height) are dropped one by one; they do not count as bad
+        // answers above, since a wrapped word is a normal thing and says nothing about the app's trustworthiness.
+        let heights = good.map(\.rect.height).sorted()
+        guard !heights.isEmpty else { return [] }
+        let median = heights.count % 2 == 1 ? heights[heights.count / 2]
+            : (heights[heights.count / 2 - 1] + heights[heights.count / 2]) / 2
+        return good.filter { $0.rect.height <= median * 1.6 }
     }
 
     static func isPlausible(_ rect: CGRect, elementFrame: CGRect, screens: [CGRect]) -> Bool {

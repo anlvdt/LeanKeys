@@ -118,10 +118,10 @@ public final class SpellingOverlayController {
 
     // MARK: - Scan
 
-    private func scheduleScan(after delay: TimeInterval) {
+    private func scheduleScan(after delay: TimeInterval, retried: Bool = false) {
         pendingScan?.cancel()
         let tokenNow = currentToken()
-        let work = DispatchWorkItem { [weak self] in self?.beginScan(token: tokenNow, retried: false) }
+        let work = DispatchWorkItem { [weak self] in self?.beginScan(token: tokenNow, retried: retried) }
         pendingScan = work
         DispatchQueue.main.asyncAfter(deadline: .now() + max(0, delay), execute: work)
     }
@@ -156,19 +156,22 @@ public final class SpellingOverlayController {
             if DebugLog.isOn {
                 DebugLog.appendLine(Self.logLine(words: words, wrong: wrong, ms: ms, role: field.role) + "\n")
             }
+            // Still the same field, in the same place? Checked here, off the main thread (bounded AX calls).
+            let unchanged = scanToken == self.currentToken() && SpellingFieldReader.isStillFocused(field)
+                && SpellingFieldReader.currentFrame(of: field).map { Self.sameFrame($0, field.frame) } == true
             DispatchQueue.main.async { [weak self] in
-                self?.finishScan(token: scanToken, field: field, marks: drawable, retried: retried)
+                self?.finishScan(token: scanToken, field: field, marks: drawable, unchanged: unchanged, retried: retried)
             }
         }
     }
 
-    /// Main thread. Draws only when the field is still the one that was read, where it was read.
-    private func finishScan(token scanToken: UInt64, field: SpellingField, marks drawable: [SpellingMark], retried: Bool) {
+    /// Main thread, no Accessibility: compares tokens and draws. `unchanged` is the scan queue's last look at the field.
+    private func finishScan(token scanToken: UInt64, field: SpellingField, marks drawable: [SpellingMark],
+                            unchanged: Bool, retried: Bool) {
         guard scanToken == currentToken(), isEnabled, PredictionController.shared.spellingEnabled else { return }
-        guard SpellingFieldReader.isStillFocused(field) else { return }
-        guard let now = SpellingFieldReader.currentFrame(of: field), Self.sameFrame(now, field.frame) else {
-            // The field moved or resized since the scan: scan again once, never draw the stale rects.
-            if !retried { beginScan(token: scanToken, retried: true) }
+        guard unchanged else {
+            // The field moved, resized or lost focus since the scan: scan again once, never draw the stale rects.
+            if !retried { scheduleScan(after: 0, retried: true) }
             return
         }
         guard !drawable.isEmpty else { return }
