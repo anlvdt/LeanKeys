@@ -10,6 +10,8 @@ public enum PredictionKind: Equatable {
     case sentence
     /// An expansion from the user's Gõ Tắt table.
     case shortcut
+    /// A spelling correction of the word at the caret (replaces the word, trailing breaks kept).
+    case correction
 }
 
 /// One candidate shown in the floating prediction bar (max 3).
