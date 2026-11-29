@@ -2251,6 +2251,7 @@ private func detectMethod() -> (InjectionMethod, (UInt32, UInt32, UInt32)) {
         return cached(.slow, (8000, 15000, 8000), "slow:outlook")
     }
 
+    if CodeApps.isVSCodeFamily(bundleId) { return cached(.slow, (8000, 25000, 8000), "slow:code") } // LEANKEYS-HOOK: engine-dispatch (VS Code and forks: Cursor, Kiro, Qoder, Windsurf, Antigravity IDE)
     // Electron apps - higher delays for Monaco editor
     if bundleId == "com.todesktop.230313mzl4w4u92" {
         return cached(.slow, (8000, 15000, 8000), "slow:claude")

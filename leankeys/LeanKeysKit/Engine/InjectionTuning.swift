@@ -68,10 +68,14 @@ public enum InjectionTuning {
         ]),
     ]
 
-    /// The tuning for detection `name` in app `bundleID`, or nil when either is not tuned.
+    /// The tuning for detection `name` in app `bundleID`, or nil when either is not tuned. VS Code's forks share
+    /// its `slow:code` tuning (`CodeApps.isVSCodeFamily`): before 2026-11-29 Cursor's real ID was missing (the list
+    /// had "com.todesktop.cursor"), so Cursor kept 8/15/8 ms.
     public static func tuning(for name: String?, bundleID: String?) -> Tuned? {
-        guard let name, let bundleID, let t = tuned[name], t.apps.contains(bundleID) else { return nil }
-        return t
+        guard let name, let bundleID, let t = tuned[name] else { return nil }
+        if t.apps.contains(bundleID) { return t }
+        if name == "slow:code", CodeApps.isVSCodeFamily(bundleID) { return t }
+        return nil
     }
 
     /// The settle for `c` after an edit made under detection `name` in `bundleID`: the user's class override
