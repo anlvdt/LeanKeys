@@ -60,7 +60,7 @@ Ghi ảnh sáng và tối vào `docs/ui/`. Xem từng ảnh đã đổi. Nếu c
 
 ## Nhật ký gỡ lỗi
 
-- Bật trong Cài đặt → Nâng cao → Nhật ký gỡ lỗi.
+- Bật trong Cài đặt › Nâng cao › Nhật ký gỡ lỗi.
 - Tệp ở `~/Library/Logs/LeanKeys/debug.log` (quyền 0600) và không chứa chữ gõ. Tắt công tắc là tệp bị xoá.
 - Bỏ qua mục `/tmp/gonhanh_debug.log` trong `docs/code-standards.md` (tài liệu của Gõ Nhanh). LeanKeys không ghi tệp đó.
 

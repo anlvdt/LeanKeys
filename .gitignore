@@ -81,4 +81,6 @@ tools/mixbench/gn/target/
 .signing/
 *.p12
 tools/webbench/results/
+# Local agent notes and backups of learned typing data (never commit)
+/.superpowers/
 # LEANKEYS-HOOK-END

@@ -242,4 +242,14 @@ final class PrivacyDefaultsTests: XCTestCase {
         XCTAssertTrue(personal.nextWordContinuations(after: ["báo", "cáo"]).isEmpty)
         XCTAssertTrue(personal.wordCompletions(matching: "xyz").isEmpty)
     }
+
+    /// "Gõ tiếng Việt trong terminal" is off on a fresh install: every terminal passes keys straight through, so a
+    /// `sudo` or `ssh` password typed there is never turned into Vietnamese (README, "Không đụng tới mật khẩu").
+    func testFreshInstallTypesNoVietnameseInTerminals() {
+        XCTAssertTrue(KeyPassthrough.vietnameseTerminals(defaults: defaults).isEmpty)
+        for terminal in CodeApps.terminals {
+            XCTAssertEqual(KeyPassthrough.reason(bundleID: terminal, focused: nil, defaults: defaults), "terminal",
+                           "\(terminal) types Vietnamese on a fresh install")
+        }
+    }
 }

@@ -260,8 +260,12 @@ public final class LearnedNames: LearnedNameLookup {
                     }
                 }
             }
+            // The erase leaves the store empty, which is the saved state wanted here. Scheduling a save as well would
+            // race the erase: when it finishes first, `persistent` is already true and an empty snapshot gets written.
+            notifyChange()
+        } else {
+            didChange()
         }
-        didChange()
     }
 
     /// Waits for queued saves, for tests.
@@ -341,6 +345,10 @@ public final class LearnedNames: LearnedNameLookup {
 
     private func didChange() {
         scheduleSave()
+        notifyChange()
+    }
+
+    private func notifyChange() {
         DispatchQueue.main.async { [weak self] in self?.onChange?() }
     }
 
