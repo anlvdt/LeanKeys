@@ -110,12 +110,14 @@ final class SpellingScanTests: XCTestCase {
                        "[spell] scan words=120 wrong=3 ms=6.2 role=AXTextArea")
     }
 
-    func testPlausibleDropsWrappedWordRect() {
-        let line = mark(CGRect(x: 120, y: 230, width: 40, height: 18))
-        let wrapped = mark(CGRect(x: 120, y: 230, width: 300, height: 36))
-        let kept = SpellingScan.plausible([line, line, wrapped, line], elementFrame: field, screens: [screen])
-        XCTAssertEqual(kept, [line, line, line])
-        // Not a bad answer: a wrapped rect among few still leaves the rest drawn.
-        XCTAssertEqual(SpellingScan.plausible([line, line, wrapped], elementFrame: field, screens: [screen]), [line, line])
+    func testIsWrapped() {
+        let first = CGRect(x: 120, y: 230, width: 40, height: 18)
+        XCTAssertFalse(SpellingScan.isWrapped(first: first, last: CGRect(x: 150, y: 231, width: 8, height: 18)))
+        XCTAssertTrue(SpellingScan.isWrapped(first: first, last: CGRect(x: 20, y: 250, width: 8, height: 18)))
+        XCTAssertFalse(SpellingScan.isWrapped(first: first, last: .zero))
+        XCTAssertFalse(SpellingScan.isWrapped(first: .zero, last: first))
+        // A zero rect is implausible (counted as bad by `plausible`), never "wrapped".
+        let line = mark(first.offsetBy(dx: 0, dy: 0))
+        XCTAssertEqual(SpellingScan.plausible([line, mark(.zero), mark(.zero)], elementFrame: field, screens: [screen]), [])
     }
 }

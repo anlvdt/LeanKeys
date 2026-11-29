@@ -56,14 +56,16 @@ public enum SpellingScan {
         let good = marks.filter { isPlausible($0.rect, elementFrame: elementFrame, screens: screens) }
         let bad = marks.count - good.count
         guard bad * 2 <= marks.count else { return [] }
-        // A word wrapped across two lines answers one tall rect: a wave along its bottom would sit under the wrong
-        // line. Such rects (over 1.6 times the median height) are dropped one by one; they do not count as bad
-        // answers above, since a wrapped word is a normal thing and says nothing about the app's trustworthiness.
-        let heights = good.map(\.rect.height).sorted()
-        guard !heights.isEmpty else { return [] }
-        let median = heights.count % 2 == 1 ? heights[heights.count / 2]
-            : (heights[heights.count / 2 - 1] + heights[heights.count / 2]) / 2
-        return good.filter { $0.rect.height <= median * 1.6 }
+        return good
+    }
+
+    /// A word split across two lines: the rects of its first and last character start on different lines (their top
+    /// edges differ by more than half the first character's height). Such a word has no single place for a wave, so
+    /// the caller drops it; that is not a bad answer from the app. A zero or missing rect is not "wrapped": it is
+    /// implausible, and `plausible` counts it as bad.
+    public static func isWrapped(first: CGRect, last: CGRect) -> Bool {
+        guard first.height > 0, last.height > 0 else { return false }
+        return abs(last.minY - first.minY) > first.height / 2
     }
 
     static func isPlausible(_ rect: CGRect, elementFrame: CGRect, screens: [CGRect]) -> Bool {

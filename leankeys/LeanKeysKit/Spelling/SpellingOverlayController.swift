@@ -146,11 +146,24 @@ public final class SpellingOverlayController {
             let words = SpellingScan.wordCount(in: field.text)
             let wrong = found.count
             var overBudget = false
+            var wrapped = Set<Int>()
             for i in found.indices {
                 if scanToken != self.currentToken() { return }
                 if CFAbsoluteTimeGetCurrent() - started > Self.boundsBudget { overBudget = true; break }
-                found[i].rect = SpellingFieldReader.bounds(for: found[i].range, in: field) ?? .zero
+                let ns = found[i].word as NSString
+                let firstLen = ns.rangeOfComposedCharacterSequence(at: 0).length
+                let lastRange = ns.rangeOfComposedCharacterSequence(at: ns.length - 1)
+                let first = SpellingFieldReader.bounds(for: NSRange(location: found[i].range.location, length: firstLen),
+                                                       in: field)
+                let last = SpellingFieldReader.bounds(for: NSRange(location: found[i].range.location + lastRange.location,
+                                                                   length: lastRange.length), in: field)
+                let whole = SpellingFieldReader.bounds(for: found[i].range, in: field)
+                guard let first, let last, let whole else { continue }  // rect stays .zero: implausible
+                if SpellingScan.isWrapped(first: first, last: last) { wrapped.insert(i); continue }
+                found[i].rect = whole
             }
+            // A wrapped word has no single line for a wave: dropped, and not counted as a bad answer.
+            found = found.enumerated().filter { !wrapped.contains($0.offset) }.map(\.element)
             let drawable = overBudget ? [] : SpellingScan.plausible(found, elementFrame: field.frame, screens: screens)
             let ms = (CFAbsoluteTimeGetCurrent() - started) * 1000
             if DebugLog.isOn {
