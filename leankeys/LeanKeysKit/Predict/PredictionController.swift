@@ -313,6 +313,7 @@ public final class PredictionController: ObservableObject {
                 self.trace.axResolved(ms: axMs)
                 self.lastAnchor = resolved
                 self.lastAnchorTime = CFAbsoluteTimeGetCurrent()
+                // No believable caret (CaretLocator rejects bogus rects and tall fields): hide, never show it far away.
                 guard let resolved else {
                     self.pending = nil
                     self.panel.hide()
