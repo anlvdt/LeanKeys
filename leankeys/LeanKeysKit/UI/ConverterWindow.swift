@@ -137,6 +137,9 @@ final class ConverterModel: ObservableObject {
         if panel.runModal() == .OK { outputFolder = panel.url }
     }
 
+    /// Files not converted yet (a finished file is not converted again).
+    var pendingCount: Int { files.filter { if case .done = $0.state { return false }; return true }.count }
+
     func convertFiles() {
         let conversion = conversion
         let folder = outputFolder
@@ -191,7 +194,7 @@ struct ConverterView: View {
 
     private var options: some View {
         HStack(spacing: 10) {
-            Text("Từ")
+            Text("Từ").fixedSize()
             Picker("Từ", selection: $model.source) {
                 Text("Tự nhận bảng mã").tag(VietnameseConversion.Source.auto)
                 Text("Unicode").tag(VietnameseConversion.Source.unicode)
@@ -201,11 +204,11 @@ struct ConverterView: View {
                 }
             }
             .labelsHidden()
-            .frame(width: 200)
+            .frame(minWidth: 150, maxWidth: 200)
             Button(action: model.swap) { Image(systemName: "arrow.left.arrow.right") }
                 .help("Đổi chiều chuyển")
                 .accessibilityLabel(Text("Đổi chiều chuyển"))
-            Text("Sang")
+            Text("Sang").fixedSize()
             Picker("Sang", selection: $model.target) {
                 Text("Unicode").tag(VietnameseCharset?.none)
                 Divider()
@@ -301,9 +304,10 @@ struct ConverterView: View {
                 if model.outputFolder != nil { Button("Cạnh tệp gốc") { model.outputFolder = nil } }
                 Spacer()
                 if model.converting { ProgressView().controlSize(.small) }
-                Button("Chuyển \(model.files.count) tệp", action: model.convertFiles)
+                Button(model.pendingCount == 0 && !model.files.isEmpty ? "Đã chuyển xong" : "Chuyển \(model.pendingCount) tệp",
+                       action: model.convertFiles)
                     .keyboardShortcut(.return, modifiers: .command)
-                    .disabled(model.files.isEmpty || model.converting)
+                    .disabled(model.pendingCount == 0 || model.converting)
             }
         }
     }
