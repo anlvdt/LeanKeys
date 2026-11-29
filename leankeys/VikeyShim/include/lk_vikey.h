@@ -124,6 +124,10 @@ int lk_vikey_completions(int vietnamese, const char* prefix, char out[][32], int
 // Call on the key-handling thread only.
 int lk_vikey_render_telex(const char* letters, uint16_t* out, int maxOut);
 
+// 1 when `lowerAscii` (lowercase, accents removed) is in Vikey's KeepWords list (words people really type: ntn, cta,
+// brands), which auto-correct never changes. Binary search; safe with NULL. Any thread.
+int lk_vikey_is_keep_word(const char* lowerAscii);
+
 #ifdef __cplusplus
 }
 #endif

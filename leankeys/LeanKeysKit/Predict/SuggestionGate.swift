@@ -62,6 +62,9 @@ public enum SuggestionGate {
     }
 
     public static func apply(_ rows: [PredictionCandidate], phase: PredictionPhase, query: PredictionQuery) -> [PredictionCandidate] {
+        // Spelling corrections skip the keystroke-saving rules (they fix a word, not save keys); up to 3, alone.
+        let corrections = rows.filter { $0.kind == .correction }
+        if !corrections.isEmpty { return Array(corrections.prefix(SpellingChecker.maxCorrections)) }
         let typed = query.currentWord.precomposedStringWithCanonicalMapping.lowercased()
         let kept = rows.filter { c in
             if c.kind == .shortcut { return true } // the user's own Gõ Tắt: always worth showing

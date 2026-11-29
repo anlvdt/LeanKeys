@@ -239,7 +239,10 @@ public final class UndoLearning: ObservableObject {
     /// After each key Vikey handled: takes the shim's undo event, if any, and records it unless learning is off or
     /// the user is typing somewhere excluded. The event is always taken, so a skipped one never lingers.
     func afterPress(engine: VikeyEngine) {
-        guard let undo = engine.takeUndo(), learning, let probe = includedProbe() else { return }
+        guard let undo = engine.takeUndo() else { return }
+        // Memory only, and before the learning switch: the spelling check must leave a word the user chose to keep.
+        Self.noteKeptWord(kind: undo.kind, reverse: undo.reverse, before: undo.before)
+        guard learning, let probe = includedProbe() else { return }
         switch undo.kind {
         case 0:
             record(probe) { [book] in book.record(before: undo.before, previous: undo.previous, reverse: undo.reverse) }
@@ -254,6 +257,13 @@ public final class UndoLearning: ObservableObject {
         default:
             return
         }
+    }
+
+    /// A ⌫⌫ undo of Vikey's fix (kind 0, not reversed) means the user wants `before` as typed: the spelling check
+    /// stops flagging it this session. Kept in memory only, whether or not "Nhớ từ bạn sửa" is on.
+    static func noteKeptWord(kind: Int32, reverse: Bool, before: String) {
+        guard kind == 0, !reverse else { return }
+        SpellingKeptWords.shared.keep(before)
     }
 
     // MARK: Capitalisation (spec 17.1)

@@ -7,6 +7,7 @@
 #include <unordered_set>
 #include <utility>
 #include <vector>
+#include "KeepWords.inc"
 
 extern vKeyHookState HookState;   // Engine.cpp: the engine's output for the last key
 
@@ -1636,4 +1637,15 @@ int lk_vikey_render_telex(const char* letters, uint16_t* out, int maxOut) {
     return renderedLen;
 }
 
+}
+
+// Same binary search as TouchModel::shouldCorrect over the generated KeepWords list.
+int lk_vikey_is_keep_word(const char* lowerAscii) {
+    if (!lowerAscii || !*lowerAscii) return 0;
+    for (int lo = 0, hi = kKeepWordsCount - 1; lo <= hi; ) {
+        int mid = (lo + hi) / 2, cmp = strcmp(kKeepWords[mid], lowerAscii);
+        if (cmp == 0) return 1;
+        if (cmp < 0) lo = mid + 1; else hi = mid - 1;
+    }
+    return 0;
 }

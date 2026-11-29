@@ -1920,7 +1920,7 @@ private func keyboardCallback(
 
 // LEANKEYS-HOOK-BEGIN: engine-dispatch
 private func schedulePredictionRefresh(keyCode: UInt16) {
-    guard PredictionController.shared.enabled else { return }
+    guard PredictionController.shared.wantsRefresh else { return }
     let bundleID = DetectionCache.bundleID ?? NSWorkspace.shared.frontmostApplication?.bundleIdentifier
     PredictionController.shared.scheduleRefresh(
         router: .shared,

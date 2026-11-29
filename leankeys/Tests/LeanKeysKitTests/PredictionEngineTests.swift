@@ -239,10 +239,13 @@ final class PredictionEngineTests: XCTestCase {
             PredictionQuery(previousWords: [], currentWord: "impr", followsNonSpaceBreak: false, atWordStartAfterSpace: false, isVietnamese: false),
         ]
         for q in queries { _ = engine.predict(q) }
+        // CPU time of this thread, not wall-clock time: on a loaded machine (other processes on every core) the
+        // scheduler preempts the test and wall time rose to 0.54–1.14 ms a query, while the engine's own work did not
+        // change. Idle machine: 0.14–0.22 ms a query either way.
         let iterations = 50
-        let t0 = CFAbsoluteTimeGetCurrent()
+        let t0 = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
         for _ in 0..<iterations { for q in queries { _ = engine.predict(q) } }
-        let avgMs = (CFAbsoluteTimeGetCurrent() - t0) * 1000.0 / Double(iterations * queries.count)
+        let avgMs = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - t0) / 1_000_000 / Double(iterations * queries.count)
         print("PredictionEngine avg latency: \(String(format: "%.4f", avgMs)) ms/query")
         XCTAssertLessThan(avgMs, 0.5, "Prediction runs on the event-tap thread: keep each query under 0.5 ms")
     }
