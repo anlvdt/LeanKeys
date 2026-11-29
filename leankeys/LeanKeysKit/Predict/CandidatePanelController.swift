@@ -144,33 +144,65 @@ public final class CandidatePanelController {
         panel.orderOut(nil)
     }
 
+    /// One display in Cocoa coordinates: its whole `frame` and the `visible` part (without menu bar and Dock).
+    public struct Display: Equatable {
+        public let frame: CGRect
+        public let visible: CGRect
+        public init(frame: CGRect, visible: CGRect) {
+            self.frame = frame
+            self.visible = visible
+        }
+
+        public static var current: [Display] { NSScreen.screens.map { Display(frame: $0.frame, visible: $0.visibleFrame) } }
+    }
+
+    /// Same as `panelOrigin(panelSize:caretRect:displays:)`, each rect being both a display's frame and visible part.
+    public static func panelOrigin(panelSize: CGSize, caretRect: CGRect, screens: [CGRect]) -> CGPoint {
+        panelOrigin(panelSize: panelSize, caretRect: caretRect, displays: screens.map { Display(frame: $0, visible: $0) })
+    }
+
     /// Computes panel origin in Cocoa coordinates: below caret by default, flipping above if near screen bottom,
-    /// and clamped horizontally inside the containing screen's `visibleFrame`.
-    public static func panelOrigin(panelSize: CGSize, caretRect: CGRect, screens: [CGRect] = NSScreen.screens.map(\.visibleFrame)) -> CGPoint {
+    /// and clamped inside the caret's display's visible frame.
+    ///
+    /// The display is the one whose whole frame holds the caret (so a caret in a secondary display's menu-bar or Dock
+    /// strip stays on that display), else the nearest one; never simply the first display.
+    public static func panelOrigin(panelSize: CGSize, caretRect: CGRect, displays: [Display] = Display.current) -> CGPoint {
         let gap: CGFloat = 6
-        let screenFrame = screens.first(where: { $0.contains(CGPoint(x: caretRect.midX, y: caretRect.midY)) })
-            ?? screens.first
-            ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let margin: CGFloat = 8
+        let screenFrame = display(for: caretRect, in: displays)?.visible ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
 
         var x = caretRect.minX
-        if x + panelSize.width > screenFrame.maxX - 8 {
-            x = screenFrame.maxX - panelSize.width - 8
+        if x + panelSize.width > screenFrame.maxX - margin {
+            x = screenFrame.maxX - panelSize.width - margin
         }
-        if x < screenFrame.minX + 8 {
-            x = screenFrame.minX + 8
+        if x < screenFrame.minX + margin {
+            x = screenFrame.minX + margin
         }
 
+        let minY = screenFrame.minY + margin
+        let maxY = screenFrame.maxY - panelSize.height - margin
         let belowY = caretRect.minY - panelSize.height - gap
         let aboveY = caretRect.maxY + gap
         let y: CGFloat
-        if belowY >= screenFrame.minY + 8 {
+        if belowY >= minY, belowY <= maxY {
             y = belowY
-        } else if aboveY + panelSize.height <= screenFrame.maxY - 8 {
+        } else if aboveY >= minY, aboveY <= maxY {
             y = aboveY
         } else {
-            y = max(screenFrame.minY + 8, min(belowY, screenFrame.maxY - panelSize.height - 8))
+            y = max(minY, min(belowY, maxY))
         }
         return CGPoint(x: round(x), y: round(y))
+    }
+
+    static func display(for caretRect: CGRect, in displays: [Display]) -> Display? {
+        let p = CGPoint(x: caretRect.midX, y: caretRect.midY)
+        if let hit = displays.first(where: { $0.frame.insetBy(dx: -1, dy: -1).contains(p) }) { return hit }
+        func distance(_ r: CGRect) -> CGFloat {
+            let dx = max(r.minX - p.x, 0, p.x - r.maxX)
+            let dy = max(r.minY - p.y, 0, p.y - r.maxY)
+            return dx * dx + dy * dy
+        }
+        return displays.min { distance($0.frame) < distance($1.frame) }
     }
 
     private func ensurePanel() {
