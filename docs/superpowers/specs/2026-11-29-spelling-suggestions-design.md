@@ -195,3 +195,24 @@ Không ghi chữ, chỉ ghi số đếm và thời gian, ví dụ `[spell] scan 
 - Tên class và file cụ thể. Hệ số 300 ms của rê chuột và giới hạn 50 từ, nếu đo thấy cần chỉnh.
 - `NSSpellChecker` chạy ở luồng nào (main hay `axQueue`). Chọn sau khi đo, miễn là luồng phím không phải đợi.
 - Cách vẽ vạch lượn sóng.
+
+## Đã thử trên app thật (2026-11-29, bản dev 1.17-dev, commit 4d65ac4)
+
+Trước khi thử đã sao lưu `~/Library/Application Support/LeanKeys/*` và clipboard. Thử xong đã khôi phục bản 1.16 và dữ liệu (`cmp` khớp từng file), clipboard không đổi.
+
+**TextEdit (file thử riêng):**
+- Gạch đỏ đúng 4 từ sai: `khogn`, `trơif`, `Teh`, `tiêngd`. Vạch nằm sát dưới chữ.
+- Không gạch dòng đúng "Ngày mai … team mình review PR của Nguyễn Văn An".
+- Một lần quét: `words=25 wrong=4 ms=113.6`. Quét lại sau khi thay: `ms=7.7`.
+- Rê chuột lên `khogn` thì danh sách hiện: không, shogun, khoản.
+- Bấm "không" thì từ được thay qua Trợ năng (`[spell] replace ok`) và chỉ còn 3 vạch.
+
+**Chưa thử được:**
+- Danh sách sửa ở con trỏ khi gõ phím thật.
+  - Phím của `agent-desktop press` đi thẳng vào tiến trình đích, không qua LeanKeys.
+  - Phím gửi ở mức HID thì rơi vào cửa sổ khác: Antigravity tự lên trước. Tôi đã dừng thử ngay.
+- Safari, Chrome, Slack: chưa thử.
+
+**Thấy khi thử:**
+- Danh sách rê chuột vẫn in dòng nhắc `↓ chọn · Tab nhận · Esc ẩn`. Danh sách này chỉ nhận chuột, nên dòng nhắc sai.
+- TextEdit tự sửa chính tả của macOS đổi `Khogn ` thành `Shogun` lúc gõ dấu cách. Đây là tính năng của macOS, không phải của LeanKeys.
