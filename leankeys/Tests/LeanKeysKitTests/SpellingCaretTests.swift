@@ -5,7 +5,11 @@ import XCTest
 private final class FakeOracle: SpellingOracle {
     var wrong: [String: Set<String>] = ["vi": [], "en": []]
     var table: [String: [String: [String]]] = ["vi": [:], "en": [:]]
-    func isMisspelled(_ word: String, language: String) -> Bool { wrong[language]?.contains(word.lowercased()) == true }
+    private(set) var askedOnMain = false
+    func isMisspelled(_ word: String, language: String) -> Bool {
+        if Thread.isMainThread { askedOnMain = true }
+        return wrong[language]?.contains(word.lowercased()) == true
+    }
     func guesses(_ word: String, language: String) -> [String] { table[language]?[word.lowercased()] ?? [] }
 }
 
@@ -15,13 +19,12 @@ final class SpellingCaretTests: XCTestCase {
     }
 
     private func make(wrong: [String] = ["khogn"], guesses: [String: [String]] = ["khogn": ["không"]],
-                      enabled: Bool = false, spelling: Bool? = true)
+                      enabled: Bool = false, spelling: Bool? = true, oracle: FakeOracle = FakeOracle())
         -> (PredictionController, EngineRouter, () -> Void) {
         _ = NSApplication.shared
         let suite = "SpellingCaretTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         if let spelling { defaults.set(spelling, forKey: PredictionController.spellingEnabledKey) }
-        let oracle = FakeOracle()
         oracle.wrong = ["vi": Set(wrong), "en": Set(wrong)]
         oracle.table = ["vi": guesses, "en": [:]]
         let checker = SpellingChecker(oracle: oracle, keepWord: { _ in false }, kept: SpellingKeptWords())
@@ -89,6 +92,48 @@ final class SpellingCaretTests: XCTestCase {
             XCTAssertEqual(row.deleteCount, 6)
         }
         XCTAssertEqual(c.currentCandidates.first?.insertion, "không ")
+    }
+
+    func testCacheMissDoesNotAskTheCheckerOnMainAndRowsAppearAfterTheLookup() {
+        let oracle = FakeOracle()
+        let (c, router, done) = make(oracle: oracle)
+        defer { done() }
+        for ch in "khogn " { router.mirror.typed(ch) }
+        c.refreshNow(router: router, bundleID: "com.apple.TextEdit", isVietnamese: true, atWordStartAfterSpace: true)
+        XCTAssertFalse(oracle.askedOnMain, "main only reads the cache")
+        XCTAssertFalse(c.isVisible, "a pending lookup counts as not wrong")
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        XCTAssertFalse(oracle.askedOnMain)
+        XCTAssertEqual(c.currentCandidates.first?.insertion, "không ")
+    }
+
+    func testLookupResultAfterAnotherKeyIsDropped() {
+        let (c, router, done) = make()
+        defer { done() }
+        for ch in "khogn " { router.mirror.typed(ch) }
+        c.refreshNow(router: router, bundleID: "com.apple.TextEdit", isVietnamese: true, atWordStartAfterSpace: true)
+        c.hide()  // a hide (or key) between the miss and the answer
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        XCTAssertFalse(c.isVisible)
+    }
+
+    func testCorrectionListUsesA250msTabSettle() {
+        let (c, _, done) = make()
+        defer { done() }
+        var t: CFAbsoluteTime = 100
+        let anchor = CaretLocator.CaretAnchor(rect: CGRect(x: 300, y: 400, width: 2, height: 18), isFieldFallback: false)
+        c.presentForTesting([row("không")], anchor: anchor, clock: { t })
+        t = 100.2
+        XCTAssertEqual(c.handleListKey(.tab), .passAndHide, "200 ms is too soon for a correction")
+        t = 101  // the list hid; a new one shows at 101
+        c.presentForTesting([row("không")], anchor: anchor, clock: { t })
+        t = 101.3
+        XCTAssertEqual(c.handleListKey(.tab), .accept(0))
+        // Other rows keep the 120 ms settle.
+        t = 102
+        c.presentForTesting([row("khác", kind: .word)], anchor: anchor, clock: { t })
+        t = 102.15
+        XCTAssertEqual(c.handleListKey(.tab), .accept(0))
     }
 
     func testCorrectionsWorkWhilePredictionsAreOn() {

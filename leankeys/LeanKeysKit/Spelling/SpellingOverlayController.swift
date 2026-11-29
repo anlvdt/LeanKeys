@@ -23,6 +23,8 @@ public final class SpellingOverlayController {
     private let lock = NSLock()
     private var token: UInt64 = 0
     private var enabled = false
+    /// Bumped whenever the hover is reset or hidden: a hover lookup that returns later shows nothing.
+    private var hoverToken: UInt64 = 0
 
     // Main thread only.
     private var started = false
@@ -30,6 +32,8 @@ public final class SpellingOverlayController {
     private var inject: ((Int, [Character]) -> Void)?
     private var pendingScan: DispatchWorkItem?
     private var monitors: [Any] = []
+    /// Only while marks are on screen: a global mouse-move monitor wakes the app on every move.
+    private var moveMonitor: Any?
     private var appSwitchObserver: NSObjectProtocol?
     private var panels: [NSPanel] = []
     private var drawnField: SpellingField?
@@ -96,6 +100,7 @@ public final class SpellingOverlayController {
             self.drawnField = nil
             self.marks = []
             self.resetHover()
+            self.removeMoveMonitor()
             self.panels.forEach { $0.orderOut(nil) }
             self.panels = []
         }
@@ -109,13 +114,13 @@ public final class SpellingOverlayController {
         if let m = NSEvent.addGlobalMonitorForEvents(matching: [.scrollWheel, .leftMouseDown, .rightMouseDown],
                                                      handler: { [weak self] _ in
             guard let self, self.isEnabled else { return }
+            // A settle rescan is already waiting and nothing is drawn: only push it back (no panel or token work).
+            if self.pendingScan != nil && self.marks.isEmpty {
+                self.scheduleScan(after: Self.settleDelay)
+                return
+            }
             self.hide()
             self.scheduleScan(after: Self.settleDelay)
-        }) {
-            monitors.append(m)
-        }
-        if let m = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved, handler: { [weak self] _ in
-            self?.mouseMoved()
         }) {
             monitors.append(m)
         }
@@ -124,6 +129,26 @@ public final class SpellingOverlayController {
     private func removeMonitors() {
         monitors.forEach { NSEvent.removeMonitor($0) }
         monitors = []
+        removeMoveMonitor()
+    }
+
+    private func installMoveMonitor() {
+        guard moveMonitor == nil else { return }
+        moveMonitor = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved, handler: { [weak self] _ in
+            self?.mouseMoved()
+        })
+    }
+
+    private func removeMoveMonitor() {
+        if let m = moveMonitor { NSEvent.removeMonitor(m) }
+        moveMonitor = nil
+    }
+
+    /// The caret list is showing rows: the hover list gives way (main thread or not).
+    func caretListShown() {
+        onMain {
+            if self.hover.isActive || self.hoverPanel.isVisible { self.resetHover() }
+        }
     }
 
     // MARK: - Hover and replace (spec D)
@@ -156,7 +181,9 @@ public final class SpellingOverlayController {
         feedHover()
         switch hover.tick(now: CFAbsoluteTimeGetCurrent()) {
         case .none: break
-        case .hide: hoverPanel.hide()
+        case .hide:
+            hoverToken &+= 1
+            hoverPanel.hide()
         case .show(let index): showHover(index: index)
         }
         if !hover.isActive { stopHoverTimer() }
@@ -169,6 +196,7 @@ public final class SpellingOverlayController {
 
     /// Main thread: forgets the hover and hides the list.
     private func resetHover() {
+        hoverToken &+= 1
         hover.reset()
         stopHoverTimer()
         hoverPanel.hide()
@@ -181,6 +209,7 @@ public final class SpellingOverlayController {
         let mark = marks[index]
         let context = PredictionController.shared.spellingContext(isVietnamese: router.currentVietnamese)
         let tokenNow = currentToken()
+        let hoverNow = hoverToken
         scanQueue.async { [weak self] in
             guard let self, tokenNow == self.currentToken() else { return }
             // Text changed without the frame changing: drop the mark and scan again.
@@ -194,7 +223,9 @@ public final class SpellingOverlayController {
             }
             let fixes = checker.corrections(for: mark.word, context: context) ?? []
             DispatchQueue.main.async { [weak self] in
-                guard let self, tokenNow == self.currentToken() else { return }
+                // The mouse may have left (or the caret list taken over) while the lookup ran.
+                guard let self, tokenNow == self.currentToken(), hoverNow == self.hoverToken,
+                      self.hover.isShowing(index) else { return }
                 // A wrong word with no correction shows nothing.
                 guard !fixes.isEmpty else { self.hoverPanel.hide(); return }
                 let rows = fixes.enumerated().map { i, fix in
@@ -215,8 +246,11 @@ public final class SpellingOverlayController {
     /// A row was clicked (main thread): marks and list vanish at once, the replace runs on the scan queue.
     private func accept(_ correction: String, for mark: SpellingMark, in field: SpellingField) {
         hide()
+        // `hide` bumped the token: any later change (a key press bumps it too) means the user typed meanwhile.
+        let acceptToken = currentToken()
         scanQueue.async { [weak self] in
-            let outcome = SpellingReplacer.replace(mark, with: correction, access: AXElementTextAccess(element: field.element)) { text in
+            let outcome = SpellingReplacer.replace(mark, with: correction, access: AXElementTextAccess(element: field.element),
+                                                   isStale: { self?.currentToken() != acceptToken }) { text in
                 // The normal injection path types over the selected word. Synchronous so the caret restore comes after.
                 // `inject` has no result, so a refusal (passthrough) is caught by the replacer's read-back instead.
                 DispatchQueue.main.sync {
@@ -263,6 +297,7 @@ public final class SpellingOverlayController {
     }
 
     private func beginScan(token scanToken: UInt64, retried: Bool) {
+        pendingScan = nil
         guard scanToken == currentToken(), isEnabled else { return }
         let controller = PredictionController.shared
         guard controller.spellingEnabled, let checker = controller.spellingChecker, let router else { return }
@@ -334,6 +369,7 @@ public final class SpellingOverlayController {
         panels = []
         marks = drawable
         drawnField = field
+        installMoveMonitor()
         let primaryHeight = CaretLocator.primaryScreenHeight
         let cocoaRects = drawable.map { CaretLocator.cocoaRect(fromQuartz: $0.rect, primaryScreenHeight: primaryHeight) }
         for screen in NSScreen.screens {

@@ -28,15 +28,21 @@ public struct SuggestionListNavigator: Equatable {
     /// while any deliberate Tab is a single-press accept (research report rule 5).
     public static let tabSettle: CFAbsoluteTime = 0.12
 
+    /// Spelling corrections wait longer (spec B: Tab after 250 ms standing still), so a Tab typed right after the
+    /// word that turned out wrong stays a Tab.
+    public static let correctionTabSettle: CFAbsoluteTime = 0.25
+
     public private(set) var selectedIndex: Int?
     public private(set) var count = 0
     private var changedAt: CFAbsoluteTime = 0
+    private var settle: CFAbsoluteTime = SuggestionListNavigator.tabSettle
 
     public init() {}
 
     /// The shown rows changed (or the list hid with `count` 0): the selection resets.
-    public mutating func listChanged(count: Int, at time: CFAbsoluteTime) {
+    public mutating func listChanged(count: Int, at time: CFAbsoluteTime, tabSettle: CFAbsoluteTime = SuggestionListNavigator.tabSettle) {
         self.count = count
+        settle = tabSettle
         changedAt = time
         selectedIndex = nil
     }
@@ -58,7 +64,7 @@ public struct SuggestionListNavigator: Equatable {
             return .swallow
         case .tab:
             if let sel = selectedIndex { return .accept(sel) }
-            return now - changedAt + 1e-9 >= Self.tabSettle ? .accept(0) : .passAndHide
+            return now - changedAt + 1e-9 >= settle ? .accept(0) : .passAndHide
         case .enter:
             if let sel = selectedIndex { return .accept(sel) }
             return .passAndHide

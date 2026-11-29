@@ -4,7 +4,16 @@ import XCTest
 private final class FakeOracle: SpellingOracle {
     var wrong: [String: Set<String>] = ["vi": [], "en": []]
     var table: [String: [String: [String]]] = ["vi": [:], "en": [:]]
-    func isMisspelled(_ word: String, language: String) -> Bool { wrong[language]?.contains(word.lowercased()) == true }
+    var hasVietnamese = true
+    var calls = 0
+    var gate: DispatchSemaphore?
+    var entered: DispatchSemaphore?
+    func isMisspelled(_ word: String, language: String) -> Bool {
+        calls += 1
+        entered?.signal()
+        gate?.wait()
+        return wrong[language]?.contains(word.lowercased()) == true
+    }
     func guesses(_ word: String, language: String) -> [String] { table[language]?[word.lowercased()] ?? [] }
 }
 
@@ -15,6 +24,44 @@ final class SpellingCheckerTests: XCTestCase {
     }
     private let vi = SpellingContext(preferVietnamese: true)
     private let en = SpellingContext(preferVietnamese: false)
+
+    func testCachedLookupMissesWithoutAskingTheOracleThenHits() {
+        let o = FakeOracle()
+        o.wrong["vi"] = ["teh"]; o.wrong["en"] = ["teh"]
+        o.table["vi"]!["teh"] = ["tế"]
+        let c = make(o)
+        XCTAssertEqual(c.cachedCorrections(for: "teh", context: vi), .miss)
+        XCTAssertEqual(o.calls, 0)
+        _ = c.corrections(for: "teh", context: vi)
+        XCTAssertEqual(c.cachedCorrections(for: "teh", context: vi), .hit(["tế"]))
+        XCTAssertEqual(c.cachedCorrections(for: "ok1", context: vi), .hit(nil), "not a candidate: nothing to wait for")
+    }
+
+    func testHeldLockCountsAsAMissAndReturnsAtOnce() {
+        let o = FakeOracle()
+        o.wrong["vi"] = ["teh"]; o.wrong["en"] = ["teh"]
+        o.gate = DispatchSemaphore(value: 0)
+        o.entered = DispatchSemaphore(value: 0)
+        let c = make(o)
+        let done = expectation(description: "lookup")
+        DispatchQueue.global().async { _ = c.corrections(for: "teh", context: self.vi); done.fulfill() }
+        o.entered!.wait()  // the lookup now holds the lock inside the oracle
+        let start = Date()
+        XCTAssertEqual(c.cachedCorrections(for: "teh", context: vi), .miss)
+        XCTAssertLessThan(Date().timeIntervalSince(start), 0.5)
+        o.gate!.signal(); o.gate!.signal()
+        wait(for: [done], timeout: 5)
+    }
+
+    func testWithoutVietnameseDictionaryNothingIsWrong() {
+        let o = FakeOracle()
+        o.wrong["vi"] = ["teh"]; o.wrong["en"] = ["teh"]
+        o.hasVietnamese = false
+        let c = make(o)
+        XCTAssertNil(c.corrections(for: "teh", context: vi))
+        XCTAssertEqual(c.cachedCorrections(for: "teh", context: vi), .hit(nil))
+        XCTAssertEqual(o.calls, 0)
+    }
 
     func testDigitsUrlEmailAllCapsInnerCapitalAreSkipped() {
         for w in ["abc1", "NASA", "iPhone", "a", "vd.vn", "a@b", "a_b", "a/b", "LeanKeys"] {

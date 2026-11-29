@@ -184,4 +184,35 @@ final class SpellingHoverTests: XCTestCase {
         XCTAssertEqual(ax.setTextCalls, 0)
         XCTAssertTrue(typed.isEmpty)
     }
+
+    func testReplaceAbortsWhenTheUserTypedBeforeTheWrite() {
+        let ax = FakeAX(text: "Tôi khogn biết", sel: NSRange(location: 14, length: 0))
+        let outcome = SpellingReplacer.replace(wordMark, with: "không", access: ax, settle: 0, isStale: { true }) { _ in true }
+        XCTAssertEqual(outcome, .stale)
+        XCTAssertEqual(ax.setTextCalls, 0)
+        XCTAssertEqual(ax.text, "Tôi khogn biết")
+    }
+
+    func testReplaceAbortsBeforeTheTypedFallbackWhenTheUserTypedDuringTheWrite() {
+        let ax = FakeAX(text: "Tôi khogn biết", sel: NSRange(location: 14, length: 0))
+        ax.canSetText = false
+        var calls = 0
+        var typed: [String] = []
+        // Fresh for the first two looks (start, before the write), stale at the fallback.
+        let outcome = SpellingReplacer.replace(wordMark, with: "không", access: ax, settle: 0,
+                                               isStale: { calls += 1; return calls > 2 }) { typed.append($0); return true }
+        XCTAssertEqual(outcome, .stale)
+        XCTAssertTrue(typed.isEmpty)
+        XCTAssertEqual(ax.sel, NSRange(location: 14, length: 0))
+    }
+
+    func testHoverIsShowingOnlyForTheShownWord() {
+        var hover = SpellingHover()
+        let marks = [SpellingMark(range: NSRange(location: 0, length: 2), word: "ab", rect: CGRect(x: 0, y: 0, width: 10, height: 10))]
+        _ = hover.mouse(at: CGPoint(x: 5, y: 5), now: 0, marks: marks, overPanel: false)
+        XCTAssertEqual(hover.tick(now: 1), .show(index: 0))
+        XCTAssertTrue(hover.isShowing(0))
+        hover.reset()
+        XCTAssertFalse(hover.isShowing(0))
+    }
 }

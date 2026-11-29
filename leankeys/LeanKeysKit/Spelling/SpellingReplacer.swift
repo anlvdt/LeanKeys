@@ -33,12 +33,15 @@ enum SpellingReplacer {
     /// `settle`: seconds to wait after typing the fallback before reading it back (the app handles the typed keys
     /// asynchronously). `typeFallback` types `text` over the current selection, returns whether it did, and may hop
     /// to another thread.
+    /// `isStale` is asked before the typed fallback and before the write: the user typed meanwhile, so nothing more
+    /// is touched (`.stale`).
     static func replace(_ mark: SpellingMark, with text: String, access: AXTextAccess, settle: TimeInterval = 0.08,
-                        typeFallback: (String) -> Bool) -> Outcome {
+                        isStale: () -> Bool = { false }, typeFallback: (String) -> Bool) -> Outcome {
         // 1. The text at the range must still be the wrong word.
         guard access.string(in: mark.range) == mark.word else { return .stale }
         // 2. The caret (or selection) to give back.
         let original = access.selection()
+        guard !isStale() else { return .stale }
         // 3. Select the word.
         guard access.setSelection(mark.range) else {
             restore(original, access)
@@ -47,13 +50,21 @@ enum SpellingReplacer {
         let newLength = (text as NSString).length
         let after = NSRange(location: mark.range.location, length: newLength)
         let outcome: Outcome
-        // 3-4. Write, then read back.
+        // 3-4. Write (unless the user typed meanwhile), then read back.
+        if isStale() {
+            restore(original, access)
+            return .stale
+        }
         if access.setSelectedText(text), access.string(in: after) == text {
             outcome = .written
         } else if access.selection() == mark.range, access.string(in: mark.range) == mark.word {
             // 5. The write did not take, but the word is still exactly the selection: type over it.
             // `typeFallback` returns false when nothing was typed (injection off for this app). The result is then
             // verified by reading the text back, once more after a short wait for a slow app.
+            if isStale() {
+                restore(original, access)
+                return .stale
+            }
             guard typeFallback(text) else {
                 restore(original, access)
                 return .failed

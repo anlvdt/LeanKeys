@@ -27,6 +27,9 @@ public struct SpellingHover {
     /// Whether a timer is worth running: a dwell or a leave countdown is waiting.
     public var isActive: Bool { pending != nil || shown != nil }
 
+    /// Whether the list is (still) showing for word `index`.
+    public func isShowing(_ index: Int) -> Bool { shown == index }
+
     public mutating func reset() {
         shown = nil
         pending = nil

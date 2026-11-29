@@ -7,6 +7,13 @@ import VikeyShim
 public protocol SpellingOracle {
     func isMisspelled(_ word: String, language: String) -> Bool
     func guesses(_ word: String, language: String) -> [String]
+    /// Whether the Vietnamese dictionary exists. Without it every Vietnamese word reads as wrong, so the checker
+    /// reports nothing at all.
+    var hasVietnamese: Bool { get }
+}
+
+extension SpellingOracle {
+    public var hasVietnamese: Bool { true }
 }
 
 /// The macOS spell checker. NSSpellChecker is not thread-safe: `SpellingChecker` serialises every call.
@@ -14,9 +21,13 @@ public final class SystemSpellingOracle: SpellingOracle {
     public init() {}
 
     /// True when this Mac has a Vietnamese dictionary. Without it every Vietnamese word would read as wrong.
-    public static var hasVietnamese: Bool {
+    public static var hasVietnamese: Bool { available }
+
+    /// Computed once (the answer does not change while the app runs).
+    private static let available: Bool =
         NSSpellChecker.shared.availableLanguages.contains { $0 == "vi" || $0.hasPrefix("vi_") || $0.hasPrefix("vi-") }
-    }
+
+    public var hasVietnamese: Bool { Self.available }
 
     public func isMisspelled(_ word: String, language: String) -> Bool {
         let checker = NSSpellChecker.shared
@@ -73,6 +84,8 @@ public final class SpellingChecker {
     private let oracle: SpellingOracle
     private let keepWord: (String) -> Bool
     private let kept: SpellingKeptWords
+    /// False when the Vietnamese dictionary is missing: the checker then answers nil for every word.
+    private let available: Bool
     private let lock = NSLock()
     private var cache: [String: Verdict] = [:]
 
@@ -82,6 +95,15 @@ public final class SpellingChecker {
         self.oracle = oracle
         self.keepWord = keepWord
         self.kept = kept
+        self.available = oracle.hasVietnamese
+    }
+
+    /// What the cache alone knows about a word, without ever calling the oracle or waiting for the lock.
+    public enum CachedLookup: Equatable {
+        /// Known: nil when the word is not wrong, else the corrections.
+        case hit([String]?)
+        /// Not cached (or the checker is busy): ask `corrections` off the main thread.
+        case miss
     }
 
     /// Spec A rules 1–2: letters only, 2 or more, not all caps, no capital after the first letter.
@@ -95,16 +117,33 @@ public final class SpellingChecker {
         cache.removeAll()
     }
 
-    /// nil when the word is not wrong; the corrections (up to 3, possibly none) when it is.
+    /// nil when the word is not wrong; the corrections (up to 3, possibly none) when it is. May call the oracle and
+    /// wait for the lock: not for the main thread (use `cachedCorrections` there).
     public func corrections(for word: String, context: SpellingContext) -> [String]? {
-        guard Self.isCandidateToken(word) else { return nil }
-        let lower = word.lowercased()
-        if keepWord(word) || Self.properNouns.contains(lower) || kept.contains(word) || context.extraAllowed(word) {
-            return nil
-        }
-        let verdict = lookup(word)
-        guard verdict.wrong else { return nil }
+        guard !isSkipped(word, context: context) else { return nil }
+        return build(word, verdict: lookup(word), context: context)
+    }
 
+    /// Main-thread variant: never calls the oracle, and a held lock counts as a miss.
+    public func cachedCorrections(for word: String, context: SpellingContext) -> CachedLookup {
+        guard !isSkipped(word, context: context) else { return .hit(nil) }
+        guard lock.try() else { return .miss }
+        let verdict = cache[word]
+        lock.unlock()
+        guard let verdict else { return .miss }
+        return .hit(build(word, verdict: verdict, context: context))
+    }
+
+    /// Words that are never checked: not a candidate token, no dictionary, or allowed by a list.
+    private func isSkipped(_ word: String, context: SpellingContext) -> Bool {
+        guard available, Self.isCandidateToken(word) else { return true }
+        return keepWord(word) || Self.properNouns.contains(word.lowercased()) || kept.contains(word)
+            || context.extraAllowed(word)
+    }
+
+    private func build(_ word: String, verdict: Verdict, context: SpellingContext) -> [String]? {
+        guard verdict.wrong else { return nil }
+        let lower = word.lowercased()
         let viOnly = Self.hasVietnameseOnlyLetter(lower)
         let ordered: [String]
         if viOnly {

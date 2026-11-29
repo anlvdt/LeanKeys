@@ -45,6 +45,8 @@ public final class PredictionController: ObservableObject {
     private let onMain: (@escaping () -> Void) -> Void
     private let quickType: AsyncPredictionSource?
     private let spelling: SpellingChecker?
+    /// Runs a spelling lookup that missed the cache, off the main thread (serial; tests swap it).
+    private let spellLookupQueue: DispatchQueue
     /// Whether a lowercased word is a name the user taught LeanKeys (read-only).
     private let isLearnedName: (String) -> Bool
     /// How long a refresh waits for QuickType before showing our rows alone (a late answer still merges in).
@@ -63,6 +65,9 @@ public final class PredictionController: ObservableObject {
     private var lastAnchorTime: CFAbsoluteTime = 0
     private var pendingRefresh: DispatchWorkItem?
     private var refreshToken: UInt64 = 0
+    /// Bumped by every key, accept and hide: a spelling lookup that returns after any of them is dropped.
+    private var spellGeneration: UInt64 = 0
+    private var cachedTriggers: (at: CFAbsoluteTime, set: Set<String>)?
     private var navigator = SuggestionListNavigator()
     private var trace = PredictionTrace()
 
@@ -95,10 +100,12 @@ public final class PredictionController: ObservableObject {
         onMain: @escaping (@escaping () -> Void) -> Void,
         quickType: AsyncPredictionSource? = nil,
         spelling: SpellingChecker? = SpellingChecker(),
+        spellLookupQueue: DispatchQueue = DispatchQueue(label: "io.github.anlvdt.leankeys.predict.spell", qos: .userInitiated),
         isLearnedName: @escaping (String) -> Bool = { LearnedNames.shared.name(after: nil, word: $0) != nil }
     ) {
         self.quickType = quickType
         self.spelling = spelling
+        self.spellLookupQueue = spellLookupQueue
         self.isLearnedName = isLearnedName
         self.defaults = defaults
         self.personal = personal
@@ -241,11 +248,12 @@ public final class PredictionController: ObservableObject {
     /// Schedules candidate bar update asynchronously so the CGEventTap callback returns immediately.
     public func scheduleRefresh(router: EngineRouter, bundleID: String?, isVietnamese: Bool, atWordStartAfterSpace: Bool) {
         guard wantsRefresh else {
-            if isVisible { hide() }
+            hideIfShown()
             return
         }
         pendingRefresh?.cancel()
         refreshToken &+= 1
+        spellGeneration &+= 1
         clearSelection()
         trace.scheduled()
         let item = DispatchWorkItem { [weak self] in
@@ -256,12 +264,13 @@ public final class PredictionController: ObservableObject {
         DispatchQueue.main.async(execute: item)
     }
 
-    func refreshNow(router: EngineRouter, bundleID: String?, isVietnamese: Bool, atWordStartAfterSpace: Bool) {
+    func refreshNow(router: EngineRouter, bundleID: String?, isVietnamese: Bool, atWordStartAfterSpace: Bool,
+                    retryOnSpellMiss: Bool = true) {
         guard wantsRefresh,
               !IsSecureEventInputEnabled(),
               let bundleID,
               !isFixedExclusion(bundleID) else {
-            hide()
+            hideIfShown()
             return
         }
 
@@ -270,19 +279,24 @@ public final class PredictionController: ObservableObject {
         let previousWords = router.mirror.recentWordsBeforeCurrent
         let followsBreak = router.mirror.currentWordFollowsBreak
 
-        let fixes = correctionRows(router: router, isVietnamese: isVietnamese)
+        let onMiss: (() -> Void)? = retryOnSpellMiss ? { [weak self] in
+            // The lookup finished after a miss: run this refresh again (once) with the answer cached.
+            self?.refreshNow(router: router, bundleID: bundleID, isVietnamese: isVietnamese,
+                             atWordStartAfterSpace: atWordStartAfterSpace, retryOnSpellMiss: false)
+        } : nil
+        let fixes = correctionRows(router: router, isVietnamese: isVietnamese, onMiss: onMiss)
         if fixes.isEmpty {
             // No correction to show: the list is the predictions' (or nothing when they are off).
             guard enabled else {
-                hide()
+                hideIfShown()
                 return
             }
             if currentWord.isEmpty && (!atWordStartAfterSpace || previousWords.isEmpty) {
-                hide()
+                hideIfShown()
                 return
             }
             if !currentWord.isEmpty && currentWord.count < engine.minPrefix {
-                hide()
+                hideIfShown()
                 return
             }
         }
@@ -302,7 +316,7 @@ public final class PredictionController: ObservableObject {
         let askQuickType = fixes.isEmpty && quickType != nil && engine.accepts(query)
             && query.currentWord.count >= SuggestionGate.minTypedLetters
         guard !candidates.isEmpty || askQuickType else {
-            hide()
+            hideNow()
             return
         }
 
@@ -377,10 +391,18 @@ public final class PredictionController: ObservableObject {
     /// The checker the correction rows and the underlines share (nil when spelling is not available).
     var spellingChecker: SpellingChecker? { spelling }
 
-    /// Shortcut triggers and learned names are never wrong. Cheap: the trigger set is built once per call, the learned
-    /// lookup is thread-safe (`LearnedNames`), so the context may be used off the main thread.
+    /// Shortcut triggers and learned names are never wrong. The trigger set is cached for a second (main thread
+    /// only: every caller is on main), the learned lookup is thread-safe (`LearnedNames`), so the returned context
+    /// may be used off the main thread.
     func spellingContext(isVietnamese: Bool) -> SpellingContext {
-        let triggers = Set(shortcutsProvider().map { $0.trigger.lowercased() })
+        let nowTime = CFAbsoluteTimeGetCurrent()
+        let triggers: Set<String>
+        if let cached = cachedTriggers, nowTime - cached.at < 1 {
+            triggers = cached.set
+        } else {
+            triggers = Set(shortcutsProvider().map { $0.trigger.lowercased() })
+            cachedTriggers = (nowTime, triggers)
+        }
         let learned = isLearnedName
         return SpellingContext(preferVietnamese: isVietnamese) { word in
             let lower = word.lowercased()
@@ -388,17 +410,34 @@ public final class PredictionController: ObservableObject {
         }
     }
 
-    /// Correction rows for the word at the caret; empty when spelling is off, the word is fine, or it has no guesses.
-    /// Main thread: NSSpellChecker is asked here, and `SpellingChecker` caches its answers.
-    private func correctionRows(router: EngineRouter, isVietnamese: Bool) -> [PredictionCandidate] {
+    /// Correction rows for the word at the caret; empty when spelling is off, the word is fine, has no guesses, or
+    /// its verdict is not cached yet. Main thread, never asks NSSpellChecker: a cache miss runs the real lookup on
+    /// `spellLookupQueue` and then calls `onMiss` on main if no key, accept or hide happened meanwhile. Until then the
+    /// word counts as not wrong (predictions are unaffected).
+    private func correctionRows(router: EngineRouter, isVietnamese: Bool, onMiss: (() -> Void)?) -> [PredictionCandidate] {
         guard spellingEnabled, let spelling, !router.mirror.currentWordFollowsBreak,
               let found = SpellingCaretWord.find(currentWord: router.mirror.currentWord,
                                                  typedTail: router.mirror.typedTail) else { return [] }
         let context = spellingContext(isVietnamese: isVietnamese)
-        guard let fixes = spelling.corrections(for: found.word, context: context) else { return [] }
-        return fixes.map { c in
-            PredictionCandidate(id: "fix:\(c)", display: c, insertion: c + found.trailing,
-                                deleteCount: found.word.count + found.trailing.count, kind: .correction, score: 0)
+        switch spelling.cachedCorrections(for: found.word, context: context) {
+        case .hit(let fixes):
+            guard let fixes else { return [] }
+            return fixes.map { c in
+                PredictionCandidate(id: "fix:\(c)", display: c, insertion: c + found.trailing,
+                                    deleteCount: found.word.count + found.trailing.count, kind: .correction, score: 0)
+            }
+        case .miss:
+            guard let onMiss else { return [] }
+            let generation = spellGeneration
+            let word = found.word
+            spellLookupQueue.async { [weak self] in
+                _ = spelling.corrections(for: word, context: context)
+                DispatchQueue.main.async {
+                    guard let self, self.spellGeneration == generation else { return }
+                    onMiss()
+                }
+            }
+            return []
         }
     }
 
@@ -451,9 +490,13 @@ public final class PredictionController: ObservableObject {
     func present(candidates: [PredictionCandidate], anchor: CaretLocator.CaretAnchor, token: UInt64) {
         guard wantsRefresh, token == refreshToken else { return }
         if candidates.map(\.display) != currentCandidates.map(\.display) || !panel.isVisible {
-            navigator.listChanged(count: candidates.count, at: now())
+            let settle = candidates.contains { $0.kind == .correction }
+                ? SuggestionListNavigator.correctionTabSettle : SuggestionListNavigator.tabSettle
+            navigator.listChanged(count: candidates.count, at: now(), tabSettle: settle)
         }
         currentCandidates = candidates
+        // The caret list belongs to typing: the hover list gives way to it.
+        if !candidates.isEmpty { SpellingOverlayController.shared.caretListShown() }
         let showStart = CFAbsoluteTimeGetCurrent()
         panel.show(candidates: candidates, anchor: anchor, selectedIndex: navigator.selectedIndex) { [weak self] idx in
             self?.acceptFromClick(at: idx)
@@ -514,6 +557,7 @@ public final class PredictionController: ObservableObject {
         pendingRefresh?.cancel()
         pendingRefresh = nil
         refreshToken &+= 1
+        spellGeneration &+= 1
         currentCandidates = []
         navigator.listChanged(count: 0, at: now())
         lastAnchor = nil
@@ -542,7 +586,18 @@ public final class PredictionController: ObservableObject {
         hide()
     }
 
+    /// `hide()` only when something is on screen or waiting: a refresh with nothing shown does no panel work.
+    private func hideIfShown() {
+        if panel.isVisible || !currentCandidates.isEmpty || pending != nil { hideNow() }
+    }
+
     public func hide() {
+        spellGeneration &+= 1
+        hideNow()
+    }
+
+    /// `hide` for the refresh's own paths: it keeps `spellGeneration`, so a lookup in flight for this key still lands.
+    private func hideNow() {
         pendingRefresh?.cancel()
         pendingRefresh = nil
         pending = nil
