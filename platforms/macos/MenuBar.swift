@@ -500,7 +500,7 @@ class MenuBarController: NSObject, NSWindowDelegate {
                 clearDetectionCache()
             },
             runTextTool: { action in
-                _ = VietnameseTextToolkit.applyToClipboard(action)
+                TextToolRunner.perform(action)
             }
         ))
         // Check, download progress and install show while the popover is open (spec §16).

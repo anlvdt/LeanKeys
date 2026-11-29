@@ -42,8 +42,8 @@ public struct StatusPopoverActions {
     /// One-click toggle for disabling LeanKeys in the frontmost app (`nil` when unavailable / permanently passthrough).
     public var frontApp: () -> (name: String, disabled: Bool)?
     public var toggleFrontApp: () -> Void
-    /// Optional UniKey-style clipboard text toolkit action (`nil` omits the menu).
-    public var runTextTool: ((VietnameseTextToolkit.Action) -> Void)?
+    /// Optional UniKey-style clipboard text toolkit command (`nil` omits the menu).
+    public var runTextTool: ((TextToolCommand) -> Void)?
 
     public init(
         snapshot: @escaping () -> StatusSnapshot,
@@ -72,7 +72,7 @@ public struct StatusPopoverActions {
         dismissPrivacyNotice: @escaping () -> Void = {},
         frontApp: @escaping () -> (name: String, disabled: Bool)? = { nil },
         toggleFrontApp: @escaping () -> Void = {},
-        runTextTool: ((VietnameseTextToolkit.Action) -> Void)? = nil
+        runTextTool: ((TextToolCommand) -> Void)? = nil
     ) {
         self.snapshot = snapshot
         self.method = method
@@ -257,10 +257,13 @@ public final class StatusPopoverModel: ObservableObject {
         reload()
     }
 
-    public func runTextTool(_ action: VietnameseTextToolkit.Action) {
-        actions.runTextTool?(action)
+    public func runTextTool(_ command: TextToolCommand) {
         closePopover()
+        actions.runTextTool?(command)
     }
+
+    /// Re-read when the menu opens, so "Hoàn tác" is only offered while it can still work.
+    var canUndoTextTool: Bool { VietnameseTextToolkit.canUndo() }
 }
 
 public struct StatusPopoverView: View {
@@ -382,11 +385,7 @@ public struct StatusPopoverView: View {
                 Button("Cài đặt…") { model.openSettings() }
                 if model.hasTextToolkit {
                     Spacer()
-                    Menu("Công cụ chữ") {
-                        ForEach(VietnameseTextToolkit.Action.allCases, id: \.self) { action in
-                            Button(action.rawValue) { model.runTextTool(action) }
-                        }
-                    }
+                    Menu("Công cụ chữ") { TextToolMenuItems(model: model) }
                     .menuStyle(.borderlessButton)
                     .fixedSize()
                 }
@@ -607,5 +606,42 @@ struct UpdateRowView: View {
         case .idle, .ready:
             EmptyView()
         }
+    }
+}
+
+/// Items of the "Công cụ chữ" menu. Everything works on the text last copied (⌘C), like UniKey's toolkit.
+struct TextToolMenuItems: View {
+    @ObservedObject var model: StatusPopoverModel
+    typealias Action = VietnameseTextToolkit.Action
+
+    var body: some View {
+        Text("Đổi chữ đã copy (⌘C), rồi dán (⌘V)")
+        Divider()
+        ForEach(Action.caseTools, id: \.self) { action in
+            Button(action.title) { model.runTextTool(.run(action)) }
+        }
+        Divider()
+        Button(Action.toUnicode(from: nil).title) { model.runTextTool(.run(.toUnicode(from: nil))) }
+        Menu("Sang Unicode từ") {
+            ForEach(VietnameseCharset.decodeCommon, id: \.self) { charset in
+                Button(charset.decodeTitle) { model.runTextTool(.run(.toUnicode(from: charset))) }
+            }
+            Divider()
+            ForEach(VietnameseCharset.rare, id: \.self) { charset in
+                Button(charset.title) { model.runTextTool(.run(.toUnicode(from: charset))) }
+            }
+        }
+        Menu("Từ Unicode sang") {
+            ForEach(VietnameseCharset.encodeCommon, id: \.self) { charset in
+                Button(charset.title) { model.runTextTool(.run(.fromUnicode(to: charset))) }
+            }
+            Divider()
+            ForEach(VietnameseCharset.rare, id: \.self) { charset in
+                Button(charset.title) { model.runTextTool(.run(.fromUnicode(to: charset))) }
+            }
+        }
+        Divider()
+        Button("Hoàn tác lần đổi vừa rồi") { model.runTextTool(.undo) }
+            .disabled(!model.canUndoTextTool)
     }
 }

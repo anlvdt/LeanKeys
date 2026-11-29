@@ -53,6 +53,10 @@ Engine Vikey (C++, trong `vendor/vikey`, không sửa), chọn được trong C�
 
 Vikey phát triển từ engine của OpenKey, tác giả Mai Vũ Tuyên, phát hành theo GPL-3.0.
 
+## Bảng mã UniKey
+
+Bảng ký tự của các bảng mã cũ trong "Công cụ chữ" (TCVN3, VNI, VISCII, VPS, BK HCM, Vietware, ISC) được sinh từ `ukengine/data.cpp` của UniKey (Phạm Kim Long), lấy qua bản ibus-unikey (https://github.com/vn-input/ibus-unikey), phát hành theo GPL-2.0 trở lên. File sinh ra: `leankeys/LeanKeysKit/Tools/VietnameseCharsetTables.swift`; script sinh lại nằm trong `tools/unikey-tables/`.
+
 ## LeanKeys
 
 LeanKeys phát hành theo GPL-3.0 (`LICENSE`). Tên, icon và bundle ID (`io.github.anlvdt.leankeys`) là của riêng LeanKeys; LeanKeys không dùng tên hay logo của ba dự án trên làm thương hiệu.
