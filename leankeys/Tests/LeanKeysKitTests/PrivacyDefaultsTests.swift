@@ -252,4 +252,71 @@ final class PrivacyDefaultsTests: XCTestCase {
                            "\(terminal) types Vietnamese on a fresh install")
         }
     }
+
+    // MARK: Spelling suggestions
+
+    private struct FakeOracle: SpellingOracle {
+        func isMisspelled(_ word: String, language: String) -> Bool { word.lowercased().hasPrefix("zz") }
+        func guesses(_ word: String, language: String) -> [String] { ["đúng", "tốt"] }
+    }
+
+    private func fileCount(under url: URL) -> Int {
+        guard let e = FileManager.default.enumerator(at: url, includingPropertiesForKeys: [.isRegularFileKey]) else { return 0 }
+        return e.compactMap { $0 as? URL }.filter { (try? $0.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true }.count
+    }
+
+    func testSpellingSuggestionsOnAndStoreNothing() {
+        let controller = PredictionController(
+            defaults: defaults,
+            personal: PersonalPredictionModel(store: nil),
+            corpus: BuiltInPredictionCorpus(data: .bundled),
+            dictionary: nil,
+            onLearnerQueue: { $0() },
+            onMain: { $0() }
+        )
+        XCTAssertTrue(controller.spellingEnabled, "Gợi ý sửa từ gõ sai is on by default")
+
+        let appSupport = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/LeanKeys")
+        let learnDir = PersonalPredictionModel.defaultURL.deletingLastPathComponent()
+        let before = (fileCount(under: appSupport), fileCount(under: learnDir))
+
+        let checker = SpellingChecker(oracle: FakeOracle(), keepWord: { _ in false }, kept: SpellingKeptWords())
+        let context = SpellingContext(preferVietnamese: true)
+        for w in ["zzxa", "zzbo", "binh", "Zzlon"] { _ = checker.corrections(for: w, context: context) }
+        let marks = SpellingScan.wrongWords(in: "xin chao zzxa va zzbo nua", offset: 0, caret: nil,
+                                            checker: checker, context: context)
+        XCTAssertEqual(marks.count, 2)
+
+        XCTAssertEqual(fileCount(under: appSupport), before.0, "spelling writes no file")
+        XCTAssertEqual(fileCount(under: learnDir), before.1, "spelling writes no file")
+    }
+
+    func testSpellingKeptWordsAreMemoryOnly() {
+        let a = SpellingKeptWords()
+        a.keep("zzxa")
+        XCTAssertTrue(a.contains("zzxa"))
+        XCTAssertFalse(SpellingKeptWords().contains("zzxa"), "a fresh instance starts empty: nothing is persisted")
+    }
+
+    func testSpellingLogLinesCarryNoText() {
+        let line = SpellingOverlayController.logLine(words: 120, wrong: 3, ms: 6.2, role: "AXTextArea")
+        XCTAssertNotNil(line.range(of: #"^\[spell\] scan words=\d+ wrong=\d+ ms=\d+\.\d role=[A-Za-z]+$"#, options: .regularExpression), line)
+    }
+
+    func testTurningSpellingOffClearsKeptWordsAndCache() {
+        let controller = PredictionController(
+            defaults: defaults,
+            personal: PersonalPredictionModel(store: nil),
+            corpus: BuiltInPredictionCorpus(data: .bundled),
+            dictionary: nil,
+            onLearnerQueue: { $0() },
+            onMain: { $0() }
+        )
+        SpellingKeptWords.shared.keep("zzkeepme")
+        controller.setSpellingEnabled(false)
+        XCTAssertFalse(controller.spellingEnabled)
+        XCTAssertFalse(SpellingKeptWords.shared.contains("zzkeepme"))
+        XCTAssertFalse(defaults.bool(forKey: PredictionController.spellingEnabledKey))
+    }
 }

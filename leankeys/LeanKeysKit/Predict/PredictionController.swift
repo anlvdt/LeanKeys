@@ -135,6 +135,10 @@ public final class PredictionController: ObservableObject {
         defaults.set(on, forKey: Self.spellingEnabledKey)
         if !on && currentCandidates.contains(where: { $0.kind == .correction }) { hide() }
         SpellingOverlayController.shared.setEnabled(on)
+        if !on {
+            SpellingKeptWords.shared.removeAll()
+            spelling?.clearCache()
+        }
     }
 
     /// The key hook refreshes the list when either the predictions or the spelling corrections are on.

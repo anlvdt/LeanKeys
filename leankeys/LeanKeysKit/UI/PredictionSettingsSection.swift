@@ -12,6 +12,8 @@ public enum PredictionSettingsPart {
 public struct PredictionSettingsSection: View {
     public static let title = "Gợi ý từ & câu tiếp theo"
     public static let subtitle = "Hiện danh sách gợi ý dưới con trỏ, kiểu Google (↓ chọn, Tab nhận)"
+    public static let spellingTitle = "Gợi ý sửa từ gõ sai"
+    public static let spellingSubtitle = "Gạch đỏ dưới từ sai; rê chuột hoặc dừng tay để chọn từ đúng"
     public static let learnTitle = "Học thói quen viết để gợi ý cụm từ & câu"
     public static let learnSubtitle = "Cá nhân hoá gợi ý theo cách bạn hay nhắn tin và viết bài"
     public static let consentTitle = "Cho LeanKeys học thói quen gợi ý câu?"
@@ -40,21 +42,30 @@ public struct PredictionSettingsSection: View {
     }
 
     private var generalRow: some View {
+        VStack(spacing: 0) {
+            toggleRow(title: Self.title, subtitle: Self.subtitle,
+                      isOn: Binding(get: { model.enabled }, set: { model.setEnabled($0) }))
+            toggleRow(title: Self.spellingTitle, subtitle: Self.spellingSubtitle,
+                      isOn: Binding(get: { model.spellingEnabled }, set: { model.setSpellingEnabled($0) }))
+        }
+    }
+
+    private func toggleRow(title: String, subtitle: String, isOn: Binding<Bool>) -> some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
-                Text(Self.title).font(.system(size: 13))
-                Text(Self.subtitle)
+                Text(title).font(.system(size: 13))
+                Text(subtitle)
                     .font(.system(size: 11))
                     .foregroundColor(Color(NSColor.secondaryLabelColor))
                     .lineLimit(1)
-                    .help(Self.subtitle)
+                    .help(subtitle)
             }
             Spacer()
-            Toggle("", isOn: Binding(get: { model.enabled }, set: { model.setEnabled($0) }))
+            Toggle("", isOn: isOn)
                 .toggleStyle(.switch)
                 .controlSize(.mini)
                 .labelsHidden()
-                .accessibilityLabel(Text(Self.title))
+                .accessibilityLabel(Text(title))
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
