@@ -45,14 +45,29 @@ Phần dưới đây là những gì LeanKeys tự làm thêm quanh hai lõi đ�
 - **Gõ được địa danh Tây Nguyên.** Đắk Lắk, Đăk Lăk, Krông Búk, Krông Pắc, Cư M'gar, Đắk R'Lấp… ra đúng, kể cả khi gõ dấu sau chữ k (`Ddawks`).
 - **Tự viết hoa tên riêng.** `tooi owr haf nooij` ra "tôi ở Hà Nội", `nguyeenx vawn an` ra "Nguyễn Văn An". LeanKeys học thêm những tên bạn tự viết hoa từ hai lần trở lên. Bấm ⌫ ngay sau khi viết hoa sai thì chữ trở về thường, và LeanKeys nhớ điều đó.
 - **Bỏ phím lỡ bấm cùng Enter.** Một `\` hay `]` gõ dính ngay trước Enter trong ô chat được bỏ đi, không bị gửi kèm tin nhắn.
-- **Gợi ý từ & câu tiếp theo kiểu Laban Key** (tắt sẵn, bạn tự bật). Gợi ý cả từ, cụm từ và câu. Hiện tối đa 3 gợi ý ngay cạnh con trỏ khi vừa gõ xong từ hoặc đang gõ dở (`Tab` chọn nhanh, `⌥1`–`⌥3` hoặc bấm chuột, `Esc` để ẩn). Tuỳ chọn bật tự học cá nhân (mã hoá trên máy) để gợi ý sát giọng văn riêng.
+- **Gợi ý từ & câu tiếp theo kiểu Laban Key** (tắt sẵn, bạn tự bật). Gợi ý cả từ, cụm từ và câu. Hiện tối đa 3 gợi ý ngay cạnh con trỏ khi bạn dừng tay sau một từ hoặc giữa từ (`↓` chọn, `Tab` nhận, `⌥1`–`⌥3` hoặc bấm chuột, `Esc` để ẩn); đang gõ liền tay thì danh sách không hiện để khỏi vướng. Danh sách luôn nằm sát con trỏ, kể cả trong Chrome, app Electron (Slack, Discord…) và trình soạn code như VS Code, nơi con trỏ khó xác định. Tuỳ chọn bật tự học cá nhân (mã hoá trên máy) để gợi ý sát giọng văn riêng.
+- **Gợi ý sửa từ gõ sai** (bật sẵn, tắt ở Cài đặt › Chung). Từ gõ sai như `khogn`, `nguoi`, `tiêngd`, `trơif` có **gạch đỏ** bên dưới. Rê chuột lên từ đó để chọn từ đúng ("không", "người", "tiếng", "trời"); hoặc dừng tay ngay sau từ sai, danh sách sửa hiện ở con trỏ, bấm `Tab` để thay. Dùng bộ chính tả có sẵn của macOS (tiếng Việt và tiếng Anh) và bỏ qua tên riêng, viết tắt hay dùng khi chat (`ko`, `ntn`), URL, email và mã. Không bao giờ tự thay từ, và không chạy trong terminal, trình soạn code hay ô mật khẩu.
 - **Kéo dài chữ trong tin nhắn.** Gõ `nhéee`, `hảaa`, `áaaa`, `ôiii`, `ơiii` giữ nguyên dấu tiếng Việt khi bạn nhấn giữ hoặc lặp nguyên âm cuối.
 - **Telex nâng cao kiểu Laban Key** (tuỳ chọn ở Cài đặt › Nâng cao › Lõi gõ, tắt sẵn): `cc→ch`, `gg→gi`, `kk→kh`, `nn→ng`, `pp→ph`, `qq→qu`, `tt→th` ở đầu từ.
-- **Tắt nhanh theo ứng dụng & Bộ công cụ chữ.** Ô nổi trên thanh menu có nút tắt nhanh 1 chạm cho ứng dụng đang dùng và trình đơn **Công cụ chữ** kiểu UniKey, làm trên chữ bạn vừa copy: bỏ dấu, đổi HOA/thường/hoa đầu câu/hoa từng từ, chuyển hai chiều giữa Unicode và mọi bảng mã UniKey có (TCVN3, VNI Windows/Mac, VIQR, Unicode tổ hợp/CP 1258, mã HTML, VISCII, VPS, BK HCM, Vietware, ISC), sửa chữ UTF-8 lỗi kiểu “Viá»‡t”, **tự nhận bảng mã**, giữ in đậm/nghiêng khi copy từ Word, và **hoàn tác** nếu đổi nhầm. Mục **Mở bảng chuyển mã** mở cửa sổ chuyển cả **tệp** Word, Excel, PowerPoint (giữ nguyên bảng, hình, định dạng), RTF, DOC, PDF (kể cả PDF scan, đọc bằng OCR) và tệp chữ; tệp gốc không bị sửa.
+- **Tắt nhanh theo ứng dụng.** Ô nổi trên thanh menu có nút tắt LeanKeys 1 chạm cho ứng dụng đang dùng.
 - **Gợi ý gõ tắt** (tắt sẵn, bạn tự bật). Cụm bạn gõ lại từ 3 lần trong 30 ngày, như địa chỉ, số điện thoại, mã số thuế, được gợi ý thành gõ tắt; bạn bấm Thêm hoặc Bỏ qua.
 - **Gõ tắt chạy với cả lõi Vikey**, theo đúng quy tắc chữ hoa của Gõ Nhanh: `vn` → "Việt Nam", `VN` → "VIỆT NAM".
 
 Các tính năng học và viết hoa chỉ chạy với lõi Vikey (chế độ "Tự động", mặc định).
+
+### Công cụ chữ và chuyển mã: đủ như UniKey, thêm chuyển cả tệp
+
+Mở từ ô nổi trên thanh menu › **Công cụ chữ**.
+
+- **Đổi nhanh chữ vừa copy** (⌘C, chọn công cụ, rồi ⌘V): bỏ dấu, CHỮ HOA, chữ thường, Viết hoa đầu câu, Viết Hoa Từng Từ.
+- **Mọi bảng mã UniKey có, cả hai chiều với Unicode:** TCVN3 (ABC), VNI Windows và VNI Mac, VIQR, Unicode tổ hợp / CP 1258, mã HTML (`&#7879;`), mã `\u`, VISCII, VPS, BK HCM 1 và 2, Vietware F và X, ISC. Bảng ký tự lấy đúng từ mã nguồn UniKey.
+- **Tự nhận bảng mã → Unicode:** không cần biết văn bản cũ là TCVN3 hay VNI, LeanKeys thử mọi cách và chọn cách ra tiếng Việt đúng nhất. Sửa được cả chữ UTF-8 bị lỗi hiển thị kiểu “Viá»‡t”.
+- **Không làm hỏng chữ đã đúng:** chuyển nhầm chiều lên chữ đã là Unicode thì LeanKeys từ chối và báo, thay vì biến "á" thành "ỏ". Đoạn đã đúng Unicode trong một văn bản lẫn lộn được giữ nguyên.
+- **Giữ định dạng** khi copy từ Word, Pages: in đậm, nghiêng, cỡ chữ còn nguyên; font .VnTime, VNI-Times được đổi sang Times New Roman, chữ dùng font .VnTimeH thành chữ hoa.
+- **Hoàn tác** lần đổi vừa rồi nếu chọn nhầm, và một dòng báo ngắn cho biết đã làm gì.
+- **Bảng chuyển mã** (mục "Mở bảng chuyển mã…"): một cửa sổ riêng để chọn bảng mã nguồn và đích, đổi chiều bằng một nút.
+  - **Văn bản:** dán vào là thấy kết quả ngay.
+  - **Tệp:** kéo thả cả loạt tệp **Word (.docx, .doc), Excel (.xlsx), PowerPoint (.pptx), RTF, ODT, PDF, TXT, CSV, HTML**. Với Word, Excel, PowerPoint chỉ chữ và tên font được đổi, nên bảng, hình, kiểu chữ giữ nguyên. PDF được lấy chữ ra và lưu thành .txt; PDF scan được đọc bằng OCR ngay trên máy. Tệp gốc không bao giờ bị sửa: kết quả lưu thành tệp mới như "Báo cáo (Unicode).docx".
 
 ### Không đụng tới mật khẩu và tài khoản
 
@@ -60,6 +75,7 @@ Các tính năng học và viết hoa chỉ chạy với lõi Vikey (chế độ
 - **Trình quản lý mật khẩu và hộp thoại đăng nhập của macOS** (1Password, Bitwarden, KeePassXC, Passwords…): mọi phím đi thẳng ở mọi ô.
 - **Terminal mặc định không gõ tiếng Việt** (Terminal, iTerm2, Warp, Ghostty, kitty, WezTerm…). Mật khẩu `sudo`, `ssh`, `git` gõ ở đó không có ô bảo mật, nên LeanKeys để nguyên mọi phím. Cần gõ tiếng Việt với agent CLI (Claude Code, Codex…)? Bật cho từng terminal ở Cài đặt › Nâng cao › "Gõ tiếng Việt trong terminal". Khi đã bật, mật khẩu gõ ở đó cũng bị bỏ dấu như chữ thường, nên hãy chuyển sang English trước khi gõ mật khẩu. Thứ gõ trong terminal vẫn không bao giờ được học.
 - **Điều khiển từ xa và máy ảo** (UltraViewer/MacViewer, TeamViewer, AnyDesk, Windows App, Parsec, DeskIn, Citrix, VMware, Parallels, UTM…): phím đi thẳng, để bộ gõ bên máy kia xử lý, không bị bỏ dấu hai lần.
+- **Gợi ý sửa từ và công cụ chữ không lưu gì.** Gợi ý sửa dùng bộ chính tả của macOS ngay trên máy và không ghi lại chữ bạn gõ; công cụ chữ chỉ đọc bộ nhớ tạm hay tệp khi bạn bấm, không theo dõi bộ nhớ tạm và không ghi nội dung vào nhật ký.
 - **Không bao giờ học mật khẩu.** Không học trong ô đăng nhập, terminal, trình soạn code và trình quản lý mật khẩu. Từ trông như mật khẩu (trộn chữ với số hay ký hiệu) không bao giờ được lưu.
 - **Dữ liệu học chỉ nằm trên máy.** Mọi thứ được mã hoá AES-GCM và không gửi đi đâu. Khoá nằm trong tệp riêng (quyền 0600) cạnh dữ liệu, trong thư mục chỉ tài khoản của bạn đọc được. Vì khoá ở cùng chỗ, mã hoá không che dữ liệu trước chương trình khác chạy dưới tài khoản của bạn hay trước bản sao lưu (Time Machine). Cụm chưa đủ số lần chỉ được lưu dưới dạng mã băm, không lưu chữ. Mỗi danh sách có nút "Xoá tất cả".
 - **Nhật ký gỡ lỗi không chứa chữ bạn gõ.** Chỉ ghi độ dài và phím điều khiển. Tệp nằm trong thư mục riêng của bạn (Gõ Nhanh gốc ghi vào `/tmp`, nơi chương trình khác trên máy đọc được), và tự tắt sau 24 giờ.
@@ -148,17 +164,18 @@ Chạy tay `.githooks/pre-push --all` để thêm bản build Release.
 - **Đồng bộ với repo gốc:** `sync/install-launchd.sh` cài một job chạy lúc 3 giờ sáng mỗi ngày. Job kéo release mới của Gõ Nhanh và Vikey, chạy test, build sẵn bản mới. Nó không bao giờ tự phát hành.
 - **Đăng bản:** chạy `sync/release.sh --dry-run` để xem trước, rồi `sync/release.sh`. Danh sách thử tay trước khi đăng nằm trong `sync/manual-checklist.md`.
 - **Đo gõ trộn Việt/Anh:** `tools/mixbench` gõ mô phỏng qua engine thật và đếm từ sai, gồm cả kiểu chat (kết thúc bằng Return, mang trạng thái sang câu sau, ⌫⌫ ngay sau Space) và phím ⌃⌫ (`--convert-wrong`, `--learn`). Cách chạy và số liệu trong [tools/mixbench/README.md](../tools/mixbench/README.md).
-- **Thiết kế:** [docs/superpowers/specs/2026-11-15-leankeys-design.md](../docs/superpowers/specs/2026-11-15-leankeys-design.md); phím ⌃⌫: [docs/superpowers/specs/2026-11-28-convert-last-word-design.md](../docs/superpowers/specs/2026-11-28-convert-last-word-design.md).
+- **Thiết kế:** [docs/superpowers/specs/2026-11-15-leankeys-design.md](../docs/superpowers/specs/2026-11-15-leankeys-design.md); phím ⌃⌫: [docs/superpowers/specs/2026-11-28-convert-last-word-design.md](../docs/superpowers/specs/2026-11-28-convert-last-word-design.md); gợi ý sửa từ gõ sai: [docs/superpowers/specs/2026-11-29-spelling-suggestions-design.md](../docs/superpowers/specs/2026-11-29-spelling-suggestions-design.md).
 
 ## Ghi công
 
-LeanKeys đứng trên vai ba dự án mã nguồn mở. Cảm ơn các tác giả và cộng đồng của họ.
+LeanKeys đứng trên vai các dự án mã nguồn mở dưới đây. Cảm ơn các tác giả và cộng đồng của họ.
 
 - [Gõ Nhanh](https://github.com/khaphanspace/gonhanh.org): khaphanspace và cộng đồng Gõ Nhanh, BSD-3-Clause.
 - [Vikey](https://github.com/tonyminibot/Vikey): Tony Dinh, GPL-3.0.
 - [OpenKey](https://github.com/tuyenvm/OpenKey): Mai Vũ Tuyên, GPL-3.0.
+- [UniKey](https://www.unikey.org) (Phạm Kim Long), qua bản [ibus-unikey](https://github.com/vn-input/ibus-unikey): bảng ký tự các bảng mã cũ dùng trong Công cụ chữ, GPL-2.0 trở lên.
 
-Chi tiết trong [ACKNOWLEDGEMENTS.md](../ACKNOWLEDGEMENTS.md). LeanKeys là dự án độc lập, không liên kết với ba dự án trên và không dùng tên hay logo của họ làm thương hiệu.
+Chi tiết trong [ACKNOWLEDGEMENTS.md](../ACKNOWLEDGEMENTS.md). LeanKeys là dự án độc lập, không liên kết với các dự án trên và không dùng tên hay logo của họ làm thương hiệu.
 
 ## Giấy phép
 
