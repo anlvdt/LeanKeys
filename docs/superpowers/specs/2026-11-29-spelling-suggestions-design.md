@@ -216,3 +216,12 @@ Trước khi thử đã sao lưu `~/Library/Application Support/LeanKeys/*` và 
 **Thấy khi thử:**
 - Danh sách rê chuột vẫn in dòng nhắc `↓ chọn · Tab nhận · Esc ẩn`. Danh sách này chỉ nhận chuột, nên dòng nhắc sai.
 - TextEdit tự sửa chính tả của macOS đổi `Khogn ` thành `Shogun` lúc gõ dấu cách. Đây là tính năng của macOS, không phải của LeanKeys.
+
+**Lần thử thứ hai** (sau khi rebase lên `origin/main` 9242b81):
+- Bộ gõ phím thử giờ chỉ gửi phím khi đúng ứng dụng đích đang ở trước.
+- Thử danh sách ở con trỏ trong TextEdit vẫn không được:
+  - focus nhảy sang Chrome, rồi sang Điểm Tin Studio, trong lúc thử;
+  - chữ gõ thử ra thành `KHOGN` viết hoa.
+- Nghĩa là máy đang có người dùng, nên tôi dừng. LeanKeys bỏ qua chữ in hoa toàn bộ, nên không hiện danh sách là đúng luật.
+- Đã khôi phục bản 1.16 và dữ liệu (`cmp` khớp từng file), clipboard không đổi.
+- **Danh sách sửa ở con trỏ chỉ được kiểm bằng unit test.** Người dùng cần tự thử bằng cách gõ `khogn`, dừng tay, rồi bấm Tab.
