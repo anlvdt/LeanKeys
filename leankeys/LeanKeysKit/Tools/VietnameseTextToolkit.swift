@@ -344,7 +344,7 @@ final class ClipboardTextTool {
         return out
     }
 
-    private static func unicodeFont(replacing legacyName: String, size: CGFloat) -> NSFont {
+    static func unicodeFont(replacing legacyName: String, size: CGFloat) -> NSFont {
         let lower = legacyName.lowercased()
         let family: String
         if lower.contains("time") { family = "Times New Roman" }

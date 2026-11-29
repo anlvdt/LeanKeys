@@ -618,8 +618,9 @@ struct TextToolMenuItems: View {
     typealias Action = VietnameseTextToolkit.Action
 
     var body: some View {
-        Text("Đổi chữ đã copy (⌘C), rồi dán (⌘V)")
+        Button("Mở bảng chuyển mã (văn bản và tệp)…") { model.runTextTool(.openConverter) }
         Divider()
+        Text("Đổi chữ đã copy (⌘C), rồi dán (⌘V)")
         ForEach(Action.caseTools, id: \.self) { action in
             Button(action.title) { model.runTextTool(.run(action)) }
         }

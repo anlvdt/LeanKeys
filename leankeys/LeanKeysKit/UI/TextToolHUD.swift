@@ -4,6 +4,8 @@ import AppKit
 public enum TextToolCommand: Hashable {
     case run(VietnameseTextToolkit.Action)
     case undo
+    /// Opens the "Chuyển mã" window (text and whole files).
+    case openConverter
 }
 
 /// Runs a text tool from the menu and says what happened in a small panel near the top of the screen, since
@@ -12,6 +14,9 @@ public enum TextToolRunner {
     public static func perform(_ command: TextToolCommand) {
         let outcome: VietnameseTextToolkit.Outcome
         switch command {
+        case .openConverter:
+            ConverterWindowController.shared.show()
+            return
         case let .run(action): outcome = VietnameseTextToolkit.applyToClipboard(action)
         case .undo: outcome = VietnameseTextToolkit.undoLastClipboardChange()
         }
