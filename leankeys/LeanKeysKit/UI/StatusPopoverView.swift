@@ -115,6 +115,9 @@ public final class StatusPopoverModel: ObservableObject {
     @Published public private(set) var newVersion: String?
     @Published public private(set) var privacyNotice: Bool
     @Published public private(set) var frontApp: (name: String, disabled: Bool)?
+    /// "Hoàn tác" is offered only while undo can still work (nothing new was copied since). Refreshed in
+    /// `reload()`, which runs every time the popover opens.
+    @Published public private(set) var canUndoTextTool: Bool = false
     public var hasTextToolkit: Bool { actions.runTextTool != nil }
 
     private let actions: StatusPopoverActions
@@ -158,6 +161,7 @@ public final class StatusPopoverModel: ObservableObject {
         newVersion = actions.newVersion()
         privacyNotice = actions.privacyNotice()
         frontApp = actions.frontApp()
+        canUndoTextTool = actions.runTextTool != nil && VietnameseTextToolkit.canUndo()
     }
 
     /// The small line under the Việt/Anh control: the quick-switch shortcut and the auto-switch state, joined by
@@ -262,8 +266,7 @@ public final class StatusPopoverModel: ObservableObject {
         actions.runTextTool?(command)
     }
 
-    /// Re-read when the menu opens, so "Hoàn tác" is only offered while it can still work.
-    var canUndoTextTool: Bool { VietnameseTextToolkit.canUndo() }
+
 }
 
 public struct StatusPopoverView: View {

@@ -17,8 +17,28 @@ public enum VietnameseCharsetDetector {
         public let text: String
     }
 
+    /// Long text is judged on a sample (start, middle, end) and decoded in full only once.
+    static let sampleLength = 6_000
+
     /// The best decoding, or nil when no decoding reads better than the text as it is.
     public static func detect(_ text: String) -> Guess? {
+        guard text.utf16.count > sampleLength * 2 else { return detectWhole(text) }
+        let sample = Self.sample(text)
+        guard let guess = detectWhole(sample) else { return nil }
+        // The sample can miss the one Unicode-only letter that makes a lossy decoder unsafe; check it all.
+        if guess.charset.decodingDamagesUnicode, VietnameseCharset.containsUnicodeVietnamese(text) { return nil }
+        return Guess(charset: guess.charset, text: guess.charset.decode(text))
+    }
+
+    private static func sample(_ text: String) -> String {
+        let chars = Array(text)
+        let third = sampleLength / 3
+        let middle = chars.count / 2 - third / 2
+        return String(chars[0..<third]) + "\n" + String(chars[middle..<(middle + third)]) + "\n"
+            + String(chars[(chars.count - third)...])
+    }
+
+    private static func detectWhole(_ text: String) -> Guess? {
         let original = score(text)
         let hasUnicodeVietnamese = VietnameseCharset.containsUnicodeVietnamese(text)
         var best: (guess: Guess, score: Int)?

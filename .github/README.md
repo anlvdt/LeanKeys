@@ -48,7 +48,7 @@ Phần dưới đây là những gì LeanKeys tự làm thêm quanh hai lõi đ�
 - **Gợi ý từ, cụm từ, câu tiếp theo kiểu Laban Key** (tắt sẵn, bạn tự bật). Hiện tối đa 3 gợi ý ngay cạnh con trỏ khi vừa gõ xong từ hoặc đang gõ dở (`Tab` chọn nhanh, `⌥1`–`⌥3` hoặc bấm chuột, `Esc` để ẩn). Tùy chọn bật tự học cá nhân (mã hoá trên máy) để gợi ý sát giọng văn riêng.
 - **Kéo dài chữ trong tin nhắn.** Gõ `nhéee`, `hảaa`, `áaaa`, `ôiii`, `ơiii` giữ nguyên dấu tiếng Việt khi bạn nhấn giữ hoặc lặp nguyên âm cuối.
 - **Telex nâng cao kiểu Laban Key** (tuỳ chọn ở Cài đặt › Nâng cao › Lõi gõ, tắt sẵn): `cc→ch`, `gg→gi`, `kk→kh`, `nn→ng`, `pp→ph`, `qq→qu`, `tt→th` ở đầu từ.
-- **Tắt nhanh theo ứng dụng & Bộ công cụ chữ.** Ô nổi trên thanh menu có nút tắt nhanh 1 chạm cho ứng dụng đang dùng và trình đơn **Công cụ chữ** kiểu UniKey (bỏ dấu, đổi HOA/thường, chuyển mã TCVN3/VNI Windows trên clipboard khi bạn bấm).
+- **Tắt nhanh theo ứng dụng & Bộ công cụ chữ.** Ô nổi trên thanh menu có nút tắt nhanh 1 chạm cho ứng dụng đang dùng và trình đơn **Công cụ chữ** kiểu UniKey, làm trên chữ bạn vừa copy: bỏ dấu, đổi HOA/thường/hoa đầu câu/hoa từng từ, chuyển hai chiều giữa Unicode và mọi bảng mã UniKey có (TCVN3, VNI Windows/Mac, VIQR, Unicode tổ hợp/CP 1258, mã HTML, VISCII, VPS, BK HCM, Vietware, ISC), sửa chữ UTF-8 lỗi kiểu “Viá»‡t”, **tự nhận bảng mã**, giữ in đậm/nghiêng khi copy từ Word, và **hoàn tác** nếu đổi nhầm.
 - **Gợi ý gõ tắt** (tắt sẵn, bạn tự bật). Cụm bạn gõ lại từ 3 lần trong 30 ngày, như địa chỉ, số điện thoại, mã số thuế, được gợi ý thành gõ tắt; bạn bấm Thêm hoặc Bỏ qua.
 - **Gõ tắt chạy với cả lõi Vikey**, theo đúng quy tắc chữ hoa của Gõ Nhanh: `vn` → "Việt Nam", `VN` → "VIỆT NAM".
 

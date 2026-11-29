@@ -236,4 +236,39 @@ final class VietnameseTextToolkitTests: XCTestCase {
         XCTAssertTrue(T.applyToClipboard(.toUnicode(from: .vniWindows), pasteboard: pb).succeeded)
         XCTAssertEqual(pb.string(forType: .string), "Chào Việt Nam")
     }
+
+    func testRichTextUsedWhenAppsDifferOnLineEndings() throws {
+        // Word/TextEdit often give RTF ending in a line break and CRLF plain text; formatting must still survive.
+        let pb = Self.scratchPasteboard()
+        defer { pb.releaseGlobally() }
+        let italic = NSFontManager.shared.convert(NSFont.systemFont(ofSize: 13), toHaveTrait: .italicFontMask)
+        let source = NSMutableAttributedString(string: "ViÖt Nam\nhai\n", attributes: [.font: italic])
+        let rtf = try XCTUnwrap(source.rtf(from: NSRange(location: 0, length: source.length), documentAttributes: [:]))
+        pb.setData(rtf, forType: .rtf)
+        pb.setString("ViÖt Nam\r\nhai", forType: .string)
+
+        XCTAssertTrue(T.applyToClipboard(.toUnicode(from: .tcvn3), pasteboard: pb).succeeded)
+        let out = try XCTUnwrap(pb.data(forType: .rtf).flatMap { NSAttributedString(rtf: $0, documentAttributes: nil) })
+        XCTAssertEqual(out.string, "Việt Nam\nhai\n")
+        let font = try XCTUnwrap(out.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)
+        XCTAssertTrue(font.fontDescriptor.symbolicTraits.contains(.italic))
+        XCTAssertEqual(T.undoLastClipboardChange(pasteboard: pb), .undone)
+        XCTAssertEqual(pb.string(forType: .string), "ViÖt Nam\r\nhai")
+        XCTAssertNotNil(pb.data(forType: .rtf))
+    }
+
+    func testLargeClipboardStaysFast() {
+        // About 1 MB of TCVN3 text: auto-detect tries every encoding, so keep an eye on the cost.
+        let line = VietnameseCharset.tcvn3.encode(Self.sample.lowercased()) + "\n"
+        let big = String(repeating: line, count: max(1, 1_000_000 / line.utf8.count))
+        let pb = Self.scratchPasteboard()
+        defer { pb.releaseGlobally() }
+        pb.setString(big, forType: .string)
+        let start = Date()
+        XCTAssertTrue(T.applyToClipboard(.toUnicode(from: nil), pasteboard: pb).succeeded)
+        let elapsed = Date().timeIntervalSince(start)
+        XCTAssertEqual(pb.string(forType: .string), String(repeating: Self.sample.lowercased() + "\n", count: max(1, 1_000_000 / line.utf8.count)))
+        print("[text-tools] auto-detect + convert on \(big.utf8.count / 1024) KB took \(Int(elapsed * 1000)) ms")
+        XCTAssertLessThan(elapsed, 5, "debug build; release is several times faster")
+    }
 }

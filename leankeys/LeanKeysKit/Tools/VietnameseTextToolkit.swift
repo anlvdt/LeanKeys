@@ -243,8 +243,7 @@ final class ClipboardTextTool {
         }
         let newPlain: String
         var newRTF: Data?
-        if let rich, rich.string.precomposedStringWithCanonicalMapping == plain.precomposedStringWithCanonicalMapping
-            || rich.string == plain {
+        if let rich, rich.length > 0, Self.sameText(rich.string, plain) {
             let converted = Self.transform(rich, action: effective)
             newPlain = converted.string
             newRTF = converted.rtf(from: NSRange(location: 0, length: converted.length), documentAttributes: [:])
@@ -275,12 +274,30 @@ final class ClipboardTextTool {
         }
     }
 
+    /// Text flavours kept for undo. Only these are read: asking for every type would make Word or Excel render
+    /// each lazily promised format (PDF, images…) on the spot.
+    private static let undoTypes: [NSPasteboard.PasteboardType] = [.string, .rtf, .html]
+
     private static func snapshot(_ pasteboard: NSPasteboard) -> [[NSPasteboard.PasteboardType: Data]] {
         (pasteboard.pasteboardItems ?? []).map { item in
             var types: [NSPasteboard.PasteboardType: Data] = [:]
-            for type in item.types { if let data = item.data(forType: type) { types[type] = data } }
+            for type in undoTypes where item.types.contains(type) {
+                if let data = item.data(forType: type) { types[type] = data }
+            }
             return types
+        }.filter { !$0.isEmpty }
+    }
+
+    /// Whether the RTF on the clipboard is the same text as the plain string, ignoring line-ending style,
+    /// a trailing line break and NFC/NFD spelling (apps differ on all three).
+    static func sameText(_ a: String, _ b: String) -> Bool {
+        func norm(_ s: String) -> String {
+            var t = s.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+                .replacingOccurrences(of: "\u{2028}", with: "\n").replacingOccurrences(of: "\u{2029}", with: "\n")
+            while t.hasSuffix("\n") { t.removeLast() }
+            return t.precomposedStringWithCanonicalMapping
         }
+        return norm(a) == norm(b)
     }
 
     // MARK: Rich text
