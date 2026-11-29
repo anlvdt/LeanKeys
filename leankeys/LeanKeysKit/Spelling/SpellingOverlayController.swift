@@ -33,12 +33,16 @@ public final class SpellingOverlayController {
     private var appSwitchObserver: NSObjectProtocol?
     private var panels: [NSPanel] = []
     private var drawnField: SpellingField?
+    private var hover = SpellingHover()
+    private var hoverTimer: Timer?
+    /// The clickable correction list (separate from the prediction panel's instance).
+    private let hoverPanel = CandidatePanelController()
 
     init() {}
 
     // MARK: - Lifecycle
 
-    /// Called once from `PredictionController.start`. `inject` is kept for the replace action (Task 4).
+    /// Called once from `PredictionController.start`. `inject` types the fallback of the replace action.
     public func start(router: EngineRouter, inject: @escaping (Int, [Character]) -> Void) {
         onMain {
             self.router = router
@@ -91,6 +95,7 @@ public final class SpellingOverlayController {
             self.pendingScan = nil
             self.drawnField = nil
             self.marks = []
+            self.resetHover()
             self.panels.forEach { $0.orderOut(nil) }
             self.panels = []
         }
@@ -109,11 +114,136 @@ public final class SpellingOverlayController {
         }) {
             monitors.append(m)
         }
+        if let m = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved, handler: { [weak self] _ in
+            self?.mouseMoved()
+        }) {
+            monitors.append(m)
+        }
     }
 
     private func removeMonitors() {
         monitors.forEach { NSEvent.removeMonitor($0) }
         monitors = []
+    }
+
+    // MARK: - Hover and replace (spec D)
+
+    /// Main thread. No Accessibility: only the marks' rects. The global monitor never sees events over our own list,
+    /// so the timer re-reads the mouse position as well.
+    private func mouseMoved() {
+        guard isEnabled, !marks.isEmpty || hover.isActive else { return }
+        feedHover()
+        startHoverTimerIfNeeded()
+    }
+
+    private func feedHover() {
+        let cocoa = NSEvent.mouseLocation
+        let quartz = CGPoint(x: cocoa.x, y: CaretLocator.primaryScreenHeight - cocoa.y)
+        let over = hoverPanel.containsScreenPoint(cocoa)
+        let now = CFAbsoluteTimeGetCurrent()
+        _ = hover.mouse(at: quartz, now: now, marks: marks, overPanel: over)
+    }
+
+    private func startHoverTimerIfNeeded() {
+        guard hoverTimer == nil, hover.isActive else { return }
+        hoverTimer = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { [weak self] _ in
+            self?.hoverTick()
+        }
+    }
+
+    private func hoverTick() {
+        guard isEnabled else { resetHover(); return }
+        feedHover()
+        switch hover.tick(now: CFAbsoluteTimeGetCurrent()) {
+        case .none: break
+        case .hide: hoverPanel.hide()
+        case .show(let index): showHover(index: index)
+        }
+        if !hover.isActive { stopHoverTimer() }
+    }
+
+    private func stopHoverTimer() {
+        hoverTimer?.invalidate()
+        hoverTimer = nil
+    }
+
+    /// Main thread: forgets the hover and hides the list.
+    private func resetHover() {
+        hover.reset()
+        stopHoverTimer()
+        hoverPanel.hide()
+    }
+
+    /// Re-reads the word under the mouse and looks up its corrections off the main thread, then shows the list.
+    private func showHover(index: Int) {
+        guard marks.indices.contains(index), let field = drawnField,
+              let checker = PredictionController.shared.spellingChecker, let router else { return }
+        let mark = marks[index]
+        let context = PredictionController.shared.spellingContext(isVietnamese: router.currentVietnamese)
+        let tokenNow = currentToken()
+        scanQueue.async { [weak self] in
+            guard let self, tokenNow == self.currentToken() else { return }
+            // Text changed without the frame changing: drop the mark and scan again.
+            guard AXElementTextAccess(element: field.element).string(in: mark.range) == mark.word else {
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, tokenNow == self.currentToken() else { return }
+                    self.hide()
+                    self.rescanSoon()
+                }
+                return
+            }
+            let fixes = checker.corrections(for: mark.word, context: context) ?? []
+            DispatchQueue.main.async { [weak self] in
+                guard let self, tokenNow == self.currentToken() else { return }
+                // A wrong word with no correction shows nothing.
+                guard !fixes.isEmpty else { self.hoverPanel.hide(); return }
+                let rows = fixes.enumerated().map { i, fix in
+                    PredictionCandidate(id: "spell-\(i)", display: fix, insertion: fix, deleteCount: 0,
+                                        kind: .correction, score: 0)
+                }
+                let anchor = CaretLocator.CaretAnchor(
+                    rect: CaretLocator.cocoaRect(fromQuartz: mark.rect, primaryScreenHeight: CaretLocator.primaryScreenHeight),
+                    isFieldFallback: false)
+                self.hoverPanel.show(candidates: rows, anchor: anchor) { [weak self] row in
+                    guard fixes.indices.contains(row) else { return }
+                    self?.accept(fixes[row], for: mark, in: field)
+                }
+            }
+        }
+    }
+
+    /// A row was clicked (main thread): marks and list vanish at once, the replace runs on the scan queue.
+    private func accept(_ correction: String, for mark: SpellingMark, in field: SpellingField) {
+        hide()
+        scanQueue.async { [weak self] in
+            let outcome = SpellingReplacer.replace(mark, with: correction, access: AXElementTextAccess(element: field.element)) { text in
+                // The normal injection path types over the selected word. Synchronous so the caret restore comes after.
+                DispatchQueue.main.sync { self?.inject?(0, Array(text)) }
+            }
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                if DebugLog.isOn {
+                    let line: String
+                    switch outcome {
+                    case .written: line = "[spell] replace ok"
+                    case .typed: line = "[spell] replace=typed"
+                    case .failed: line = "[spell] replace=fail role=\(field.role)"
+                    }
+                    DebugLog.appendLine(line + "\n")
+                }
+                if outcome != .failed {
+                    // The text changed under Vikey: forget the word and drop the mirror's pending text (not learned).
+                    self.router?.resetWordAfterPrediction(deleteCount: 0, inserted: [])
+                    self.router?.mirror.discard()
+                }
+                self.rescanSoon()
+            }
+        }
+    }
+
+    private func rescanSoon() {
+        guard isEnabled else { return }
+        scheduleScan(after: Self.settleDelay)
     }
 
     // MARK: - Scan
