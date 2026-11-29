@@ -271,7 +271,8 @@ public final class PredictionController: ObservableObject {
         guard wantsRefresh,
               !IsSecureEventInputEnabled(),
               let bundleID,
-              !isFixedExclusion(bundleID) else {
+              !isFixedExclusion(bundleID),
+              !Spreadsheets.hidesList(bundleID: bundleID) else {
             hideIfShown()
             return
         }
