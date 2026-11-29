@@ -36,7 +36,7 @@ enum TextToolHUD {
             icon.image = NSImage(systemSymbolName: success ? "checkmark.circle.fill" : "exclamationmark.circle.fill",
                                  accessibilityDescription: nil)
             icon.contentTintColor = success ? .systemGreen : .systemOrange
-            label.preferredMaxLayoutWidth = 360
+            label.preferredMaxLayoutWidth = 480
             let size = panel.contentView?.fittingSize ?? NSSize(width: 300, height: 44)
             let screen = NSScreen.main?.visibleFrame ?? .zero
             panel.setFrame(NSRect(x: screen.midX - size.width / 2, y: screen.maxY - size.height - 12,
@@ -96,7 +96,7 @@ enum TextToolHUD {
             stack.trailingAnchor.constraint(equalTo: background.trailingAnchor),
             stack.topAnchor.constraint(equalTo: background.topAnchor),
             stack.bottomAnchor.constraint(equalTo: background.bottomAnchor),
-            label.widthAnchor.constraint(lessThanOrEqualToConstant: 360),
+            label.widthAnchor.constraint(lessThanOrEqualToConstant: 480),
         ])
         panel.contentView = background
         return panel
