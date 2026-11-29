@@ -63,6 +63,21 @@ final class CaretPlacementTests: XCTestCase {
         }
     }
 
+    /// A 1×1 hidden textarea, as Monaco (VS Code, Antigravity's editor) keeps at the caret. Chrome's caret rects for its
+    /// wrapped text run far below it, off the screen; the old check took them, so the list showed far away.
+    func testHiddenOnePixelInputProxyAnchorsAtTheProxy() {
+        let proxy = CGRect(x: 358, y: 454, width: 1, height: 1)
+        XCTAssertFalse(CaretLocator.isPlausibleCaretRect(CGRect(x: 366, y: 671, width: 0, height: 16), element: proxy,
+                                                         screens: screens))
+        let a = anchor(range: CGRect(x: 366, y: 1322, width: 0, height: 16), marker: CGRect(x: 58, y: 154, width: 0, height: 0),
+                       element: proxy)
+        XCTAssertEqual(a, CaretLocator.CaretAnchor(rect: cocoa(CGRect(x: 358, y: 454, width: 2, height: 18)), isFieldFallback: true))
+
+        // Before the text wraps, Chrome's own rect is right at the proxy and is kept.
+        let first = CGRect(x: 358, y: 454, width: 0, height: 16)
+        XCTAssertEqual(anchor(range: first, element: proxy), CaretLocator.CaretAnchor(rect: cocoa(first), isFieldFallback: false))
+    }
+
     // MARK: - Sanity checks
 
     func testRectOutsideTheFocusedFieldIsRejected() {

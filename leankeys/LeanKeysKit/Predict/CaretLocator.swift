@@ -136,10 +136,17 @@ public enum CaretLocator {
         if let r = markerBounds(), isPlausibleCaretRect(r, element: elementFrame, screens: screens) {
             return CaretAnchor(rect: cocoaRect(fromQuartz: r, primaryScreenHeight: screenH), isFieldFallback: false)
         }
-        // 3. Field fallback when the caret is not exposed (e.g., some Electron/web views): just under a compact field's
+        guard role == "AXTextArea" || role == "AXTextField", let f = elementFrame else { return nil }
+        // 3. Hidden input proxy (Monaco / VS Code-family editors, some web editors): a textarea of about a pixel kept
+        //    at the caret. Its own wrapped text layout gives caret rects far away (Chrome: y 1322 for a 1×1 field at
+        //    y 454), but the field itself is where the caret is.
+        if f.width <= 4, f.height <= 40, f.origin.x != 0 || f.origin.y != 0, onSomeScreen(f, screens: screens) {
+            let quartz = CGRect(x: f.minX, y: f.minY, width: 2, height: max(f.height, 18))
+            return CaretAnchor(rect: cocoaRect(fromQuartz: quartz, primaryScreenHeight: screenH), isFieldFallback: true)
+        }
+        // 4. Field fallback when the caret is not exposed (e.g., some Electron/web views): just under a compact field's
         //    bottom-left. Not for AXWebArea (the whole page) or tall fields, where that can be far from the caret.
-        guard role == "AXTextArea" || role == "AXTextField", let f = elementFrame,
-              f.width > 20, f.height > 10, f.height <= maxFallbackFieldHeight,
+        guard f.width > 20, f.height > 10, f.height <= maxFallbackFieldHeight,
               onSomeScreen(f, screens: screens)
         else { return nil }
         let h = min(f.height, 20)
