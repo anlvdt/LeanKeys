@@ -206,8 +206,7 @@ public enum KeyPassthrough {
         let fresh = preparedLock.withLock { preparedProcesses.insert(key).inserted }
         guard fresh else { return }
         DispatchQueue.global(qos: .utility).async {
-            let electron = url.appendingPathComponent("Contents/Frameworks/Electron Framework.framework")
-            guard FileManager.default.fileExists(atPath: electron.path) else { return }
+            guard AppKind.isElectron(appURL: url) else { return } // Codex renames Electron's framework
             let element = AXUIElementCreateApplication(pid)
             AXUIElementSetMessagingTimeout(element, 0.25)
             AXUIElementSetAttributeValue(element, "AXManualAccessibility" as CFString, kCFBooleanTrue)

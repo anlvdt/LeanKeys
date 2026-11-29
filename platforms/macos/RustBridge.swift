@@ -2221,7 +2221,7 @@ private func detectMethod() -> (InjectionMethod, (UInt32, UInt32, UInt32)) {
     ]
     // All browser contexts use emptyCharPrefix to break autocomplete/suggestion highlights
     // Medium delays (3ms/8ms/3ms) to handle web apps with popup interception (e.g. Telegram Web)
-    if browsers.contains(bundleId) {
+    if browsers.contains(bundleId) || AppKind.isChromiumBrowser(bundleID: bundleId) { // LEANKEYS-HOOK: engine-dispatch (Chromium browsers not listed: Cốc Cốc)
         if role == "AXTextArea", let el = focusedElement, BrowserEditorInjection.isProseMirror(role: role, domClasses: BrowserEditorInjection.domClasses(of: el)) { // LEANKEYS-HOOK: engine-dispatch (ProseMirror loses synthetic Backspaces)
             switch BrowserEditorInjection.method() { // LEANKEYS-HOOK: engine-dispatch
             case .fast: return cached(.fast, (3000, 8000, 3000), "fast:prosemirror") // LEANKEYS-HOOK: engine-dispatch
@@ -2251,6 +2251,7 @@ private func detectMethod() -> (InjectionMethod, (UInt32, UInt32, UInt32)) {
         return cached(.slow, (8000, 15000, 8000), "slow:outlook")
     }
 
+    if CodeApps.isVSCodeFamily(bundleId) { return cached(.slow, (8000, 25000, 8000), "slow:code") } // LEANKEYS-HOOK: engine-dispatch (VS Code and forks: Cursor, Kiro, Qoder, Windsurf, Antigravity IDE)
     // Electron apps - higher delays for Monaco editor
     if bundleId == "com.todesktop.230313mzl4w4u92" {
         return cached(.slow, (8000, 15000, 8000), "slow:claude")

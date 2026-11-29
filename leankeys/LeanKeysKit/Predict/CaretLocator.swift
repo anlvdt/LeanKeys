@@ -56,11 +56,13 @@ public enum CaretLocator {
         AXUIElementSetMessagingTimeout(element, axTimeout)
 
         // Role, frame and selection in one round trip; the frame is needed to sanity-check the caret rect.
-        let names = [kAXRoleAttribute, kAXPositionAttribute, kAXSizeAttribute, kAXSelectedTextRangeAttribute] as CFArray
+        // The DOM classes ride along (no extra round trip) to tell a web spreadsheet's cell editor.
+        let names = [kAXRoleAttribute, kAXPositionAttribute, kAXSizeAttribute, kAXSelectedTextRangeAttribute,
+                     "AXDOMClassList"] as CFArray
         var valuesRef: CFArray?
         let values: [AnyObject?]
         if AXUIElementCopyMultipleAttributeValues(element, names, AXCopyMultipleAttributeOptions(rawValue: 0), &valuesRef) == .success,
-           let batch = valuesRef as? [AnyObject], batch.count == 4 {
+           let batch = valuesRef as? [AnyObject], batch.count == 5 {
             values = batch
         } else {
             // Apps that do not answer the batch call: one attribute at a time.
@@ -72,6 +74,10 @@ public enum CaretLocator {
 
         let role = values[0] as? String
         if role == "AXSecureTextField" || role == "AXSearchField" || role == "AXComboBox" {
+            return nil
+        }
+        // Google Sheets' cell editor: Tab and ↓ move between cells there (`Spreadsheets`).
+        if let classes = values[4] as? [String], Spreadsheets.isWebCellEditor(domClasses: classes) {
             return nil
         }
 
