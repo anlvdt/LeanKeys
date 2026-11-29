@@ -134,6 +134,7 @@ public final class PredictionController: ObservableObject {
         spellingEnabled = on
         defaults.set(on, forKey: Self.spellingEnabledKey)
         if !on && currentCandidates.contains(where: { $0.kind == .correction }) { hide() }
+        SpellingOverlayController.shared.setEnabled(on)
     }
 
     /// The key hook refreshes the list when either the predictions or the spelling corrections are on.
@@ -200,6 +201,7 @@ public final class PredictionController: ObservableObject {
         self.router = router
         self.shortcutsProvider = shortcuts
         self.injectText = inject
+        SpellingOverlayController.shared.start(router: router, inject: inject)
         router.mirror.addPhraseObserver { [weak self] phrase in
             self?.phraseCommitted(phrase)
         }
@@ -254,11 +256,7 @@ public final class PredictionController: ObservableObject {
         guard wantsRefresh,
               !IsSecureEventInputEnabled(),
               let bundleID,
-              bundleID != ownBundleID,
-              !CodeApps.contains(bundleID),
-              !KeyPassthrough.remoteBundleIDs.contains(bundleID),
-              !KeyPassthrough.credentialAppBundleIDs.contains(bundleID),
-              !Exclusions.passwordManagers.contains(bundleID) else {
+              !isFixedExclusion(bundleID) else {
             hide()
             return
         }
@@ -356,18 +354,43 @@ public final class PredictionController: ObservableObject {
         }
     }
 
+    /// Apps no suggestion or underline is ever shown in: LeanKeys itself, code editors, remote desktops, credential
+    /// apps, password managers. The user's own excluded list is `excludedBundleIDs`.
+    func isFixedExclusion(_ bundleID: String) -> Bool {
+        bundleID == ownBundleID
+            || CodeApps.contains(bundleID)
+            || KeyPassthrough.remoteBundleIDs.contains(bundleID)
+            || KeyPassthrough.credentialAppBundleIDs.contains(bundleID)
+            || Exclusions.passwordManagers.contains(bundleID)
+    }
+
+    /// Whether the red underlines stay off in this app: `isFixedExclusion` plus the user's excluded apps.
+    func isSpellingExcluded(_ bundleID: String?) -> Bool {
+        guard let bundleID else { return true }
+        return isFixedExclusion(bundleID) || excludedBundleIDs.contains(bundleID)
+    }
+
+    /// The checker the correction rows and the underlines share (nil when spelling is not available).
+    var spellingChecker: SpellingChecker? { spelling }
+
+    /// Shortcut triggers and learned names are never wrong. Cheap: the trigger set is built once per call, the learned
+    /// lookup is thread-safe (`LearnedNames`), so the context may be used off the main thread.
+    func spellingContext(isVietnamese: Bool) -> SpellingContext {
+        let triggers = Set(shortcutsProvider().map { $0.trigger.lowercased() })
+        let learned = isLearnedName
+        return SpellingContext(preferVietnamese: isVietnamese) { word in
+            let lower = word.lowercased()
+            return triggers.contains(lower) || learned(lower)
+        }
+    }
+
     /// Correction rows for the word at the caret; empty when spelling is off, the word is fine, or it has no guesses.
     /// Main thread: NSSpellChecker is asked here, and `SpellingChecker` caches its answers.
     private func correctionRows(router: EngineRouter, isVietnamese: Bool) -> [PredictionCandidate] {
         guard spellingEnabled, let spelling, !router.mirror.currentWordFollowsBreak,
               let found = SpellingCaretWord.find(currentWord: router.mirror.currentWord,
                                                  typedTail: router.mirror.typedTail) else { return [] }
-        let triggers = Set(shortcutsProvider().map { $0.trigger.lowercased() })
-        let learned = isLearnedName
-        let context = SpellingContext(preferVietnamese: isVietnamese) { word in
-            let lower = word.lowercased()
-            return triggers.contains(lower) || learned(lower)
-        }
+        let context = spellingContext(isVietnamese: isVietnamese)
         guard let fixes = spelling.corrections(for: found.word, context: context) else { return [] }
         return fixes.map { c in
             PredictionCandidate(id: "fix:\(c)", display: c, insertion: c + found.trailing,
@@ -438,6 +461,7 @@ public final class PredictionController: ObservableObject {
     /// the debug-log timing.
     public func noteKeyEvent() {
         pause.keyPressed(at: now())
+        SpellingOverlayController.shared.keyPressed(pauseDelay: pause.delay)
         trace.keyEvent()
     }
 

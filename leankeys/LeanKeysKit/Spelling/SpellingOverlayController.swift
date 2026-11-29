@@ -1,0 +1,261 @@
+import AppKit
+import Foundation
+
+/// Red wavy underlines under the misspelled words of the focused text field (spec C).
+///
+/// After a typing pause a scan reads the field through Accessibility on a private queue, checks each word with
+/// `SpellingChecker`, asks the app where each wrong word is, and draws the marks in click-through panels, one per
+/// screen. Any key, scroll, click or app switch hides the marks at once and cancels the scan in flight (a token
+/// per scan: a stale answer is dropped). Event monitors exist only while the feature is on. Nothing typed is
+/// logged: the debug line carries counts only.
+public final class SpellingOverlayController {
+    public static let shared = SpellingOverlayController()
+
+    /// Delay before a rescan after a click, scroll or app switch (the field needs a moment to settle).
+    static let settleDelay: TimeInterval = 0.4
+    /// A scan that spends longer than this on `AXBoundsForRange` draws nothing.
+    static let boundsBudget: TimeInterval = 0.4
+
+    /// The marks on screen now (main thread).
+    public private(set) var marks: [SpellingMark] = []
+
+    private let scanQueue = DispatchQueue(label: "leankeys.spelling.scan", qos: .userInitiated)
+    private let lock = NSLock()
+    private var token: UInt64 = 0
+    private var enabled = false
+
+    // Main thread only.
+    private var started = false
+    private var router: EngineRouter?
+    private var inject: ((Int, [Character]) -> Void)?
+    private var pendingScan: DispatchWorkItem?
+    private var monitors: [Any] = []
+    private var appSwitchObserver: NSObjectProtocol?
+    private var panels: [NSPanel] = []
+    private var drawnField: SpellingField?
+
+    init() {}
+
+    // MARK: - Lifecycle
+
+    /// Called once from `PredictionController.start`. `inject` is kept for the replace action (Task 4).
+    public func start(router: EngineRouter, inject: @escaping (Int, [Character]) -> Void) {
+        onMain {
+            self.router = router
+            self.inject = inject
+            self.started = true
+            if self.appSwitchObserver == nil {
+                self.appSwitchObserver = NSWorkspace.shared.notificationCenter.addObserver(
+                    forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+                ) { [weak self] _ in
+                    guard let self, self.isEnabled else { return }
+                    self.hide()
+                    self.scheduleScan(after: Self.settleDelay)
+                }
+            }
+            self.applyEnabled(PredictionController.shared.spellingEnabled)
+        }
+    }
+
+    public func setEnabled(_ on: Bool) {
+        onMain { self.applyEnabled(on) }
+    }
+
+    private func applyEnabled(_ on: Bool) {
+        lock.withLock { enabled = on }
+        if on && started {
+            installMonitors()
+        } else {
+            removeMonitors()
+            hide()
+        }
+    }
+
+    private var isEnabled: Bool { lock.withLock { enabled } }
+
+    /// Any key: hide the marks now, cancel a scan in flight, scan again once the typist pauses. Called from the key hook.
+    public func keyPressed(pauseDelay: TimeInterval) {
+        guard isEnabled else { return }
+        bumpToken()
+        onMain {
+            guard self.isEnabled else { return }
+            self.hide()
+            self.scheduleScan(after: pauseDelay)
+        }
+    }
+
+    public func hide() {
+        onMain {
+            self.bumpToken()
+            self.pendingScan?.cancel()
+            self.pendingScan = nil
+            self.drawnField = nil
+            self.marks = []
+            self.panels.forEach { $0.orderOut(nil) }
+            self.panels = []
+        }
+    }
+
+    // MARK: - Event monitors
+
+    private func installMonitors() {
+        guard monitors.isEmpty else { return }
+        // Global monitors see events of other apps only and need no permission beyond Accessibility.
+        if let m = NSEvent.addGlobalMonitorForEvents(matching: [.scrollWheel, .leftMouseDown, .rightMouseDown],
+                                                     handler: { [weak self] _ in
+            guard let self, self.isEnabled else { return }
+            self.hide()
+            self.scheduleScan(after: Self.settleDelay)
+        }) {
+            monitors.append(m)
+        }
+    }
+
+    private func removeMonitors() {
+        monitors.forEach { NSEvent.removeMonitor($0) }
+        monitors = []
+    }
+
+    // MARK: - Scan
+
+    private func scheduleScan(after delay: TimeInterval) {
+        pendingScan?.cancel()
+        let tokenNow = currentToken()
+        let work = DispatchWorkItem { [weak self] in self?.beginScan(token: tokenNow, retried: false) }
+        pendingScan = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0, delay), execute: work)
+    }
+
+    private func beginScan(token scanToken: UInt64, retried: Bool) {
+        guard scanToken == currentToken(), isEnabled else { return }
+        let controller = PredictionController.shared
+        guard controller.spellingEnabled, let checker = controller.spellingChecker, let router else { return }
+        let context = controller.spellingContext(isVietnamese: router.currentVietnamese)
+        let primaryHeight = CaretLocator.primaryScreenHeight
+        // Screens as Quartz rects, taken here: NSScreen belongs to the main thread.
+        let screens = NSScreen.screens.map { screen -> CGRect in
+            CGRect(x: screen.frame.minX, y: primaryHeight - screen.frame.maxY,
+                   width: screen.frame.width, height: screen.frame.height)
+        }
+        scanQueue.async { [weak self] in
+            guard let self, scanToken == self.currentToken() else { return }
+            let started = CFAbsoluteTimeGetCurrent()
+            guard let field = SpellingFieldReader.read(excluded: { controller.isSpellingExcluded($0) }) else { return }
+            var found = SpellingScan.wrongWords(in: field.text, offset: field.textOffset, caret: field.caret,
+                                                checker: checker, context: context)
+            let words = SpellingScan.wordCount(in: field.text)
+            let wrong = found.count
+            var overBudget = false
+            for i in found.indices {
+                if scanToken != self.currentToken() { return }
+                if CFAbsoluteTimeGetCurrent() - started > Self.boundsBudget { overBudget = true; break }
+                found[i].rect = SpellingFieldReader.bounds(for: found[i].range, in: field) ?? .zero
+            }
+            let drawable = overBudget ? [] : SpellingScan.plausible(found, elementFrame: field.frame, screens: screens)
+            let ms = (CFAbsoluteTimeGetCurrent() - started) * 1000
+            if DebugLog.isOn {
+                DebugLog.appendLine(Self.logLine(words: words, wrong: wrong, ms: ms, role: field.role) + "\n")
+            }
+            DispatchQueue.main.async { [weak self] in
+                self?.finishScan(token: scanToken, field: field, marks: drawable, retried: retried)
+            }
+        }
+    }
+
+    /// Main thread. Draws only when the field is still the one that was read, where it was read.
+    private func finishScan(token scanToken: UInt64, field: SpellingField, marks drawable: [SpellingMark], retried: Bool) {
+        guard scanToken == currentToken(), isEnabled, PredictionController.shared.spellingEnabled else { return }
+        guard SpellingFieldReader.isStillFocused(field) else { return }
+        guard let now = SpellingFieldReader.currentFrame(of: field), Self.sameFrame(now, field.frame) else {
+            // The field moved or resized since the scan: scan again once, never draw the stale rects.
+            if !retried { beginScan(token: scanToken, retried: true) }
+            return
+        }
+        guard !drawable.isEmpty else { return }
+        draw(drawable, field: field)
+    }
+
+    // MARK: - Drawing
+
+    private func draw(_ drawable: [SpellingMark], field: SpellingField) {
+        panels.forEach { $0.orderOut(nil) }
+        panels = []
+        marks = drawable
+        drawnField = field
+        let primaryHeight = CaretLocator.primaryScreenHeight
+        let cocoaRects = drawable.map { CaretLocator.cocoaRect(fromQuartz: $0.rect, primaryScreenHeight: primaryHeight) }
+        for screen in NSScreen.screens {
+            let local = cocoaRects.filter { $0.intersects(screen.frame) }
+                .map { $0.offsetBy(dx: -screen.frame.minX, dy: -screen.frame.minY) }
+            guard !local.isEmpty else { continue }
+            let panel = Self.makePanel(frame: screen.frame)
+            let view = SquiggleView(frame: NSRect(origin: .zero, size: screen.frame.size))
+            view.rects = local
+            panel.contentView = view
+            panel.orderFrontRegardless()
+            panels.append(panel)
+        }
+    }
+
+    private final class UnfocusablePanel: NSPanel {
+        override var canBecomeKey: Bool { false }
+        override var canBecomeMain: Bool { false }
+    }
+
+    private static func makePanel(frame: NSRect) -> NSPanel {
+        let panel = UnfocusablePanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
+                                     backing: .buffered, defer: false)
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.ignoresMouseEvents = true
+        panel.level = .floating
+        panel.collectionBehavior = [.canJoinAllSpaces, .transient, .ignoresCycle, .fullScreenAuxiliary]
+        panel.isReleasedWhenClosed = false
+        return panel
+    }
+
+    /// Draws a red wave along the bottom of each rect.
+    private final class SquiggleView: NSView {
+        var rects: [NSRect] = []
+        override var isFlipped: Bool { false }
+
+        override func draw(_ dirtyRect: NSRect) {
+            NSColor.systemRed.setStroke()
+            let amplitude: CGFloat = 1.5, half: CGFloat = 2
+            for r in rects {
+                let path = NSBezierPath()
+                path.lineWidth = 1.5
+                path.lineCapStyle = .round
+                let base = r.minY + 1.5 + amplitude
+                var x = r.minX
+                path.move(to: NSPoint(x: x, y: base))
+                var up = true
+                while x < r.maxX {
+                    x = min(x + half, r.maxX)
+                    path.line(to: NSPoint(x: x, y: base + (up ? amplitude : -amplitude)))
+                    up.toggle()
+                }
+                path.stroke()
+            }
+        }
+    }
+
+    // MARK: - Helpers
+
+    private func bumpToken() { lock.withLock { token &+= 1 } }
+    private func currentToken() -> UInt64 { lock.withLock { token } }
+
+    private func onMain(_ work: @escaping () -> Void) {
+        if Thread.isMainThread { work() } else { DispatchQueue.main.async(execute: work) }
+    }
+
+    static func sameFrame(_ a: CGRect, _ b: CGRect) -> Bool {
+        abs(a.minX - b.minX) < 1 && abs(a.minY - b.minY) < 1 && abs(a.width - b.width) < 1 && abs(a.height - b.height) < 1
+    }
+
+    /// `[spell] scan words=N wrong=M ms=X role=R`: counts and a role name, never a word.
+    public static func logLine(words: Int, wrong: Int, ms: Double, role: String) -> String {
+        String(format: "[spell] scan words=%d wrong=%d ms=%.1f role=%@", words, wrong, ms, role)
+    }
+}
