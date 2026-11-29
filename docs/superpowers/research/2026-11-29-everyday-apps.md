@@ -91,3 +91,14 @@ Các mục còn lại để sau, hoặc chỉ ghi nhận.
 - Kiểm tra app đang ở trước ngay trước mỗi loạt phím.
 - **Không gửi phím vào ô của app người dùng đang dùng**: ngày 2026-11-29 phím thử đã lẫn vào bản nháp Codex của người dùng. Thử trong trang hoặc app riêng do phiên thử tự mở.
 - Từ một chương trình dòng lệnh, `NSWorkspace.frontmostApplication` không cập nhật (không có run loop), và `AXFocusedApplication` của phần tử system-wide trả về −25204. Hỏi `kAXFrontmostAttribute` của từng app thay vào đó.
+
+## Đã làm (nhánh `feat/everyday-apps`, 2026-11-29)
+
+| # | Thay đổi | Thử thật với bản dev |
+|---|---|---|
+| 1 | `Spreadsheets`: không hiện danh sách gợi ý trong Excel, Numbers, ô `div.cell-input` của Google Sheets | Excel: `anh dduw` ⇥ `cais nay ddeepj` ⇥ `keets quar` ↩ ra "anh đư", "cái nay đệp", "kết quả"; Tab sang ô bên, ↓/↩ xuống dòng, không có danh sách. Google Sheets: chưa thử. |
+| 4 + 6 | `CodeApps.isVSCodeFamily`: Cursor, Kiro, Qoder, Windsurf, Antigravity IDE là app lập trình, nhận `slow:code` và độ trễ 1/3/1 + 1 ms của VS Code | Cursor: nhật ký `slow:code ... delays=(1000, 3000, 1000)` (trước: `slow:claude` 8/15/8). `tieengs vieetj dduowcj khoong hoom nay ddeepj trowif` ra đúng. |
+| 3 + 5 | `AppKind`: Electron nhận qua `ElectronAsarIntegrity`, trình duyệt Chromium nhận qua trình phụ Renderer + xử lý liên kết http(s) | Codex (người dùng tự gõ): `sel:prosemirror [com.openai.codex]`, 6 lần sửa đi bằng `selection`; người dùng xác nhận chữ đúng. Cốc Cốc: chưa thử (máy không cài). |
+| 7 | Không sửa | Xem bảng ở trên. |
+
+Một lần lẫn focus: VibeFloat (`com.aspect.floatvideo`) giành focus giữa lúc gõ thử trong Excel, một phím "n" rơi vào nó. Từ "cursor" thành "củo" là lỗi của lõi (giống Gõ Nhanh #115), không thuộc đợt này.
