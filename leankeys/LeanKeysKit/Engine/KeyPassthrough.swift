@@ -6,7 +6,8 @@ import Foundation
 ///
 /// - **Remote control and virtual machines.** These apps send the physical keys to another computer, which has its
 ///   own input method. Synthetic edits (Backspace + Vietnamese letters) are not forwarded the same way, so typing
-///   there would be composed twice or garbled.
+///   there would be composed twice or garbled. Unless the user chose Vietnamese for that app (`vietnameseRemotes`,
+///   for a remote computer with no Vietnamese input method of its own).
 /// - **Terminals** (`CodeApps.terminals`, ruling R22): sudo, ssh, passwd and git prompts take passwords there with no
 ///   secure field, and commands are not Vietnamese. Unless the user chose Vietnamese for that terminal
 ///   (`vietnameseTerminals`, for agent CLIs). Code editors keep Vietnamese: their integrated terminals cannot be told
@@ -26,6 +27,7 @@ public enum KeyPassthrough {
         "com.philandro.anydesk",           // AnyDesk
         "com.teamviewer.TeamViewer",       // TeamViewer
         "dev.macviewer.app",               // MacViewer (UltraViewer-compatible)
+        "vn.ultraviewer.mac.launcher",     // UltraViewer for Mac
         "com.microsoft.rdc.macos",         // Windows App / Microsoft Remote Desktop
         "com.microsoft.rdc.mac",           // Microsoft Remote Desktop 8
         "tv.parsec.www",                   // Parsec
@@ -102,12 +104,29 @@ public enum KeyPassthrough {
         defaults.set(chosen.sorted(), forKey: terminalVietnameseKey)
     }
 
-    /// "remote", "terminal", "credential-app", "credential", or nil to type normally. A terminal the user chose for
-    /// Vietnamese types normally (its sign-in fields still pass through); it stays in `CodeApps`, so nothing typed
-    /// there is learned or capitalised.
+    /// The remote-control clients and virtual machines the user chose to type Vietnamese in (Cài đặt › Nâng cao):
+    /// bundle IDs, none by default. LeanKeys then composes on this Mac and sends the finished letters.
+    public static let remoteVietnameseKey = "LeanKeys.remoteVietnamese"
+
+    /// The chosen apps that are remote-control clients (`remoteBundleIDs`); anything else stored there is ignored.
+    public static func vietnameseRemotes(defaults: UserDefaults = .standard) -> Set<String> {
+        Set(defaults.stringArray(forKey: remoteVietnameseKey) ?? []).intersection(remoteBundleIDs)
+    }
+
+    /// Chooses (or no longer chooses) a remote-control client for Vietnamese typing.
+    public static func setVietnamese(_ on: Bool, remote bundleID: String, defaults: UserDefaults = .standard) {
+        var chosen = Set(defaults.stringArray(forKey: remoteVietnameseKey) ?? [])
+        if on { chosen.insert(bundleID) } else { chosen.remove(bundleID) }
+        defaults.set(chosen.sorted(), forKey: remoteVietnameseKey)
+    }
+
+    /// "remote", "terminal", "credential-app", "credential", or nil to type normally. A terminal or remote-control
+    /// client the user chose for Vietnamese types normally (its sign-in fields still pass through); both stay in
+    /// `CodeApps.contains`, so nothing typed there is learned or capitalised.
     public static func reason(bundleID: String?, focused: AXUIElement?,
                               defaults: UserDefaults = .standard) -> String? {
-        if let bundleID, remoteBundleIDs.contains(bundleID) { return "remote" }
+        if let bundleID, remoteBundleIDs.contains(bundleID),
+           !vietnameseRemotes(defaults: defaults).contains(bundleID) { return "remote" }
         if let bundleID, CodeApps.terminals.contains(bundleID),
            !vietnameseTerminals(defaults: defaults).contains(bundleID) { return "terminal" }
         if let bundleID, credentialAppBundleIDs.contains(bundleID) { return "credential-app" }

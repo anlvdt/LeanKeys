@@ -66,6 +66,50 @@ final class KeyPassthroughTests: XCTestCase {
         XCTAssertTrue(CodeApps.contains("com.mitchellh.ghostty"), "no capitals, no Return fix, no stray-Enter filter")
     }
 
+    // Remote-control clients pass every key through unless the user chose Vietnamese for that app.
+
+    private func remoteDefaults(_ chosen: [String]) -> UserDefaults {
+        let suite = "KeyPassthroughTests.remote.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        for id in chosen { KeyPassthrough.setVietnamese(true, remote: id, defaults: defaults) }
+        return defaults
+    }
+
+    func testChosenRemoteTypesNormally() {
+        let defaults = remoteDefaults(["dev.macviewer.app"])
+        XCTAssertNil(KeyPassthrough.reason(bundleID: "dev.macviewer.app", focused: nil, defaults: defaults))
+        KeyPassthrough.setVietnamese(false, remote: "dev.macviewer.app", defaults: defaults)
+        XCTAssertEqual(KeyPassthrough.reason(bundleID: "dev.macviewer.app", focused: nil, defaults: defaults),
+                       "remote", "turned off again")
+    }
+
+    func testOtherRemotesStillPassThrough() {
+        let defaults = remoteDefaults(["dev.macviewer.app"])
+        XCTAssertEqual(KeyPassthrough.reason(bundleID: "com.teamviewer.TeamViewer", focused: nil, defaults: defaults),
+                       "remote")
+        XCTAssertEqual(KeyPassthrough.reason(bundleID: "com.apple.Terminal", focused: nil, defaults: defaults),
+                       "terminal", "a remote choice does not open terminals")
+    }
+
+    func testNonRemoteInRemoteListIgnored() {
+        let defaults = remoteDefaults(["com.apple.Terminal", "com.teamviewer.TeamViewer"])
+        XCTAssertEqual(KeyPassthrough.vietnameseRemotes(defaults: defaults), ["com.teamviewer.TeamViewer"])
+        XCTAssertEqual(KeyPassthrough.reason(bundleID: "com.apple.Terminal", focused: nil, defaults: defaults),
+                       "terminal")
+    }
+
+    /// The text goes to a computer LeanKeys cannot see, where a password field looks like any other: never learned
+    /// from, never capitalised, no Return fix, no stray-Enter filter, no suggestions.
+    func testChosenRemoteStillExcludedFromLearning() {
+        _ = remoteDefaults(Array(KeyPassthrough.remoteBundleIDs))
+        for id in KeyPassthrough.remoteBundleIDs {
+            XCTAssertTrue(Exclusions.isExcludedByDefault(id), id)
+            XCTAssertTrue(CodeApps.contains(id), id)
+        }
+        XCTAssertFalse(CodeApps.contains("com.apple.Notes"))
+    }
+
     func testSecureFieldIsCredential() {
         XCTAssertTrue(KeyPassthrough.isCredentialField(attributes: field(subrole: "AXSecureTextField")))
     }

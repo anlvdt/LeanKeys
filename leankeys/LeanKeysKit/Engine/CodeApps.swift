@@ -19,8 +19,13 @@ public enum CodeApps {
     ])
     static let bundlePrefix = "com.jetbrains."
 
+    /// Also true for remote-control clients and virtual machines (`KeyPassthrough.remoteBundleIDs`): keys pass
+    /// through there unless the user chose Vietnamese for one, and then the text goes to another computer that
+    /// LeanKeys cannot see, where a password field looks like any other. So nothing is learned, capitalised or
+    /// fixed at Return there, exactly as in a terminal.
     public static func contains(_ bundleID: String?) -> Bool {
         guard let bundleID else { return false }
         return bundleIDs.contains(bundleID) || bundleID.hasPrefix(bundlePrefix)
+            || KeyPassthrough.remoteBundleIDs.contains(bundleID)
     }
 }

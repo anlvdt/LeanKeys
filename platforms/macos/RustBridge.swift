@@ -2151,7 +2151,7 @@ private func detectMethod() -> (InjectionMethod, (UInt32, UInt32, UInt32)) {
         "com.philandro.anydesk", // AnyDesk
         "com.teamviewer.TeamViewer", // TeamViewer
     ]
-    if remoteDesktopApps.contains(bundleId) {
+    if remoteDesktopApps.contains(bundleId), !KeyPassthrough.vietnameseRemotes().contains(bundleId) { // LEANKEYS-HOOK: engine-dispatch (remote Vietnamese the user chose)
         return cached(.passthrough, (0, 0, 0), "pass:remote")
     }
     if let why = KeyPassthrough.reason(bundleID: bundleId, focused: focusedElement) { return cached(.passthrough, (0, 0, 0), "pass:" + why) } // LEANKEYS-HOOK: engine-dispatch
