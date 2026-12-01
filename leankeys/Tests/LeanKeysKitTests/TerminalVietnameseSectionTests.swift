@@ -22,3 +22,22 @@ final class TerminalVietnameseSectionTests: XCTestCase {
                        "Chuyển sang English trước khi gõ mật khẩu (sudo, ssh): LeanKeys không biết lúc nào terminal hỏi mật khẩu. Thứ gõ trong terminal không bao giờ được học.")
     }
 }
+
+final class RemoteVietnameseSectionTests: XCTestCase {
+    /// Only remote-control clients installed on this Mac are listed; nothing else, even if installed.
+    func testListsOnlyInstalledRemotes() {
+        let installed = ["dev.macviewer.app": URL(fileURLWithPath: "/Applications/MacViewer.app"),
+                         "com.teamviewer.TeamViewer": URL(fileURLWithPath: "/Applications/TeamViewer.app"),
+                         "com.apple.Notes": URL(fileURLWithPath: "/System/Applications/Notes.app")]
+        let rows = RemoteVietnameseSection.installedRemotes(appURL: { installed[$0] })
+        XCTAssertEqual(Set(rows.map(\.bundleID)), ["dev.macviewer.app", "com.teamviewer.TeamViewer"])
+        XCTAssertEqual(rows.map(\.name), rows.map(\.name).sorted { $0.localizedStandardCompare($1) == .orderedAscending })
+    }
+
+    func testCopyWarnsAboutPasswordsAndDoubleComposing() {
+        XCTAssertEqual(RemoteVietnameseSection.title, "Gõ tiếng Việt khi điều khiển từ xa")
+        XCTAssertTrue(RemoteVietnameseSection.note.contains("mật khẩu"))
+        XCTAssertTrue(RemoteVietnameseSection.note.contains("hai lần"))
+        XCTAssertTrue(RemoteVietnameseSection.note.contains("không bao giờ được học"))
+    }
+}

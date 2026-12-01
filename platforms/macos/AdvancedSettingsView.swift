@@ -17,6 +17,7 @@ struct AdvancedSettingsView: View {
                 PredictionSettingsSection(model: .shared, part: .advanced) // LEANKEYS-HOOK: settings-engine
                 UndoLearningSection(model: .shared, autoFixOff: !appState.autoFix) // LEANKEYS-HOOK: auto-fix
                 TerminalVietnameseSection(onChange: { clearDetectionCache() }) // LEANKEYS-HOOK: settings-engine (terminal Vietnamese card)
+                RemoteVietnameseSection(onChange: { clearDetectionCache() }) // LEANKEYS-HOOK: settings-engine (remote Vietnamese card)
                 perAppSection // LEANKEYS-HOOK: copy (rare and technical sections last)
                 performanceSection // LEANKEYS-HOOK: copy
                 compatibilitySection // LEANKEYS-HOOK: copy

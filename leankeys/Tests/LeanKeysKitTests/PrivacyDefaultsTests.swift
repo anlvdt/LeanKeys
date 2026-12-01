@@ -243,6 +243,16 @@ final class PrivacyDefaultsTests: XCTestCase {
         XCTAssertTrue(personal.wordCompletions(matching: "xyz").isEmpty)
     }
 
+    /// "Gõ tiếng Việt khi điều khiển từ xa" is off on a fresh install: every remote-control client and virtual machine
+    /// passes keys straight through, so a password typed into the other computer is never turned into Vietnamese.
+    func testFreshInstallTypesNoVietnameseInRemoteApps() {
+        XCTAssertTrue(KeyPassthrough.vietnameseRemotes(defaults: defaults).isEmpty)
+        for app in KeyPassthrough.remoteBundleIDs {
+            XCTAssertEqual(KeyPassthrough.reason(bundleID: app, focused: nil, defaults: defaults), "remote",
+                           "\(app) types Vietnamese on a fresh install")
+        }
+    }
+
     /// "Gõ tiếng Việt trong terminal" is off on a fresh install: every terminal passes keys straight through, so a
     /// `sudo` or `ssh` password typed there is never turned into Vietnamese (README, "Không đụng tới mật khẩu").
     func testFreshInstallTypesNoVietnameseInTerminals() {
