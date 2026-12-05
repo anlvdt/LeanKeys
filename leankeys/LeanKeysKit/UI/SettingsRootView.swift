@@ -82,9 +82,14 @@ public struct SettingsRootView: View {
             Group {
                 if selected.scrollsContent {
                     ScrollView(showsIndicators: false) {
-                        pageViews[selected, default: AnyView(EmptyView())]
-                            .padding(28)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        VStack(alignment: .leading, spacing: 14) {
+                            if selected == .general {
+                                SystemConflictBannerView(style: .banner)
+                            }
+                            pageViews[selected, default: AnyView(EmptyView())]
+                        }
+                        .padding(28)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 } else {
                     pageViews[selected, default: AnyView(EmptyView())]

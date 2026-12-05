@@ -269,22 +269,25 @@ public enum DocumentConverter {
     static func recognizeText(in document: PDFDocument) throws -> String {
         var pages: [String] = []
         for index in 0..<document.pageCount {
-            guard let page = document.page(at: index) else { continue }
-            let bounds = page.bounds(for: .mediaBox)
-            let scale: CGFloat = 2.5
-            let size = NSSize(width: bounds.width * scale, height: bounds.height * scale)
-            let image = page.thumbnail(of: size, for: .mediaBox)
-            guard let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { continue }
-            let request = VNRecognizeTextRequest()
-            request.recognitionLevel = .accurate
-            request.usesLanguageCorrection = true
-            let supported = (try? request.supportedRecognitionLanguages()) ?? []
-            request.recognitionLanguages = ["vi-VN", "en-US"].filter { supported.contains($0) }
-            do { try VNImageRequestHandler(cgImage: cg).perform([request]) } catch {
-                throw Failure.unreadable("OCR lỗi: \(error.localizedDescription)")
+            let pageText: String? = try autoreleasepool {
+                guard let page = document.page(at: index) else { return nil }
+                let bounds = page.bounds(for: .mediaBox)
+                let scale: CGFloat = 2.5
+                let size = NSSize(width: bounds.width * scale, height: bounds.height * scale)
+                let image = page.thumbnail(of: size, for: .mediaBox)
+                guard let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+                let request = VNRecognizeTextRequest()
+                request.recognitionLevel = .accurate
+                request.usesLanguageCorrection = true
+                let supported = (try? request.supportedRecognitionLanguages()) ?? []
+                request.recognitionLanguages = ["vi-VN", "en-US"].filter { supported.contains($0) }
+                do { try VNImageRequestHandler(cgImage: cg).perform([request]) } catch {
+                    throw Failure.unreadable("OCR lỗi: \(error.localizedDescription)")
+                }
+                let lines = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+                return lines.joined(separator: "\n")
             }
-            let lines = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
-            pages.append(lines.joined(separator: "\n"))
+            if let pageText { pages.append(pageText) }
         }
         return pages.joined(separator: "\n\n")
     }
@@ -316,7 +319,9 @@ enum OfficeOpenXML {
         do { try fm.createDirectory(at: work, withIntermediateDirectories: true) } catch {
             throw DocumentConverter.Failure.writeFailed(error.localizedDescription)
         }
+        try validateArchive(at: url)
         try run("/usr/bin/unzip", ["-q", "-o", url.path, "-d", work.path])
+        try validateExtractedTree(at: work)
 
         let files = (fm.enumerator(at: work, includingPropertiesForKeys: nil)?.allObjects as? [URL] ?? [])
             .filter { $0.pathExtension.lowercased() == "xml" || $0.pathExtension.lowercased() == "rels" }
@@ -377,27 +382,51 @@ enum OfficeOpenXML {
     struct Paragraph {
         var ranges: [Range<String.Index>] // content ranges of the text nodes, in document order
         var texts: [String] // unescaped
+        var allCapsFlags: [Bool] = [] // true when the enclosing run uses a TCVN3 all-caps font (.Vn*H)
     }
 
     private static let textNode = try! NSRegularExpression(pattern: "<(w:t|a:t|t)(\\s[^>]*)?>([^<]*)</\\1>")
     private static let paragraphEnd = try! NSRegularExpression(pattern: "</(w:p|a:p|si|is)>")
+    private static let allCapsLegacyFont = try! NSRegularExpression(pattern: "=\"\\.Vn[^\"]*H\"")
+
+    /// True when the XML immediately preceding a text node within the same run specifies a TCVN3 all-caps font
+    /// (such as `.VnTimeH` or `.VnArialH`).
+    private static func isAllCapsRun(in xml: NSString, before location: Int) -> Bool {
+        let searchStart = max(0, location - 2048)
+        let window = xml.substring(with: NSRange(location: searchStart, length: location - searchStart))
+        // Find the start of the enclosing run (<w:r> / <w:r ...> or <a:r> / <a:r ...>), not crossing a run/paragraph end.
+        let runOpen = [
+            window.range(of: "<w:r>", options: .backwards)?.lowerBound,
+            window.range(of: "<w:r ", options: .backwards)?.lowerBound,
+            window.range(of: "<a:r>", options: .backwards)?.lowerBound,
+            window.range(of: "<a:r ", options: .backwards)?.lowerBound,
+        ].compactMap { $0 }.max()
+        guard let runOpen else { return false }
+        let runSlice = String(window[runOpen...])
+        if runSlice.contains("</w:r>") || runSlice.contains("</a:r>") || runSlice.contains("</w:p>") || runSlice.contains("</a:p>") {
+            return false
+        }
+        let sliceNS = runSlice as NSString
+        return allCapsLegacyFont.firstMatch(in: runSlice, range: NSRange(location: 0, length: sliceNS.length)) != nil
+    }
 
     /// Groups text nodes into paragraphs: a paragraph ends where Word/PowerPoint/Excel closes one.
     static func paragraphs(in xml: String) -> [Paragraph] {
         let ns = xml as NSString
         var result: [Paragraph] = []
-        var current = Paragraph(ranges: [], texts: [])
+        var current = Paragraph(ranges: [], texts: [], allCapsFlags: [])
         var lastEnd = 0
         for match in textNode.matches(in: xml, range: NSRange(location: 0, length: ns.length)) {
             let gap = NSRange(location: lastEnd, length: match.range.location - lastEnd)
             if !current.ranges.isEmpty, paragraphEnd.firstMatch(in: xml, range: gap) != nil {
                 result.append(current)
-                current = Paragraph(ranges: [], texts: [])
+                current = Paragraph(ranges: [], texts: [], allCapsFlags: [])
             }
             let content = match.range(at: 3)
             if let r = Range(content, in: xml) {
                 current.ranges.append(r)
                 current.texts.append(unescape(String(xml[r])))
+                current.allCapsFlags.append(isAllCapsRun(in: ns, before: match.range.location))
             }
             lastEnd = match.range.location + match.range.length
         }
@@ -411,7 +440,12 @@ enum OfficeOpenXML {
         for para in paragraphs(in: xml) {
             if let from, VietnameseConversion.decodeIfBetter(para.texts.joined(), from) == nil { skipped += 1 }
             let converted = conversion.convertPieces(para.texts, decodingFrom: from)
-            for (range, text) in zip(para.ranges, converted) { replacements.append((range, escape(text))) }
+            for (index, (range, rawText)) in zip(para.ranges, converted).enumerated() {
+                let isAllCaps = from != nil && conversion.target == nil
+                    && index < para.allCapsFlags.count && para.allCapsFlags[index]
+                let text = isAllCaps ? rawText.uppercased() : rawText
+                replacements.append((range, escape(text)))
+            }
         }
         var out = xml
         for (range, text) in replacements.reversed() { out.replaceSubrange(range, with: text) }
@@ -465,6 +499,104 @@ enum OfficeOpenXML {
 
     // MARK: Zip
 
+    /// Maximum total uncompressed size accepted from a single OOXML archive (512 MB).
+    static let maxUncompressedBytes: UInt64 = 512 * 1024 * 1024
+
+    /// Validates archive entry paths and modes before extracting: rejects absolute paths, `..` traversal,
+    /// symbolic links, and oversized archives.
+    static func validateArchive(at url: URL) throws {
+        let paths = try runCapturingOutput("/usr/bin/zipinfo", ["-1", url.path])
+            .split(whereSeparator: \.isNewline).map(String.init)
+        try validateArchiveEntryPaths(paths)
+        let listing = try runCapturingOutput("/usr/bin/zipinfo", ["-l", url.path])
+            .split(whereSeparator: \.isNewline).map(String.init)
+        try validateArchiveListingLines(listing)
+    }
+
+    static func validateArchiveEntryPaths(_ paths: [String]) throws {
+        for path in paths {
+            if path.hasPrefix("/") || path.hasPrefix("\\") {
+                throw DocumentConverter.Failure.unreadable("tệp nén chứa đường dẫn tuyệt đối không an toàn.")
+            }
+            let components = path.split(whereSeparator: { $0 == "/" || $0 == "\\" })
+            if components.contains("..") {
+                throw DocumentConverter.Failure.unreadable("tệp nén chứa đường dẫn không hợp lệ (..).")
+            }
+        }
+    }
+
+    static func validateArchiveListingLines(_ lines: [String]) throws {
+        var totalBytes: UInt64 = 0
+        for line in lines {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            guard !trimmed.isEmpty else { continue }
+            let fields = trimmed.split(whereSeparator: \.isWhitespace)
+            guard fields.count >= 4 else { continue }
+            let mode = fields[0]
+            // Unix mode strings from zipinfo -l look like "-rw-r--r--", "drwxr-xr-x", or "lrwxr-xr-x".
+            guard mode.count == 10 else { continue }
+            if mode.first == "l" {
+                throw DocumentConverter.Failure.unreadable("tệp nén chứa liên kết tượng trưng (symlink) không an toàn.")
+            }
+            if let size = UInt64(fields[3]) {
+                let (sum, overflow) = totalBytes.addingReportingOverflow(size)
+                if overflow || sum > maxUncompressedBytes {
+                    throw DocumentConverter.Failure.unreadable("tệp nén vượt quá kích thước cho phép.")
+                }
+                totalBytes = sum
+            }
+        }
+    }
+
+    /// Post-extraction check: ensures no symlink was created and every extracted file resolves inside `root`.
+    static func validateExtractedTree(at root: URL) throws {
+        let fm = FileManager.default
+        let canonicalRoot = root.resolvingSymlinksInPath().standardizedFileURL.path
+        let prefix = canonicalRoot.hasSuffix("/") ? canonicalRoot : canonicalRoot + "/"
+        guard let enumerator = fm.enumerator(
+            at: root,
+            includingPropertiesForKeys: [.isSymbolicLinkKey],
+            options: []
+        ) else { return }
+        for case let item as URL in enumerator {
+            let values = try item.resourceValues(forKeys: [.isSymbolicLinkKey])
+            if values.isSymbolicLink == true {
+                throw DocumentConverter.Failure.unreadable("tệp nén chứa liên kết tượng trưng (symlink) không an toàn.")
+            }
+            let resolved = item.resolvingSymlinksInPath().standardizedFileURL.path
+            if resolved != canonicalRoot && !resolved.hasPrefix(prefix) {
+                throw DocumentConverter.Failure.unreadable("tệp nén trích xuất ra ngoài thư mục tạm.")
+            }
+        }
+    }
+
+    private static func runCapturingOutput(_ tool: String, _ args: [String]) throws -> String {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: tool)
+        process.arguments = args
+        let output = Pipe()
+        let errors = Pipe()
+        process.standardOutput = output
+        process.standardError = errors
+        do { try process.run() } catch { throw DocumentConverter.Failure.unreadable(error.localizedDescription) }
+        // Drain both pipes before waitUntilExit to avoid >64 KB pipe deadlocks.
+        var errData = Data()
+        let errGroup = DispatchGroup()
+        errGroup.enter()
+        DispatchQueue.global(qos: .utility).async {
+            errData = errors.fileHandleForReading.readDataToEndOfFile()
+            errGroup.leave()
+        }
+        let outData = output.fileHandleForReading.readDataToEndOfFile()
+        errGroup.wait()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else {
+            let message = String(data: errData, encoding: .utf8) ?? ""
+            throw DocumentConverter.Failure.unreadable("\((tool as NSString).lastPathComponent) lỗi \(process.terminationStatus) \(message.prefix(200))")
+        }
+        return String(decoding: outData, as: UTF8.self)
+    }
+
     static func run(_ tool: String, _ args: [String], in directory: URL? = nil) throws {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: tool)
@@ -474,10 +606,11 @@ enum OfficeOpenXML {
         let errors = Pipe()
         process.standardError = errors
         do { try process.run() } catch { throw DocumentConverter.Failure.unreadable(error.localizedDescription) }
+        // Read stderr pipe BEFORE waitUntilExit() to prevent >64 KB pipe buffer deadlock.
+        let errData = errors.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
-        // zip exits 12 when "-x" patterns match nothing in some versions; treat only real errors as failures.
         guard process.terminationStatus == 0 else {
-            let message = String(data: errors.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+            let message = String(data: errData, encoding: .utf8) ?? ""
             throw DocumentConverter.Failure.unreadable("\((tool as NSString).lastPathComponent) lỗi \(process.terminationStatus) \(message.prefix(200))")
         }
     }

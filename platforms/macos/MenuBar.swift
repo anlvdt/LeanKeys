@@ -15,6 +15,7 @@ class MenuBarController: NSObject, NSWindowDelegate {
     private var statusItem: NSStatusItem!
     private var updateMenuItem: NSMenuItem!
     private var stateObserver: NSObjectProtocol?
+    private var languageObserver: NSObjectProtocol? // LEANKEYS-HOOK: language-sync
 
     private var onboardingWindow: NSWindow?
     private var grantWatcher: GrantWatcher? // LEANKEYS-HOOK: onboarding
@@ -29,6 +30,7 @@ class MenuBarController: NSObject, NSWindowDelegate {
     private var popoverModel: StatusPopoverModel?
     private var statusPopover: StatusPopoverController?
     private var isShowingLegacyMenu = false
+    private var cachedStatusIcons: [String: NSImage] = [:]
     // LEANKEYS-HOOK-END
 
     override init() {
@@ -156,19 +158,6 @@ class MenuBarController: NSObject, NSWindowDelegate {
         statusItem.button?.target = self
         statusItem.button?.action = #selector(handleStatusClick(_:))
         _ = statusItem.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
-        // 4B: the mirror's phrases go to the learner (on its own queue); accepted suggestions go to AppState's gõ tắt.
-        ShortcutSuggestionsModel.shared.start(
-            router: .shared,
-            existingTriggers: { AppState.shared.shortcuts.map(\.key) },
-            existingReplacements: { AppState.shared.shortcuts.map(\.value) },
-            addShortcut: { AppState.shared.addLearnedShortcut(trigger: $0, text: $1) }
-        )
-        // 4A+: next-word, phrase and sentence prediction (bar + personal learning opt-in).
-        PredictionController.shared.start(
-            router: .shared,
-            shortcuts: { AppState.shared.shortcuts.filter(\.isEnabled).map { ($0.key, $0.value) } },
-            inject: { bs, chars in RustBridge.injectPrediction(backspace: bs, chars: chars) }
-        )
         // LEANKEYS-HOOK-END
         updateMenu()
     }
@@ -290,7 +279,8 @@ class MenuBarController: NSObject, NSWindowDelegate {
         // Vikey switched language by itself: mirror it in the menu bar icon only. Silent, so the automatic switch
         // is never saved as a per-app or global choice (ruling R25); the didSet's EngineRouter.setEnabled is not
         // explicit and leaves auto switch on.
-        NotificationCenter.default.addObserver(forName: .leanKeysLanguageChanged, object: nil, queue: .main) { [weak self] note in
+        if let existing = languageObserver { NotificationCenter.default.removeObserver(existing) }
+        languageObserver = NotificationCenter.default.addObserver(forName: .leanKeysLanguageChanged, object: nil, queue: .main) { [weak self] note in
             guard let self, let on = note.userInfo?["vietnamese"] as? Bool, appState.isEnabled != on else { return }
             appState.setEnabledSilently(on)
         }
@@ -340,7 +330,7 @@ class MenuBarController: NSObject, NSWindowDelegate {
                     observer.currentDisplayChar
                 }
                 MenuBarIconAnimator.prepare(button) // LEANKEYS-HOOK: menubar-popover
-                button.image = createStatusIcon(text: text)
+                button.image = cachedStatusIcon(text: text) // LEANKEYS-HOOK: menubar-popover
                 button.setAccessibilityLabel(StatusItemAccessibility.label(blocked: false, iconText: text)) // LEANKEYS-HOOK: copy
             }
             // LEANKEYS-HOOK-BEGIN: menubar-popover
@@ -426,7 +416,21 @@ class MenuBarController: NSObject, NSWindowDelegate {
     }
 
     // MARK: - Event Handlers
+    // LEANKEYS-HOOK-BEGIN: language-sync
+    deinit {
+        if let observer = languageObserver { NotificationCenter.default.removeObserver(observer) }
+        if let observer = stateObserver { NotificationCenter.default.removeObserver(observer) }
+    }
+    // LEANKEYS-HOOK-END
     // LEANKEYS-HOOK-BEGIN: menubar-popover
+    /// Reuses rendered template NSImages for "V", "E", and other status glyphs instead of redrawing on every toggle.
+    private func cachedStatusIcon(text: String) -> NSImage {
+        if let cached = cachedStatusIcons[text] { return cached }
+        let image = createStatusIcon(text: text)
+        if cachedStatusIcons.count < 16 { cachedStatusIcons[text] = image }
+        return image
+    }
+
     /// Built on the first click, not at launch. The model is kept here because StatusPopoverController does not expose it.
     private func statusPopoverController() -> StatusPopoverController {
         if let statusPopover { return statusPopover }
@@ -446,8 +450,6 @@ class MenuBarController: NSObject, NSWindowDelegate {
             installUpdate: { UpdateManager.shared.installFromPopoverNow() },
             openSettings: { [weak self] in self?.showSettings() },
             quit: { NSApp.terminate(nil) },
-            suggestionCount: { ShortcutSuggestionsModel.shared.suggestionCount },
-            openSuggestions: { ShortcutSuggestionsWindow.show(.shared) },
             updatePhase: { UpdateManager.shared.popoverPhase },
             checkForUpdates: { UpdateManager.shared.checkFromPopover() },
             popoverClosed: { UpdateManager.shared.popoverClosed() },
@@ -505,12 +507,6 @@ class MenuBarController: NSObject, NSWindowDelegate {
         ))
         // Check, download progress and install show while the popover is open (spec §16).
         NotificationCenter.default.publisher(for: .updateStateChanged)
-            .receive(on: DispatchQueue.main)
-            .sink { [weak model] _ in model?.reload() }
-            .store(in: &cancellables)
-        // A suggestion can appear while the popover is open.
-        ShortcutSuggestionsModel.shared.$candidates
-            .dropFirst()
             .receive(on: DispatchQueue.main)
             .sink { [weak model] _ in model?.reload() }
             .store(in: &cancellables)
@@ -591,9 +587,10 @@ class MenuBarController: NSObject, NSWindowDelegate {
                 ReturningUser.record(isTrusted: true)
                 UserDefaults.standard.set(true, forKey: SettingsKey.permissionGranted)
                 UserDefaults.standard.set(true, forKey: SettingsKey.hasCompletedOnboarding)
+                let pid = ProcessInfo.processInfo.processIdentifier
                 let task = Process()
                 task.executableURL = URL(fileURLWithPath: "/bin/sh")
-                task.arguments = ["-c", "sleep 0.5 && open \"$1\"", "_", Bundle.main.bundlePath]
+                task.arguments = ["-c", "pid=$1; app=$2; n=0; while kill -0 \"$pid\" 2>/dev/null && [ $n -lt 200 ]; do sleep 0.05; n=$((n+1)); done; open \"$app\"", "_", String(pid), Bundle.main.bundlePath]
                 try? task.run()
                 NSApp.terminate(nil)
             }
@@ -601,12 +598,8 @@ class MenuBarController: NSObject, NSWindowDelegate {
                 grantWatcher = GrantWatcher(isGranted: isGranted, onGranted: relaunch)
                 grantWatcher?.start()
             }
-            // A returning user whose grant was lost: reset LeanKeys' own stale entry once per launch (this block
-            // runs once per window). tccutil returns fast, so the synchronous wait here is acceptable.
-            var resetDone = false
-            if ReturningUser.wasTrusted(), !isGranted() {
-                resetDone = TCCReset.run(bundleID: Bundle.main.bundleIdentifier ?? "io.github.anlvdt.leankeys")
-            }
+            // A returning user whose grant was lost: reset LeanKeys' own stale entry asynchronously off main thread.
+            let bundleID = Bundle.main.bundleIdentifier ?? "io.github.anlvdt.leankeys"
             let view = LeanOnboardingView(
                 isTrusted: isGranted,
                 openSettings: {
@@ -615,7 +608,9 @@ class MenuBarController: NSObject, NSWindowDelegate {
                 },
                 onDone: { [weak self] in self?.grantWatcher?.fireIfGranted() },
                 wasTrusted: ReturningUser.wasTrusted(),
-                resetDone: resetDone
+                performReset: { completion in
+                    TCCReset.runAsync(bundleID: bundleID, completion: completion)
+                }
             )
             // LEANKEYS-HOOK-END
             let controller = NSHostingController(rootView: view)
@@ -767,7 +762,8 @@ class MenuBarController: NSObject, NSWindowDelegate {
             guard self?.pendingRestart?.isCancelled == false else { return }
             let task = Process()
             task.executableURL = URL(fileURLWithPath: "/bin/sh")
-            task.arguments = ["-c", "sleep 0.5 && open \"$1\"", "_", path] // LEANKEYS-HOOK: settings-engine
+            let pid = ProcessInfo.processInfo.processIdentifier // LEANKEYS-HOOK: settings-engine
+            task.arguments = ["-c", "pid=$1; app=$2; n=0; while kill -0 \"$pid\" 2>/dev/null && [ $n -lt 200 ]; do sleep 0.05; n=$((n+1)); done; open \"$app\"", "_", String(pid), path] // LEANKEYS-HOOK: settings-engine
             try? task.run()
             NSApp.terminate(nil)
         }

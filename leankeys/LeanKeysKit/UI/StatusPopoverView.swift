@@ -13,9 +13,6 @@ public struct StatusPopoverActions {
     public var installUpdate: () -> Void
     public var openSettings: () -> Void
     public var quit: () -> Void
-    /// Shortcut suggestions waiting (4B); the line shows only when above 0.
-    public var suggestionCount: () -> Int
-    public var openSuggestions: () -> Void
     /// The update row (spec §16). nil falls back to `updateReady`: "Cài bản mới" or "Kiểm tra cập nhật".
     public var updatePhase: (() -> PopoverUpdateRow.Phase)?
     /// "Kiểm tra cập nhật" / "Thử lại": check, and install a newer version straight away.
@@ -54,8 +51,6 @@ public struct StatusPopoverActions {
         installUpdate: @escaping () -> Void,
         openSettings: @escaping () -> Void,
         quit: @escaping () -> Void,
-        suggestionCount: @escaping () -> Int = { 0 },
-        openSuggestions: @escaping () -> Void = {},
         updatePhase: (() -> PopoverUpdateRow.Phase)? = nil,
         checkForUpdates: @escaping () -> Void = {},
         popoverClosed: @escaping () -> Void = {},
@@ -82,8 +77,6 @@ public struct StatusPopoverActions {
         self.installUpdate = installUpdate
         self.openSettings = openSettings
         self.quit = quit
-        self.suggestionCount = suggestionCount
-        self.openSuggestions = openSuggestions
         self.updatePhase = updatePhase
         self.checkForUpdates = checkForUpdates
         self.popoverClosed = popoverClosed
@@ -107,7 +100,6 @@ public final class StatusPopoverModel: ObservableObject {
     @Published public private(set) var snapshot: StatusSnapshot
     @Published public private(set) var method: Int
     @Published public private(set) var updateReady: Bool
-    @Published public private(set) var suggestionCount: Int
     @Published public private(set) var updatePhase: PopoverUpdateRow.Phase
     @Published public private(set) var version: String
     @Published public private(set) var toggleShortcut: String?
@@ -130,7 +122,6 @@ public final class StatusPopoverModel: ObservableObject {
         self.snapshot = actions.snapshot()
         self.method = actions.method()
         self.updateReady = actions.updateReady()
-        self.suggestionCount = actions.suggestionCount()
         self.updatePhase = Self.updatePhase(actions)
         self.version = actions.version()
         self.toggleShortcut = Self.shortcut(actions)
@@ -153,7 +144,6 @@ public final class StatusPopoverModel: ObservableObject {
         snapshot = actions.snapshot()
         method = actions.method()
         updateReady = actions.updateReady()
-        suggestionCount = actions.suggestionCount()
         updatePhase = Self.updatePhase(actions)
         version = actions.version()
         toggleShortcut = Self.shortcut(actions)
@@ -186,13 +176,6 @@ public final class StatusPopoverModel: ObservableObject {
         }
         reload()
     }
-
-    /// "Có N gợi ý gõ tắt", or nil when there are none.
-    public static func suggestionLine(count: Int) -> String? {
-        count > 0 ? "Có \(count) gợi ý gõ tắt" : nil
-    }
-
-    var suggestionLine: String? { Self.suggestionLine(count: suggestionCount) }
 
     public func choose(vietnamese: Bool) {
         if vietnamese != actions.snapshot().vietnamese {
@@ -230,11 +213,6 @@ public final class StatusPopoverModel: ObservableObject {
     func openSettings() {
         closePopover()
         actions.openSettings()
-    }
-
-    func openSuggestions() {
-        closePopover()
-        actions.openSuggestions()
     }
 
     func quit() {
@@ -363,23 +341,6 @@ public struct StatusPopoverView: View {
                 }
 
                 UpdateRowView(phase: model.updatePhase, newVersion: model.newVersion, tap: { model.tapUpdateRow() })
-
-                if let suggestionLine = model.suggestionLine {
-                    Button { model.openSuggestions() } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "text.badge.plus")
-                                .foregroundColor(.accentColor)
-                            Text(suggestionLine).font(.system(size: 13))
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 11))
-                                .foregroundColor(Color(NSColor.secondaryLabelColor))
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(Text(suggestionLine))
-                }
             }
 
             Divider().padding(.vertical, 10)

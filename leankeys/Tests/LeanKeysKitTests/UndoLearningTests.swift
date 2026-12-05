@@ -129,7 +129,7 @@ final class UndoLearningTests: XCTestCase {
     }
 
     func testSkipsSecureFieldAndExcludedApp() {
-        defaults.set(["com.example.private"], forKey: ShortcutSuggestionsModel.excludedAppsKey)
+        defaults.set(["com.example.private"], forKey: UndoLearning.excludedAppsKey)
         let contexts = [
             LearnContext(bundleID: "com.apple.TextEdit", secureInput: false, secureField: true, now: Date()),
             LearnContext(bundleID: "com.apple.TextEdit", secureInput: true, secureField: true, now: Date()),
@@ -212,10 +212,10 @@ final class UndoLearningTests: XCTestCase {
         XCTAssertTrue(learning.convertDecision(keys: "mix", shown: "mĩ", previous: ""))
         XCTAssertFalse(learning.convertDecision(keys: "mix", shown: "mix", previous: ""), "already the raw keys")
         learning.learning = false
-        XCTAssertFalse(learning.convertDecision(keys: "mix", shown: "mĩ", previous: ""), "switch off: pins stop too")
-        engine.setVietnamese(true)  // the convert left the line in English
+        XCTAssertTrue(learning.convertDecision(keys: "mix", shown: "mĩ", previous: ""), "static pinned words remain active when automatic learning is off")
+        engine.setVietnamese(true)
         engine.resetContext()
-        XCTAssertEqual(Field(engine, learning).type("mix "), "mĩ ")
+        XCTAssertEqual(Field(engine, learning).type("mix "), "mix ")
     }
 
     func testPinFiredConvertUndoneKeepsPin() {
@@ -241,7 +241,7 @@ final class UndoLearningTests: XCTestCase {
         XCTAssertTrue(learning.filterDecision(before: "COS", previous: ""))
         XCTAssertFalse(learning.filterDecision(before: "có", previous: ""), "only ASCII words")
         learning.learning = false
-        XCTAssertFalse(learning.filterDecision(before: "cos", previous: ""))
+        XCTAssertTrue(learning.filterDecision(before: "cos", previous: ""), "static pinned words stay active with learning off")
     }
 
     func testLearningOffAppliesNothing() {
@@ -260,7 +260,7 @@ final class UndoLearningTests: XCTestCase {
     }
 
     func testNoConvertLearningInSecureFieldOrExcludedApp() {
-        defaults.set(["com.example.private"], forKey: ShortcutSuggestionsModel.excludedAppsKey)
+        defaults.set(["com.example.private"], forKey: UndoLearning.excludedAppsKey)
         let contexts = [
             LearnContext(bundleID: "com.apple.TextEdit", secureInput: false, secureField: true, now: Date()),
             LearnContext(bundleID: "com.apple.TextEdit", secureInput: true, secureField: true, now: Date()),
@@ -416,6 +416,7 @@ final class UndoLearningTests: XCTestCase {
         var reads = 0
         let learning = UndoLearning(book: UndoRuleBook(store: nil), defaults: defaults,
                                     context: { [unowned self] in reads += 1; return self.context }, names: fakeNames())
+        learning.autoCapitalize = true
         self.learning = learning
         for word in ["FOMO", "A", "Matkhau2024", "tiki", "Abc@xyz"] {
             learning.userCapitalized(word, previous: "mua")
@@ -456,6 +457,7 @@ final class UndoLearningTests: XCTestCase {
         let book = UndoRuleBook(store: nil)
         let names = fakeNames()
         let learning = deferredLearning(deferred, book: book, names: names)
+        learning.autoCapitalize = true
         XCTAssertEqual(undoCos(learning), "toi thich cos")
         learning.capitalizationUndone("cap:hà nội", previous: "ở", learnedName: nil)
         learning.userCapitalized("Tiki", previous: "mua")
@@ -477,6 +479,7 @@ final class UndoLearningTests: XCTestCase {
         let book = UndoRuleBook(store: nil)
         let names = fakeNames()
         let learning = deferredLearning(deferred, book: book, names: names)
+        learning.autoCapitalize = true
         undoCos(learning)
         learning.capitalizationUndone("cap:hà nội", previous: "ở", learnedName: nil)
         learning.userCapitalized("Tiki", previous: "mua")
@@ -489,7 +492,7 @@ final class UndoLearningTests: XCTestCase {
 
     /// Secure Input and excluded apps are decided on the key thread: nothing reaches the queue.
     func testExclusionsDecidedBeforeQueueing() {
-        defaults.set(["com.example.private"], forKey: ShortcutSuggestionsModel.excludedAppsKey)
+        defaults.set(["com.example.private"], forKey: UndoLearning.excludedAppsKey)
         let deferred = Deferred()
         let learning = deferredLearning(deferred)
         for context in [
@@ -536,6 +539,7 @@ final class UndoLearningTests: XCTestCase {
         let names = LearnedNames(store: namesStore, hmacKey: Data(repeating: 7, count: 32), titles: [],
                                  isDictionaryWord: { _ in false })
         let learning = deferredLearning(deferred, book: book, names: names)
+        learning.autoCapitalize = true
         undoCos(learning)
         learning.capitalizationUndone("cap:hà nội", previous: "ở", learnedName: nil)
         learning.userCapitalized("Tiki", previous: "mua")
@@ -560,6 +564,7 @@ final class UndoLearningTests: XCTestCase {
         XCTAssertTrue(names.names.isEmpty, "no hidden count survived: one more sighting is still below the threshold")
         names.flush()
         let reloadedBook = UndoRuleBook(store: bookStore)
+        reloadedBook.flush()
         XCTAssertTrue(reloadedBook.rules.isEmpty, "nothing queued reached the saved rules")
         XCTAssertNil(bookStore.saved?.range(of: Data("cos".utf8)))
         // Control: work queued after the clear is recorded as usual.
@@ -750,18 +755,18 @@ final class UndoLearningTests: XCTestCase {
         XCTAssertEqual(model.pinnedWords, ["cos"])
     }
 
-    func testCapitalizeAndStrayEnterDefaultOnAndPersist() {
+    func testCapitalizeAndStrayEnterDefaultOffAndPersist() {
         let learning = makeLearning()
-        XCTAssertTrue(learning.autoCapitalize)
-        XCTAssertTrue(learning.strayEnter)
-        learning.autoCapitalize = false
-        learning.strayEnter = false
-        XCTAssertEqual(defaults.object(forKey: "LeanKeys.autoCapitalize") as? Bool, false)
-        XCTAssertEqual(defaults.object(forKey: "LeanKeys.strayEnter") as? Bool, false)
+        XCTAssertFalse(learning.autoCapitalize)
+        XCTAssertFalse(learning.strayEnter)
+        learning.autoCapitalize = true
+        learning.strayEnter = true
+        XCTAssertEqual(defaults.object(forKey: "LeanKeys.autoCapitalize") as? Bool, true)
+        XCTAssertEqual(defaults.object(forKey: "LeanKeys.strayEnter") as? Bool, true)
         let reloaded = UndoLearning(book: UndoRuleBook(store: nil), defaults: defaults,
                                     context: { [unowned self] in self.context })
-        XCTAssertFalse(reloaded.autoCapitalize)
-        XCTAssertFalse(reloaded.strayEnter)
+        XCTAssertTrue(reloaded.autoCapitalize)
+        XCTAssertTrue(reloaded.strayEnter)
     }
 
     func testDefaultsOnWhenUnset() {

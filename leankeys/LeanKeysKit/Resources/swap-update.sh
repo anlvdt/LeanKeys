@@ -10,6 +10,8 @@ MOUNT="$3"
 DMG="$4"
 PID="$5"
 
+RELAUNCH=1
+
 finish() {
     trap - EXIT INT TERM HUP
     [ ! -e "$DEST" ] && [ -e "$DEST.old" ] && mv "$DEST.old" "$DEST"
@@ -19,11 +21,15 @@ finish() {
         "${TMPDIR:-/tmp}"/leankeys-swap-*.sh|*/leankeys-swap-*.sh)
             rm -f "$0" ;;
     esac
-    open "$DEST"
+    if [ "$RELAUNCH" -eq 1 ]; then
+        open "$DEST"
+    fi
 }
 # A signal exits through the EXIT trap, so finish runs exactly once.
+# Do not relaunch on TERM/HUP (logout or shutdown).
 trap finish EXIT
-trap 'exit 1' INT TERM HUP
+trap 'exit 1' INT
+trap 'RELAUNCH=0; exit 1' TERM HUP
 
 WAIT_COUNT=0
 while kill -0 "$PID" 2>/dev/null; do
@@ -35,7 +41,7 @@ done
 # A previous run that died between the two moves left only .old: put it back before clearing leftovers.
 if [ ! -e "$DEST" ] && [ -e "$DEST.old" ]; then mv "$DEST.old" "$DEST"; fi
 rm -rf "$DEST.new" "$DEST.old"
-if ! cp -R "$SRC" "$DEST.new"; then
+if ! ditto "$SRC" "$DEST.new"; then
     rm -rf "$DEST.new"
     exit 1
 fi

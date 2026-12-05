@@ -218,6 +218,7 @@ final class StrayEnterFilterTests: XCTestCase {
         suiteName = "StrayEnterFilterTests.\(UUID().uuidString)"
         defaults = UserDefaults(suiteName: suiteName)
         defaults.set(true, forKey: UndoLearning.learningKey) // These tests describe learning the user agreed to (privacy opt-in): a stored "on" counts as consent.
+        defaults.set(true, forKey: UndoLearning.strayEnterKey) // Stray-enter filter is opt-in (off by default); enable for this suite.
         cleanEngine()
     }
 
@@ -399,9 +400,10 @@ final class StrayEnterFilterTests: XCTestCase {
     }
 
     func testRouterSwitchAndExcludedApp() {
+        defaults.removeObject(forKey: UndoLearning.strayEnterKey)
         let router = makeRouter()
         XCTAssertNil(defaults.object(forKey: UndoLearning.strayEnterKey))
-        XCTAssertEqual(learning?.strayEnter, true)
+        XCTAssertEqual(learning?.strayEnter, false)
         learning?.strayEnter = false
         XCTAssertEqual(defaults.object(forKey: UndoLearning.strayEnterKey) as? Bool, false)
         var field = freshLine(router)

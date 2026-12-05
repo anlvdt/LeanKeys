@@ -35,7 +35,7 @@ public struct UndoLearningSection: View {
     static let removeAllCancel = "Huỷ"
     /// Privacy consent for "Nhớ từ bạn sửa" (spec 2026-11-28-privacy-opt-in §2).
     public static let consentTitle = "Cho LeanKeys nhớ từ bạn sửa?"
-    public static let consentText = "LeanKeys sẽ ghi lại những từ bạn sửa bằng ⌫⌫ hoặc ⌃⌫ và những tên bạn tự viết hoa, để lần sau gõ đúng ngay. Dữ liệu chỉ nằm trên máy này, được mã hoá, không bao giờ gửi đi đâu. Không học trong ô mật khẩu, terminal và các app bạn loại trừ. Bạn xem và xoá được bất cứ lúc nào ở Cài đặt › Nâng cao."
+    public static let consentText = "LeanKeys sẽ ghi lại những từ bạn sửa bằng ⌫⌫ hoặc ⌃⌫ và những tên bạn tự viết hoa, để lần sau gõ đúng ngay. Dữ liệu chỉ nằm trên máy này, lưu cục bộ với quyền chỉ tài khoản của bạn (0600), không bao giờ gửi đi đâu. Không học trong ô mật khẩu, terminal và các app bạn loại trừ. Bạn xem và xoá được bất cứ lúc nào ở Cài đặt › Nâng cao."
     public static let consentConfirm = "Cho phép"
     public static let consentCancel = "Không"
 
@@ -327,7 +327,7 @@ extension UndoLearning {
                         names: [(word: String, previous: String?)] = []) -> UndoLearning {
         let suite = "LeanKeys.preview.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.removePersistentDomain(forName: suite)
         var tick = Date(timeIntervalSince1970: 1_800_000_000)
         let book = UndoRuleBook(store: nil, now: {
             tick += 60
@@ -351,7 +351,7 @@ extension UndoLearning {
         }
         return UndoLearning(book: book, defaults: defaults, probe: {
             LearnContextProbe(bundleID: nil, pid: nil, secureInput: false, now: Date())
-        }, secureField: { _ in false }, names: learnedNames)
+        }, secureField: { _ in false }, names: learnedNames, ephemeralSuiteName: suite)
     }
 }
 

@@ -122,6 +122,8 @@ public struct EngineSettingsSection: View {
                 }
                 .toggleStyle(.switch)
                 .controlSize(.mini)
+                Divider().padding(.vertical, 4)
+                SystemConflictBannerView(style: .checklist)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, 8)

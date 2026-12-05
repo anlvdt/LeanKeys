@@ -89,6 +89,7 @@ final class UndoRuleBookTests: XCTestCase {
     func testOldFileReadsAsKeep() {
         let json = #"{"v":1,"rules":[{"text":"cos","previous":"thich","count":1,"lastUsed":0}],"blocked":{}}"#
         let b = book(InMemoryStore(Data(json.utf8)))
+        b.flush()
         XCTAssertTrue(b.shouldKeep(before: "cos", previous: "thich"))
         XCTAssertEqual(b.rules.map(\.kind), [.keep])
         XCTAssertNil(b.rules.first?.toRaw)
@@ -105,6 +106,7 @@ final class UndoRuleBookTests: XCTestCase {
         XCTAssertTrue(old.rules.isEmpty)
         XCTAssertEqual(old.v, 2)
         let again = book(store)
+        again.flush()
         XCTAssertTrue(again.shouldConvert(keys: "beer", previous: "uong", toRaw: true))
         XCTAssertFalse(again.shouldConvert(keys: "beer", previous: "uong", toRaw: false))
     }
@@ -116,6 +118,7 @@ final class UndoRuleBookTests: XCTestCase {
         _ = b.pin(["Orca"])
         b.flush()
         let again = book(store)
+        again.flush()
         XCTAssertTrue(again.isPinned("orca"))
         XCTAssertEqual(again.pinnedWords, ["Orca"])
         again.recordConvert(keys: "cos", previous: "thich", toRaw: false, reverse: false)
@@ -305,7 +308,9 @@ final class UndoRuleBookTests: XCTestCase {
         XCTAssertNil(store.saved)
         b.record(before: "its", previous: "about", reverse: false)
         b.flush()
-        XCTAssertTrue(book(store).shouldKeep(before: "its", previous: "about"))
+        let reloaded = book(store)
+        reloaded.flush()
+        XCTAssertTrue(reloaded.shouldKeep(before: "its", previous: "about"))
     }
 
     func testPersistsThroughStore() {
@@ -320,9 +325,13 @@ final class UndoRuleBookTests: XCTestCase {
         XCTAssertGreaterThan(store.saves, 0)
 
         let again = book(store)
+        again.flush()
         XCTAssertEqual(again.rules, b.rules)
+        let savesBeforeReads = store.saves
         XCTAssertTrue(again.shouldKeep(before: "its", previous: "about"))
         XCTAssertTrue(again.shouldKeep(before: "cos", previous: "x"))
+        again.flush()
+        XCTAssertEqual(store.saves, savesBeforeReads, "read-only rule hits must not trigger disk saves")
         // The block survives too: the first record after reloading still keeps nothing, the second does.
         again.record(before: "car", previous: "a", reverse: false)
         XCTAssertFalse(again.shouldKeep(before: "car", previous: "a"))
@@ -370,8 +379,8 @@ extension UndoRuleBookTests {
         ])
         let store = InMemoryStore(json)
         let b = book(store)
-        XCTAssertEqual(Set(b.rules.map { $0.previous + "|" + $0.text }), ["about|its", "ở|cap:hà nội"])
         b.flush()
+        XCTAssertEqual(Set(b.rules.map { $0.previous + "|" + $0.text }), ["about|its", "ở|cap:hà nội"])
         XCTAssertEqual(store.saves, 1, "the purge is written back at once")
         let saved = String(decoding: store.saved ?? Data(), as: UTF8.self)
         for secret in ["hunter2hunter2", "abc@12345", "matkhau2024"] { XCTAssertFalse(saved.contains(secret), secret) }
@@ -423,6 +432,7 @@ final class UndoRuleBookKeychainTests: XCTestCase {
         XCTAssertEqual(mode, 0o600)
 
         let again = UndoRuleBook(store: KeychainEncryptedFileStore(url: url, keychainService: service))
+        again.flush()
         XCTAssertEqual(again.rules, b.rules)
         XCTAssertTrue(again.shouldKeep(before: "cos", previous: "x"))
     }

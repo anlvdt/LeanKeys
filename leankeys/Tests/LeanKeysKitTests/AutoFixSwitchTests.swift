@@ -100,6 +100,8 @@ final class AutoFixSwitchTests: XCTestCase {
 
     func testAutoFixOffSkipsCapitalizeStrayEnterAndReturnFix() {
         let router = makeRouter()
+        learning?.autoCapitalize = true
+        learning?.strayEnter = true
         // Control: with the switch on, a name is capitalised, the stray key is deleted and Return is asked about.
         XCTAssertEqual(type(router, "nguyeenx vawn an "), "Nguyễn Văn An ")
         XCTAssertEqual(type(router, "xong.\\\n"), "xong.\n", "stray backslash dropped before Enter")
