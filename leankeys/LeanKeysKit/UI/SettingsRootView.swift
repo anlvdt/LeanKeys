@@ -2,167 +2,209 @@ import AppKit
 import Combine
 import SwiftUI
 
-/// The pages of the LeanKeys settings window.
+/// The three top-level tabs of LeanKeys' compact Preferences window (no sidebar).
 public enum SettingsPage: CaseIterable {
-    case general, shortcuts, apps, advanced, about
+    case typing, snippets, apps
 
     public var title: String {
         switch self {
-        case .general: return "Chung"
-        case .shortcuts: return "Phím tắt & Gõ tắt"
+        case .typing: return "Gõ"
+        case .snippets: return "Gõ tắt"
         case .apps: return "Ứng dụng"
-        case .advanced: return "Nâng cao"
-        case .about: return "Giới thiệu"
         }
-    }
-
-    /// Advanced scrolls itself, as in upstream, so the root must not add a second ScrollView around it.
-    public var scrollsContent: Bool {
-        self != .advanced
     }
 
     public var symbol: String {
         switch self {
-        case .general: return "gearshape"
-        case .shortcuts: return "keyboard"
-        case .apps: return "app.badge.checkmark"
-        case .advanced: return "wrench.and.screwdriver"
-        case .about: return "info.circle"
+        case .typing: return "keyboard"
+        case .snippets: return "text.badge.plus"
+        case .apps: return "square.grid.2x2"
         }
     }
 
-    /// Maps the page names Gõ Nhanh's `NavigationPage` stored, so a legacy request opens the matching page.
+    /// Maps legacy `NavigationPage` raw strings so existing callers land on a valid tab.
     public init?(legacyRawValue: String) {
         switch legacyRawValue {
-        case "Cài đặt": self = .general
-        case "Nâng cao": self = .advanced
-        case "Giới thiệu": self = .about
+        case "Cài đặt", "Nâng cao", "Giới thiệu": self = .typing
         default: return nil
         }
     }
 }
 
-/// Settings window root: a 200 pt sidebar (logo, name, update badge with the version, page list) beside the selected page.
+/// Optional secondary requests sent to `SettingsRootView` (opening the Advanced sheet or About popover).
+public enum SettingsSecondaryAction: Equatable {
+    case page(SettingsPage)
+    case openAdvanced
+    case openAbout
+}
+
+/// Compact 3-tab macOS Preferences window: top icon+label tab bar, native content area, and a quiet footer
+/// holding version/update status, `Nâng cao…` sheet trigger, and `ⓘ` About popover.
 public struct SettingsRootView: View {
     private let logo: NSImage
     private let name: String
-    /// Not drawn: the badge already starts with the version (copy audit G1). Kept so the app's call is unchanged.
     private let version: String
     private let badge: AnyView
     private let pageViews: [SettingsPage: AnyView]
-    private let pageRequests: AnyPublisher<SettingsPage, Never>
+    private let advanced: AnyView
+    private let about: AnyView
+    private let requests: AnyPublisher<SettingsSecondaryAction, Never>
 
-    @State private var selected: SettingsPage = .general
-    @Environment(\.colorScheme) private var colorScheme
+    @State private var selected: SettingsPage = .typing
+    @State private var showAdvanced = false
+    @State private var showAbout = false
 
     public init(
         logo: NSImage,
         name: String,
         version: String,
         badge: AnyView,
-        general: AnyView,
-        shortcuts: AnyView,
-        apps: AnyView = AnyView(EmptyView()),
+        typing: AnyView,
+        snippets: AnyView,
+        apps: AnyView,
         advanced: AnyView,
         about: AnyView,
-        pageRequests: AnyPublisher<SettingsPage, Never>
+        requests: AnyPublisher<SettingsSecondaryAction, Never> = Empty().eraseToAnyPublisher()
     ) {
         self.logo = logo
         self.name = name
         self.version = version
         self.badge = badge
         self.pageViews = [
-            .general: general,
-            .shortcuts: shortcuts,
+            .typing: typing,
+            .snippets: snippets,
             .apps: apps,
-            .advanced: advanced,
-            .about: about,
         ]
-        self.pageRequests = pageRequests
+        self.advanced = advanced
+        self.about = about
+        self.requests = requests
     }
 
     public var body: some View {
-        HStack(spacing: 0) {
-            sidebar
-                .frame(width: 200)
-                .frame(maxHeight: .infinity)
-                .background(SettingsVisualEffect(material: .sidebar))
+        VStack(spacing: 0) {
+            topTabBar
+            Divider()
 
             Group {
-                if selected.scrollsContent {
+                if selected == .snippets {
+                    pageViews[.snippets, default: AnyView(EmptyView())]
+                } else {
                     ScrollView(showsIndicators: false) {
-                        VStack(alignment: .leading, spacing: 14) {
-                            if selected == .general {
+                        VStack(alignment: .leading, spacing: 12) {
+                            if selected == .typing {
                                 SystemConflictBannerView(style: .banner)
+                                    .padding(.horizontal, 16)
+                                    .padding(.top, 12)
                             }
                             pageViews[selected, default: AnyView(EmptyView())]
                         }
-                        .padding(24)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                } else {
-                    pageViews[selected, default: AnyView(EmptyView())]
-                        .padding(24)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(contentBackground)
+            .background(Color(NSColor.windowBackgroundColor))
+
+            Divider()
+            footerBar
         }
-        .ignoresSafeArea()
-        .frame(minWidth: 680, idealWidth: 720, minHeight: 460, idealHeight: 520)
-        .onReceive(pageRequests) { selected = $0 }
+        .frame(minWidth: 500, idealWidth: 520, minHeight: 420, idealHeight: 460)
+        .sheet(isPresented: $showAdvanced) {
+            advanced
+                .frame(width: 480, height: 460)
+        }
+        .onReceive(requests) { action in
+            switch action {
+            case let .page(page):
+                selected = page
+            case .openAdvanced:
+                showAdvanced = true
+            case .openAbout:
+                showAbout = true
+            }
+        }
     }
 
-    private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 10) {
-                    Image(nsImage: logo)
-                        .resizable()
-                        .frame(width: 48, height: 48)
-                    // The version shows once, in the update badge below (copy audit G1).
-                    Text(name)
-                        .font(.system(size: 15, weight: .bold))
+    private var topTabBar: some View {
+        HStack(spacing: 6) {
+            ForEach(SettingsPage.allCases, id: \.self) { page in
+                TopTabButton(
+                    title: page.title,
+                    symbol: page.symbol,
+                    isSelected: selected == page
+                ) {
+                    selected = page
                 }
-                badge
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 40)
-
-            List(SettingsPage.allCases, id: \.self, selection: Binding(
-                get: { selected },
-                set: { if let page = $0 { selected = page } }
-            )) { page in
-                Label(page.title, systemImage: page.symbol)
-            }
-            .listStyle(.sidebar)
         }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity)
+        .background(Color(NSColor.windowBackgroundColor))
     }
 
-    @ViewBuilder
-    private var contentBackground: some View {
-        if colorScheme == .dark {
-            SettingsVisualEffect(material: .headerView)
-        } else {
-            Color(NSColor.windowBackgroundColor)
+    private var footerBar: some View {
+        HStack(spacing: 8) {
+            Image(nsImage: logo)
+                .resizable()
+                .frame(width: 16, height: 16)
+                .accessibilityHidden(true)
+            Text(name)
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundColor(Color(NSColor.secondaryLabelColor))
+            badge
+            Spacer()
+            Button("Nâng cao…") { showAdvanced = true }
+                .controlSize(.small)
+            Button {
+                showAbout.toggle()
+            } label: {
+                Image(systemName: "info.circle")
+                    .font(.system(size: 13))
+                    .foregroundColor(Color(NSColor.secondaryLabelColor))
+            }
+            .buttonStyle(.borderless)
+            .help("Giới thiệu \(name)")
+            .accessibilityLabel(Text("Giới thiệu \(name)"))
+            .popover(isPresented: $showAbout, arrowEdge: .top) {
+                about
+            }
         }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 9)
+        .background(Color(NSColor.windowBackgroundColor))
     }
 }
 
-/// Wraps `NSVisualEffectView` so SwiftUI can draw the sidebar and dark content materials.
-private struct SettingsVisualEffect: NSViewRepresentable {
-    let material: NSVisualEffectView.Material
+private struct TopTabButton: View {
+    let title: String
+    let symbol: String
+    let isSelected: Bool
+    let action: () -> Void
+    @State private var hovered = false
 
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let view = NSVisualEffectView()
-        view.material = material
-        view.blendingMode = .behindWindow
-        view.state = .active
-        return view
-    }
-
-    func updateNSView(_ view: NSVisualEffectView, context: Context) {
-        view.material = material
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 3) {
+                Image(systemName: symbol)
+                    .font(.system(size: 15, weight: isSelected ? .semibold : .regular))
+                Text(title)
+                    .font(.system(size: 11, weight: isSelected ? .medium : .regular))
+            }
+            .foregroundColor(isSelected ? .accentColor : Color(NSColor.secondaryLabelColor))
+            .frame(minWidth: 74)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(
+                RoundedRectangle(cornerRadius: 8)
+                    .fill(isSelected
+                        ? Color.accentColor.opacity(0.13)
+                        : (hovered ? Color(NSColor.controlBackgroundColor).opacity(0.6) : Color.clear))
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 8))
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }

@@ -25,56 +25,23 @@ final class UISnapshotTests: XCTestCase {
             ("light", .aqua),
             ("dark", .darkAqua),
         ]
-        let vietnameseOn = StatusSnapshot(vietnamese: true, autoSwitchApplies: true, autoSwitchOn: true, blocked: false, blockingApp: nil)
-        let blockedByOnePassword = StatusSnapshot(vietnamese: true, autoSwitchApplies: true, autoSwitchOn: true, blocked: true, blockingApp: "1Password")
-
         for (label, name) in appearances {
             let appearance = try XCTUnwrap(NSAppearance(named: name))
-
-            let popover = StatusPopoverView(model: StatusPopoverModel(actions: Self.popoverActions(vietnameseOn)))
-                .background(Color(NSColor.windowBackgroundColor))
-            try Self.render(
-                popover, width: StatusPopoverView.width, height: nil, appearance: appearance,
-                to: outDir.appendingPathComponent("popover-\(label).png")
-            )
-
-            let blocked = StatusPopoverView(model: StatusPopoverModel(actions: Self.popoverActions(blockedByOnePassword)))
-                .background(Color(NSColor.windowBackgroundColor))
-            try Self.render(
-                blocked, width: StatusPopoverView.width, height: nil, appearance: appearance,
-                to: outDir.appendingPathComponent("popover-blocked-\(label).png")
-            )
-
-            // Spec §16: the update row while checking, up to date, downloading and after a network error (fake data).
-            let updatePhases: [(String, PopoverUpdateRow.Phase)] = [
-                ("checking", .checking),
-                ("latest", .upToDate),
-                ("downloading", .downloading(progress: 0.42)),
-                ("error", .failed(.network)),
-            ]
-            for (name, phase) in updatePhases {
-                let view = StatusPopoverView(model: StatusPopoverModel(actions: Self.popoverActions(vietnameseOn, update: phase)))
-                    .background(Color(NSColor.windowBackgroundColor))
-                try Self.render(
-                    view, width: StatusPopoverView.width, height: nil, appearance: appearance,
-                    to: outDir.appendingPathComponent("popover-update-\(name)-\(label).png")
-                )
-            }
 
             let settings = SettingsRootView(
                 logo: Self.logo(),
                 name: "LeanKeys",
                 version: "1.0",
                 badge: AnyView(Text("Vikey")),
-                general: AnyView(Text("Chung")),
-                shortcuts: AnyView(Text("Phím tắt & Gõ tắt")),
+                typing: AnyView(Text("Gõ")),
+                snippets: AnyView(Text("Gõ tắt")),
                 apps: AnyView(Text("Ứng dụng")),
                 advanced: AnyView(Text("Nâng cao")),
                 about: AnyView(Text("Giới thiệu")),
-                pageRequests: Empty<SettingsPage, Never>().eraseToAnyPublisher()
+                requests: Empty<SettingsSecondaryAction, Never>().eraseToAnyPublisher()
             )
             try Self.render(
-                settings, width: 720, height: 520, appearance: appearance,
+                settings, width: 520, height: 460, appearance: appearance,
                 to: outDir.appendingPathComponent("settings-root-\(label).png")
             )
         }
@@ -118,25 +85,6 @@ final class UISnapshotTests: XCTestCase {
             .deletingLastPathComponent()
             .deletingLastPathComponent()
             .appendingPathComponent("docs/ui", isDirectory: true)
-    }
-
-    private static func popoverActions(_ snapshot: StatusSnapshot,
-                                       update: PopoverUpdateRow.Phase? = nil) -> StatusPopoverActions {
-        StatusPopoverActions(
-            snapshot: { snapshot },
-            method: { 0 },
-            updateReady: { true },
-            setVietnamese: { _ in },
-            setMethod: { _ in },
-            installUpdate: {},
-            openSettings: {},
-            quit: {},
-            updatePhase: update.map { phase in { phase } },
-            version: { "1.8" },
-            toggleShortcut: { "⌃⇧Space" },
-            newVersion: { "1.9" },
-            appIcon: { logo() }
-        )
     }
 
     /// A plain placeholder icon, so the snapshot does not depend on the test host's app icon.

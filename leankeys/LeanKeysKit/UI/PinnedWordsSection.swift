@@ -1,109 +1,97 @@
 import AppKit
 import SwiftUI
 
-/// Compact deterministic "Từ giữ nguyên" card for Phím tắt & Gõ tắt: lets users pin words
-/// that LeanKeys should never rewrite (technical terms, names, slang) without enabling automatic learning.
+/// Inline deterministic "Từ giữ nguyên" workspace inside the `Gõ tắt` tab — zero nested sheets.
 public struct PinnedWordsSection: View {
     static let title = "Từ giữ nguyên"
-    static let subtitle = "Không đổi dấu hay tự sửa các từ này khi gõ"
-    static let addButtonTitle = "Thêm từ…"
-    static let emptyText = "Chưa có từ giữ nguyên nào."
+    static let placeholder = "Nhập từ muốn giữ nguyên (vd: mix, beer, react)…"
+    static let addButtonTitle = "Thêm"
+    static let emptyText = "Chưa có từ nào. Các từ thêm ở đây sẽ không bị đổi dấu hay tự sửa."
 
     @ObservedObject private var model: UndoLearning
-    @State private var showPinSheet = false
-    @State private var pinText = ""
-    @State private var pinResult: String?
+    @State private var inputText = ""
+    @State private var feedback: String?
 
     public init(model: UndoLearning = .shared) {
         self.model = model
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(Self.title).font(.system(size: 13))
-                    Text(model.pinnedWords.isEmpty
-                        ? Self.subtitle
-                        : "\(model.pinnedWords.count) từ đang giữ nguyên")
-                        .font(.system(size: 11))
-                        .foregroundColor(Color(NSColor.secondaryLabelColor))
-                        .lineLimit(1)
-                }
-                Spacer()
-                Button(Self.addButtonTitle) { pinText = ""; showPinSheet = true }
-                    .controlSize(.small)
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                TextField(Self.placeholder, text: $inputText)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(size: 12.5))
+                    .onSubmit(addWords)
+                Button(Self.addButtonTitle, action: addWords)
+                    .disabled(inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 16)
             .padding(.vertical, 10)
 
-            if let pinResult {
-                Text(pinResult)
-                    .font(.system(size: 11))
-                    .foregroundColor(Color(NSColor.secondaryLabelColor))
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, 8)
+            if let feedback {
+                HStack {
+                    Text(feedback)
+                        .font(.system(size: 11))
+                        .foregroundColor(Color(NSColor.secondaryLabelColor))
+                    Spacer()
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 8)
             }
 
-            if !model.pinnedWords.isEmpty {
-                Divider().padding(.leading, 12)
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(model.pinnedWords, id: \.self) { word in
-                            HStack(spacing: 6) {
-                                Image(systemName: "pin.fill")
-                                    .font(.system(size: 10))
-                                    .foregroundColor(Color(NSColor.secondaryLabelColor))
-                                Text(word).font(.system(size: 12)).lineLimit(1)
-                                Spacer()
-                                Button {
-                                    model.unpin(word)
-                                    pinResult = nil
-                                } label: {
-                                    Image(systemName: "xmark.circle.fill")
-                                        .font(.system(size: 12))
-                                        .foregroundColor(Color(NSColor.tertiaryLabelColor))
-                                }
-                                .buttonStyle(.borderless)
-                                .help(UndoLearningSection.unpinHelp)
-                                .accessibilityLabel(Text("\(UndoLearningSection.unpinHelp) \(word)"))
+            Divider()
+
+            if model.pinnedWords.isEmpty {
+                VStack(spacing: 6) {
+                    Image(systemName: "pin")
+                        .font(.system(size: 24))
+                        .foregroundColor(Color(NSColor.tertiaryLabelColor))
+                    Text(Self.emptyText)
+                        .font(.system(size: 12))
+                        .foregroundColor(Color(NSColor.secondaryLabelColor))
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 28)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                List {
+                    ForEach(model.pinnedWords, id: \.self) { word in
+                        HStack(spacing: 8) {
+                            Image(systemName: "pin.fill")
+                                .font(.system(size: 10))
+                                .foregroundColor(Color(NSColor.secondaryLabelColor))
+                            Text(word)
+                                .font(.system(size: 12.5))
+                            Spacer()
+                            Button {
+                                model.unpin(word)
+                                feedback = nil
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .font(.system(size: 12))
+                                    .foregroundColor(Color(NSColor.tertiaryLabelColor))
                             }
-                            .frame(height: 24)
-                            .padding(.horizontal, 12)
+                            .buttonStyle(.borderless)
+                            .help(UndoLearningSection.unpinHelp)
+                            .accessibilityLabel(Text("\(UndoLearningSection.unpinHelp) \(word)"))
                         }
+                        .padding(.vertical, 2)
                     }
                 }
-                .frame(height: min(CGFloat(model.pinnedWords.count) * 24, 144))
-                .padding(.vertical, 4)
+                .listStyle(.inset(alternatesRowBackgrounds: true))
             }
         }
-        .sheet(isPresented: $showPinSheet) {
-            VStack(alignment: .leading, spacing: 10) {
-                Text(UndoLearningSection.pinSheetTitle).font(.system(size: 13, weight: .medium))
-                Text(UndoLearningSection.pinSheetHint)
-                    .font(.system(size: 11))
-                    .foregroundColor(Color(NSColor.secondaryLabelColor))
-                    .lineLimit(1)
-                    .help(UndoLearningSection.pinSheetHint)
-                TextEditor(text: $pinText)
-                    .font(.system(size: 12, design: .monospaced))
-                    .frame(width: 300, height: 140)
-                    .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color(NSColor.separatorColor)))
-                HStack {
-                    Spacer()
-                    Button(UndoLearningSection.pinSheetCancel) { showPinSheet = false }
-                        .keyboardShortcut(.cancelAction)
-                    Button(UndoLearningSection.pinSheetAdd) {
-                        let lines = pinText.split(whereSeparator: \.isNewline).map(String.init)
-                        let result = model.pin(lines)
-                        pinResult = UndoLearningSection.pinResultLine(added: result.added, skipped: result.skipped)
-                        showPinSheet = false
-                    }
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(pinText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
-            }
-            .padding(16)
-        }
+    }
+
+    private func addWords() {
+        let tokens = inputText
+            .split { $0 == "," || $0 == ";" || $0.isNewline }
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        guard !tokens.isEmpty else { return }
+        let result = model.pin(tokens)
+        feedback = UndoLearningSection.pinResultLine(added: result.added, skipped: result.skipped)
+        inputText = ""
     }
 }

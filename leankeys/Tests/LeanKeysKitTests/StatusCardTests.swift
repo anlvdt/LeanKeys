@@ -55,13 +55,6 @@ final class StatusCardTests: XCTestCase {
         XCTAssertTrue(paused.autoSwitchHelp.contains("Chọn Tiếng Việt để bật lại"))
     }
 
-    func testPopoverControlNames() {
-        // D1/D2: the hidden picker labels are what VoiceOver reads; the quit button names the app.
-        XCTAssertEqual(StatusPopoverView.languagePickerTitle, "Ngôn ngữ gõ")
-        XCTAssertEqual(StatusPopoverView.methodPickerTitle, "Kiểu gõ")
-        XCTAssertEqual(StatusPopoverView.quitLabel, "Thoát LeanKeys")
-    }
-
     func testStatusItemAccessibilityLabel() {
         // Copy audit J3: the drawn V/E icon has no description of its own.
         XCTAssertEqual(StatusItemAccessibility.label(blocked: false, iconText: "V"), "LeanKeys: Tiếng Việt")
