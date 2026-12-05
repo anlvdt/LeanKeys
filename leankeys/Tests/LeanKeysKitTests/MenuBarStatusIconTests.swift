@@ -15,17 +15,18 @@ final class MenuBarStatusIconTests: XCTestCase {
         }
     }
 
-    /// Every state draws the same thin frame with a letter: similar, light ink, and V and E still differ.
-    func testAllStatesShareOneLightFrame() throws {
+    /// Vietnamese on is a filled key, English and the lock are the same thin outline: the state reads by fill alone.
+    func testActiveIsFilledAndOtherStatesAreOutlines() throws {
         let v = alphaCoverage(try render2x(MenuBarStatusIcon.image(text: "V", active: true)))
         let e = alphaCoverage(try render2x(MenuBarStatusIcon.image(text: "E", active: false)))
         let lock = alphaCoverage(try render2x(MenuBarStatusIcon.secureInputImage()))
 
-        for fill in [v, e, lock] {
-            XCTAssertGreaterThan(fill, 0.15)
-            XCTAssertLessThan(fill, 0.45)
+        for outline in [e, lock] {
+            XCTAssertGreaterThan(outline, 0.15)
+            XCTAssertLessThan(outline, 0.45)
         }
-        XCTAssertLessThan(abs(v - e), 0.08)
+        XCTAssertGreaterThan(v, 0.5)
+        XCTAssertGreaterThan(v - e, 0.2)
         XCTAssertNotEqual(
             try render2x(MenuBarStatusIcon.image(text: "V", active: true)).tiffRepresentation,
             try render2x(MenuBarStatusIcon.image(text: "E", active: true)).tiffRepresentation

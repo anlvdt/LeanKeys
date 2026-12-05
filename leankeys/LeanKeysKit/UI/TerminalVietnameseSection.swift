@@ -35,7 +35,7 @@ public struct TerminalVietnameseSection: View {
 /// here composes on this Mac instead, for a computer with no Vietnamese input method. It stays in `CodeApps.contains`,
 /// so nothing typed there is learned or capitalised.
 public struct RemoteVietnameseSection: View {
-    static let title = "Gõ tiếng Việt trong app điều khiển máy khác"
+    static let title = "Gõ tiếng Việt trong ứng dụng điều khiển máy khác"
     static let note = "Bật khi máy đích chưa có bộ gõ tiếng Việt (tắt bộ gõ ở máy đích để tránh lặp dấu, và chuyển sang English trước khi nhập mật khẩu)."
 
     /// The apps in `KeyPassthrough.remoteBundleIDs` that `appURL` finds installed, with their names, sorted by name.

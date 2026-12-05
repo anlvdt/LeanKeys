@@ -37,7 +37,7 @@ public extension StatusSnapshot {
 
     /// Tooltip of the auto-switch line: why it is paused and how to resume (`EngineRouter.setEnabled(explicit:)`).
     var autoSwitchHelp: String {
-        if !autoFix { return "Công tắc chính Tự sửa khi gõ đang tắt nên LeanKeys không tự chuyển Việt/Anh. Bật lại ở Cài đặt, trang Chung." }
+        if !autoFix { return "Công tắc chính Tự sửa khi gõ đang tắt nên LeanKeys không tự chuyển Việt/Anh. Bật lại ở Cài đặt › Nâng cao." }
         return autoSwitchOn
             ? "LeanKeys tự chuyển Việt/Anh theo từ bạn gõ."
             : "Bạn đã tự chọn English nên LeanKeys tạm không tự chuyển. Chọn Tiếng Việt để bật lại."

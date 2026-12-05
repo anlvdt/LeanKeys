@@ -1992,7 +1992,7 @@ struct LeanTypingSettingsView: View {
                 LeanShortcutRecorderRow(
                     shortcut: $appState.toggleShortcut,
                     isRecording: $isRecordingShortcut,
-                    title: "Chuyển Việt / Anh",
+                    title: "Chuyển Việt/Anh",
                     subtitle: "Bấm vào phím tắt để đổi"
                 )
                 LeanShortcutRecorderRow(
@@ -2018,8 +2018,8 @@ struct LeanTypingSettingsView: View {
             }
 
             Section("Hệ thống") {
-                LeanToggle("Nhớ Việt / Anh theo từng ứng dụng", isOn: $appState.perAppModeEnabled)
-                LeanToggle("Âm thanh khi chuyển Việt / Anh", isOn: $appState.soundEnabled)
+                LeanToggle("Nhớ Việt/Anh theo từng ứng dụng", isOn: $appState.perAppModeEnabled)
+                LeanToggle("Âm thanh khi chuyển Việt/Anh", isOn: $appState.soundEnabled)
                 LeanToggle(
                     "Mở LeanKeys khi đăng nhập",
                     isOn: Binding(
@@ -2051,7 +2051,7 @@ private struct LeanShortcutRecorderRow: View {
     private var conflictMessage: String? {
         guard !restoreMode else { return nil }
         if let other = duplicateOf, other == shortcut {
-            return "Trùng với phím tắt chuyển Việt / Anh chính"
+            return "Trùng với phím tắt chuyển Việt/Anh chính"
         }
         if systemShortcuts.contains(shortcut.displayParts.joined()) {
             return "Phím tắt này có thể xung đột với hệ thống"

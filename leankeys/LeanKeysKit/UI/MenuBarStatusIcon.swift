@@ -3,8 +3,9 @@ import CoreText
 import Foundation
 
 /// Template NSImages for LeanKeys' menu bar icon (`V`, `E`, a non-ABC layout's letter, and the Secure Input lock).
-/// One calm shape for every state: the same thin rounded frame, so the icon never changes weight or width; the
-/// letter alone says which language types now. Letters are optically centred with CoreText ink bounds.
+/// One shape for every state, so the icon never changes width: Vietnamese on (`active`) is a filled key with the letter
+/// cut out, everything else is the same key as a thin outline. The fill tells the state at a glance; the letter says
+/// which. Letters are optically centred with CoreText ink bounds.
 public enum MenuBarStatusIcon {
     /// The image size, kept so the status item's width never shifts.
     public static let size = NSSize(width: 20, height: 15)
@@ -13,11 +14,15 @@ public enum MenuBarStatusIcon {
     static let strokeWidth: CGFloat = 1.2
     static let cornerRadius: CGFloat = 3.2
 
-    /// `active` is kept for callers; the drawing is the same for every state.
-    public static func image(text: String, active _: Bool) -> NSImage {
+    /// `active`: Vietnamese typing is on, drawn filled with the letter cut out. Otherwise an outline with the letter.
+    public static func image(text: String, active: Bool) -> NSImage {
         let image = NSImage(size: size, flipped: false) { _ in
-            drawFrame()
-            drawCenteredGlyph(text)
+            if active {
+                drawFilledKey(cuttingOut: text)
+            } else {
+                drawFrame()
+                drawCenteredGlyph(text)
+            }
             return true
         }
         image.isTemplate = true
@@ -58,6 +63,18 @@ public enum MenuBarStatusIcon {
         outline.lineWidth = strokeWidth
         NSColor.black.setStroke()
         outline.stroke()
+    }
+
+    private static func drawFilledKey(cuttingOut text: String) {
+        guard let cg = NSGraphicsContext.current?.cgContext else { return }
+        cg.saveGState()
+        cg.beginTransparencyLayer(auxiliaryInfo: nil)
+        NSColor.black.setFill()
+        NSBezierPath(roundedRect: frameRect, xRadius: cornerRadius, yRadius: cornerRadius).fill()
+        cg.setBlendMode(.destinationOut)
+        drawCenteredGlyph(text)
+        cg.endTransparencyLayer()
+        cg.restoreGState()
     }
 
     private static func drawCenteredGlyph(_ text: String) {

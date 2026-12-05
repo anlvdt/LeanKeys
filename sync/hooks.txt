@@ -44,3 +44,12 @@ engine-dispatch	core/tests/english_100k_test.rs
 engine-dispatch	core/tests/english_telex_patterns_test.rs
 engine-dispatch	core/tests/vietnamese_22k_test.rs
 engine-dispatch	core/tests/vietnamese_dict_test.rs
+FILE	platforms/macos/Assets.xcassets/AppIcon.appiconset/icon_1024.png
+FILE	platforms/macos/Assets.xcassets/AppIcon.appiconset/icon_128.png
+FILE	platforms/macos/Assets.xcassets/AppIcon.appiconset/icon_16.png
+FILE	platforms/macos/Assets.xcassets/AppIcon.appiconset/icon_256.png
+FILE	platforms/macos/Assets.xcassets/AppIcon.appiconset/icon_32.png
+FILE	platforms/macos/Assets.xcassets/AppIcon.appiconset/icon_512.png
+FILE	platforms/macos/Assets.xcassets/AppIcon.appiconset/icon_64.png
+FILE	platforms/macos/Assets.xcassets/AppLogo.imageset/AppLogo.png
+FILE	platforms/macos/Assets.xcassets/AppLogo.imageset/AppLogo@2x.png
