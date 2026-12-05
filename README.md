@@ -165,18 +165,6 @@ Một số từ tiếng Anh tạo ra cấu trúc **hợp lệ tiếng Việt** n
 
 ---
 
-## ❤️‍🔥 Động lực
-
-Tôi (**Kha Phan**) bắt đầu dự án này vì các bộ gõ hiện tại thường xuyên gặp lỗi khi tôi làm việc với **Claude Code**.
-
-Từ nhu cầu giải quyết vấn đề cá nhân, Gõ Nhanh được phát triển thành một sản phẩm hoàn thiện dành tặng cộng đồng. Đây cũng là sự tiếp nối và kế thừa từ **UniKey**, **OpenKey** và **EVKey**.
-
-Hy vọng Gõ Nhanh góp phần truyền cảm hứng cho cộng đồng mã nguồn mở tại Việt Nam.
-
-Nếu các bạn thấy phần mềm hữu ích có thể [ủng hộ tôi tại đây](https://github.com/sponsors/khaphanspace).
-
----
-
 ## 🔧 Tài liệu kỹ thuật
 
 - [Hướng dẫn phát triển](docs/development.md) — Build, test, contribute
@@ -184,12 +172,6 @@ Nếu các bạn thấy phần mềm hữu ích có thể [ủng hộ tôi tại
 - [Thuật toán xử lý](docs/core-engine-algorithm.md) — Pipeline 7 giai đoạn
 - [Quy tắc kiểm tra âm tiết](docs/validation-algorithm.md) — 5 quy tắc kiểm tra âm tiết
 - [Hệ thống chữ viết tiếng Việt & Phương pháp gõ](docs/vietnamese-language-system.md) — Cơ sở ngôn ngữ học
-
----
-
-## ⭐ Star History
-
-[![Star History Chart](https://star-history.dera.page/svg?repos=khaphanspace/gonhanh.org&type=Timeline&legend=bottom-right)](https://star-history.dera.page/#khaphanspace/gonhanh.org&type=Timeline&legend=bottom-right)
 
 ---
 
