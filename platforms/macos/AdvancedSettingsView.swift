@@ -436,18 +436,23 @@ private struct LeanPerAppProfileRow: View {
     }
 }
 
-/// The "Nâng cao…" sheet: engine, opt-in automation (with its master switch), Gõ Nhanh-only options, and the
+/// The "Nâng cao…" sheet: engine ("Cách gõ"), opt-in automation ("Tự động", master switch first), Gõ Nhanh-only options, and the
 /// technical switches with the debug log. Each group is a titled section of one grouped `Form`.
 struct LeanAdvancedSettingsView: View {
     @ObservedObject var appState: AppState
     var close: () -> Void = {}
     @State private var logEnabled = DebugLog.isOnAfterExpiry()
+    @StateObject private var engine = EngineSettingsModel(onEngineChanged: { RustBridge.clearBuffer() })
 
     var body: some View {
         VStack(spacing: 0) {
             Form {
-                EngineSettingsSection(onEngineChanged: { RustBridge.clearBuffer() })
-                UndoLearningSection(model: .shared, autoFix: $appState.autoFix)
+                EngineSettingsSection(model: engine)
+                UndoLearningSection(
+                    model: .shared,
+                    autoFix: $appState.autoFix,
+                    autoSwitch: engine.selected == .vikey ? $engine.autoSwitchEnabled : nil
+                )
                 if SettingsLayout.showsGoNhanhOnlySettings(active: EngineRouter.shared.active) {
                     goNhanhOptionsSection
                 }

@@ -70,10 +70,13 @@ public final class EngineSettingsModel: ObservableObject {
     }
 }
 
-/// The "Lõi gõ" section of the Advanced sheet, drawn as rows of a grouped `Form`. LeanKeys picks the engine itself
-/// ("Tự động" is Vikey, falling back to Gõ Nhanh for VNI or when Vikey cannot start), so most users never change it.
+/// The "Cách gõ" section of the Advanced sheet, drawn as rows of a grouped `Form`: the "Lõi gõ" picker and Telex
+/// nâng cao. LeanKeys picks the engine itself ("Tự động" is Vikey, falling back to Gõ Nhanh for VNI or when Vikey
+/// cannot start), so most users never change it. The automatic Việt/Anh switch sits under "Tự sửa khi gõ" instead
+/// (`UndoLearningSection`), since that master switch gates it.
 public struct EngineSettingsSection: View {
-    static let title = "Lõi gõ"
+    static let title = "Cách gõ"
+    static let pickerLabel = "Lõi gõ"
     static let automaticLabel = "Tự động (khuyên dùng)"
     static let goNhanhOnlyLabel = "Chỉ dùng Gõ Nhanh"
     /// Spec §3.5: one line on screen; the list of hidden Gõ Nhanh-only settings is in `vikeyNoteDetail`.
@@ -88,22 +91,20 @@ public struct EngineSettingsSection: View {
         _model = StateObject(wrappedValue: EngineSettingsModel(onEngineChanged: onEngineChanged))
     }
 
+    /// Shares `model` with the caller, which also draws the automatic-switch row from it.
+    public init(model: EngineSettingsModel) {
+        _model = StateObject(wrappedValue: model)
+    }
+
     public var body: some View {
         Section {
-            Picker(Self.title, selection: $model.selected) {
+            Picker(Self.pickerLabel, selection: $model.selected) {
                 Text(Self.automaticLabel).tag(EngineKind.vikey)
                 Text(Self.goNhanhOnlyLabel).tag(EngineKind.gonhanh)
             }
             .help(model.showsVikeyNote ? Self.vikeyNoteDetail : "")
             if let reason = model.vikeyDisabledReason {
                 WarningLine(reason)
-            }
-            if model.selected == .vikey {
-                LeanToggle(
-                    "Tự chuyển Việt/Anh theo từ đang gõ",
-                    subtitle: "Tắt để mỗi phím ra đúng như gõ",
-                    isOn: $model.autoSwitchEnabled
-                )
             }
             LeanToggle(
                 "Telex nâng cao (kiểu Laban Key)",

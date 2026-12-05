@@ -106,7 +106,8 @@ final class EngineSettingsModelTests: XCTestCase {
     }
 
     func testPickerCopy() {
-        XCTAssertEqual(EngineSettingsSection.title, "Lõi gõ")
+        XCTAssertEqual(EngineSettingsSection.title, "Cách gõ")
+        XCTAssertEqual(EngineSettingsSection.pickerLabel, "Lõi gõ")
         XCTAssertEqual(EngineSettingsSection.automaticLabel, "Tự động (khuyên dùng)")
         XCTAssertEqual(EngineSettingsSection.goNhanhOnlyLabel, "Chỉ dùng Gõ Nhanh")
     }

@@ -1,11 +1,13 @@
 import AppKit
 import SwiftUI
 
-/// "Tự động hoá tuỳ chọn" on the Advanced sheet, drawn as grouped-`Form` sections: the master switch "Tự sửa khi gõ"
-/// (when the app passes it), the four opt-in switches under it, then the words kept as typed (capitalisation undos
+/// "Tự động" on the Advanced sheet, drawn as grouped-`Form` sections: the master switch "Tự sửa khi gõ" (when the app
+/// passes it), the automatic Việt/Anh switch (when the app passes it), the four opt-in switches under it, then the words kept as typed (capitalisation undos
 /// shown as the phrase + " (giữ chữ thường)") and the learned names, each list only while it has a use.
 public struct UndoLearningSection: View {
-    static let title = "Tự động hoá tuỳ chọn"
+    static let title = "Tự động"
+    static let autoSwitchTitle = "Tự chuyển Việt/Anh theo từ đang gõ"
+    static let autoSwitchSubtitle = "Gõ từ tiếng Anh mà không cần bấm phím chuyển"
     static let doubleKeyFixTitle = "Sửa lỗi bấm đúp phím dấu"
     static let doubleKeyFixSubtitle = "Bấm ⌫ ngay sau khi lỡ bấm đúp: hocjj⌫ → học"
     static let learningTitle = "Nhớ từ bạn sửa"
@@ -17,7 +19,7 @@ public struct UndoLearningSection: View {
     /// Shown under the four switches while the master switch "Tự sửa khi gõ" is off.
     static let autoFixOffNote = "Đang tắt bởi Tự sửa khi gõ"
     static let autoFixTitle = "Tự sửa khi gõ"
-    static let autoFixSubtitle = "Tắt: mỗi phím ra đúng Telex, LeanKeys không tự đổi chữ hay Việt/Anh"
+    static let autoFixSubtitle = "Tắt: mỗi phím ra đúng như gõ, LeanKeys không tự đổi chữ hay Việt/Anh"
     static let listTitle = "Từ đã học"
     static let emptyText = "Chưa có. Bấm ⌫⌫ hoặc ⌃⌫ ngay sau một từ sai để thêm."
     static let pinButtonTitle = "Thêm từ giữ nguyên…"
@@ -49,6 +51,8 @@ public struct UndoLearningSection: View {
     @State private var confirmRemoveAll = false
     /// The master switch, shown first when given. Off greys out the four switches; their stored values stay.
     private let autoFix: Binding<Bool>?
+    /// The automatic Việt/Anh switch, drawn right under the master switch when given (only the Vikey engine has it).
+    private let autoSwitch: Binding<Bool>?
     private let autoFixOffFallback: Bool
     @State private var showPinSheet = false
     @State private var pinText = ""
@@ -57,15 +61,17 @@ public struct UndoLearningSection: View {
     private var autoFixOff: Bool { autoFix.map { !$0.wrappedValue } ?? autoFixOffFallback }
 
     /// `autoFix` is the master switch "Tự sửa khi gõ": pass it so the user can turn it back on right here.
-    public init(model: UndoLearning, autoFix: Binding<Bool>) {
+    public init(model: UndoLearning, autoFix: Binding<Bool>, autoSwitch: Binding<Bool>? = nil) {
         self.model = model
         self.autoFix = autoFix
+        self.autoSwitch = autoSwitch
         autoFixOffFallback = false
     }
 
     public init(model: UndoLearning, autoFixOff: Bool = false) {
         self.model = model
         autoFix = nil
+        autoSwitch = nil
         autoFixOffFallback = autoFixOff
     }
 
@@ -75,6 +81,9 @@ public struct UndoLearningSection: View {
                 LeanToggle(Self.autoFixTitle, subtitle: Self.autoFixSubtitle, isOn: autoFix)
             }
             Group {
+                if let autoSwitch {
+                    LeanToggle(Self.autoSwitchTitle, subtitle: Self.autoSwitchSubtitle, isOn: autoSwitch)
+                }
                 LeanToggle(Self.doubleKeyFixTitle, subtitle: Self.doubleKeyFixSubtitle, isOn: $model.doubleKeyFix)
                 LeanToggle(Self.learningTitle, subtitle: Self.learningSubtitle,
                            isOn: Binding(get: { model.learning }, set: { model.setLearning($0) }))

@@ -39,4 +39,10 @@ final class RemoteVietnameseSectionTests: XCTestCase {
         XCTAssertTrue(RemoteVietnameseSection.note.contains("mật khẩu"))
         XCTAssertTrue(RemoteVietnameseSection.note.contains("lặp dấu"))
     }
+
+    /// One installed app is a single sentence row (no header to repeat it); several are listed by name.
+    func testRowLabelIsASentenceOnlyForASingleApp() {
+        XCTAssertEqual(VietnameseAppsCard.rowLabel("Terminal", count: 1), "Gõ tiếng Việt trong Terminal")
+        XCTAssertEqual(VietnameseAppsCard.rowLabel("iTerm", count: 2), "iTerm")
+    }
 }

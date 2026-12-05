@@ -414,12 +414,7 @@ class AppState: ObservableObject {
         {
             shortcuts = saved
         } else {
-            shortcuts = [
-                ShortcutItem(key: "vn", value: "Việt Nam", isEnabled: false),
-                ShortcutItem(key: "hn", value: "Hà Nội", isEnabled: false),
-                ShortcutItem(key: "hcm", value: "Hồ Chí Minh", isEnabled: false),
-                ShortcutItem(key: "tphcm", value: "Thành phố Hồ Chí Minh", isEnabled: false),
-            ]
+            shortcuts = [] // LEANKEYS-HOOK: shortcut-store (no switched-off samples; the empty table shows how to add one)
         }
     }
 
@@ -2208,7 +2203,9 @@ struct InlineSnippetsView: View {
 
             Group {
                 if appState.shortcuts.isEmpty {
-                    Text("Chưa có từ viết tắt nào. Gõ \u{201C}vn\u{201D} rồi Space sẽ ra \u{201C}Việt Nam\u{201D}.")
+                    Text("Chưa có từ viết tắt nào. Ví dụ: thêm vn → Việt Nam, rồi gõ vn và Space.")
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 24)
                         .leanSecondary()
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(Color(NSColor.controlBackgroundColor))
@@ -2227,9 +2224,11 @@ struct InlineSnippetsView: View {
                 Button("Xuất…") { exportShortcuts() }
                     .disabled(appState.shortcuts.isEmpty)
                 Spacer()
-                Text("\(appState.shortcuts.filter(\.isEnabled).count)/\(appState.shortcuts.count) đang bật")
-                    .leanSecondary()
-                    .monospacedDigit()
+                if !appState.shortcuts.isEmpty {
+                    Text("\(appState.shortcuts.filter(\.isEnabled).count)/\(appState.shortcuts.count) đang bật")
+                        .leanSecondary()
+                        .monospacedDigit()
+                }
             }
             .controlSize(.small)
         }

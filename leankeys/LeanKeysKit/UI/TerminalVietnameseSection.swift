@@ -60,7 +60,9 @@ public struct RemoteVietnameseSection: View {
     }
 }
 
-/// The Form section both draw: a header, one switch per installed app, the warning under them. Hidden when none is installed.
+/// The Form section both draw: a header, one switch per installed app, the warning under them. With one installed app
+/// it is a single row ("Gõ tiếng Việt trong <app>") and no header, so the header and the row don't repeat each other.
+/// Hidden when none is installed.
 struct VietnameseAppsCard: View {
     /// The apps of `ids` that `appURL` finds installed, with their names, sorted by name.
     static func installed(_ ids: Set<String>, appURL: (String) -> URL?) -> [(bundleID: String, name: String)] {
@@ -93,27 +95,46 @@ struct VietnameseAppsCard: View {
         _chosen = State(initialValue: chosen())
     }
 
+    /// The row label for an app: its name in a list, a full sentence when it is the only one.
+    static func rowLabel(_ name: String, count: Int) -> String {
+        count == 1 ? "Gõ tiếng Việt trong \(name)" : name
+    }
+
     var body: some View {
-        if !apps.isEmpty {
+        if apps.count == 1, let app = apps.first {
+            Section {
+                row(app)
+            } footer: {
+                footer
+            }
+        } else if !apps.isEmpty {
             Section {
                 ForEach(apps, id: \.bundleID) { app in
-                    Toggle(app.name, isOn: Binding(
-                        get: { chosen.contains(app.bundleID) },
-                        set: { on in
-                            set(on, app.bundleID)
-                            chosen = chosenNow()
-                            onChange()
-                        }))
-                        .toggleStyle(.switch)
-                        .controlSize(.mini)
-                        .accessibilityLabel(Text("\(title): \(app.name)"))
+                    row(app)
                 }
             } header: {
                 Text(title)
             } footer: {
-                // Read before an app is switched on.
-                Text(note).leanSecondary().fixedSize(horizontal: false, vertical: true)
+                footer
             }
         }
+    }
+
+    /// Read before an app is switched on.
+    private var footer: some View {
+        Text(note).leanSecondary().fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func row(_ app: (bundleID: String, name: String)) -> some View {
+        Toggle(Self.rowLabel(app.name, count: apps.count), isOn: Binding(
+            get: { chosen.contains(app.bundleID) },
+            set: { on in
+                set(on, app.bundleID)
+                chosen = chosenNow()
+                onChange()
+            }))
+            .toggleStyle(.switch)
+            .controlSize(.mini)
+            .accessibilityLabel(Text("\(title): \(app.name)"))
     }
 }
