@@ -122,19 +122,88 @@ public enum CaretLocator {
             return AXValueGetValue(bounds, .cgRect, &quartz) ? quartz : nil
         }
 
-        return anchor(role: role, rangeBounds: rangeBounds, markerBounds: markerBounds, elementFrame: elementFrame,
-                      screens: quartzScreenFrames(primaryScreenHeight: screenH), primaryScreenHeight: screenH)
+        let screens = quartzScreenFrames(primaryScreenHeight: screenH)
+        var caretLocation: Int?
+        if let rangeValue = axValue(values[3], .cfRange) {
+            var range = CFRange()
+            if AXValueGetValue(rangeValue, .cfRange, &range) { caretLocation = range.location }
+        }
+        var result = anchor(role: role, rangeBounds: rangeBounds, markerBounds: markerBounds, elementFrame: elementFrame,
+                            screens: screens, primaryScreenHeight: screenH)
+        if result?.isFieldFallback != false, let loc = caretLocation, loc > 0,
+           memory.recall(element: element, now: CFAbsoluteTimeGetCurrent()).seenCaret {
+            // A field that showed its caret lost it: Codex's ProseMirror box (Electron) sometimes has no caret
+            // bounds right after an edit (1 read in 20 after Backspace + the new letters, 2026-11-29), and the
+            // list then sat at the box's left edge. Ask once more, then use its recent caret or hide the list.
+            usleep(retryDelayMicros)
+            result = anchor(role: role, rangeBounds: rangeBounds, markerBounds: markerBounds, elementFrame: elementFrame,
+                            screens: screens, primaryScreenHeight: screenH, caretLocation: loc,
+                            memory: memory.recall(element: element, now: CFAbsoluteTimeGetCurrent()))
+        }
+        if let r = result, !r.isFieldFallback {
+            memory.remember(element: element, quartz: quartzRect(fromCocoa: r.rect, primaryScreenHeight: screenH),
+                            now: CFAbsoluteTimeGetCurrent())
+        }
+        return result
+    }
+
+    /// How long `currentAnchor` waits before asking for the caret a second time (it runs off the main thread).
+    static let retryDelayMicros: UInt32 = 30_000
+    /// How long the last real caret of a field stands in for one the field did not report.
+    static let recentCaretLifetime: CFAbsoluteTime = 2
+
+    /// What the focused field showed lately (AX queue only, but locked: tests and the app may race).
+    struct CaretMemory {
+        /// The field has reported a real caret since it took focus.
+        var seenCaret = false
+        /// Its last real caret (Quartz) when younger than `recentCaretLifetime`.
+        var recent: CGRect?
+    }
+
+    final class CaretMemoryStore {
+        private let lock = NSLock()
+        private var element: AXUIElement?
+        private var rect: CGRect = .zero
+        private var time: CFAbsoluteTime = 0
+
+        func remember(element: AXUIElement, quartz: CGRect, now: CFAbsoluteTime) {
+            lock.withLock { self.element = element; rect = quartz; time = now }
+        }
+
+        func recall(element: AXUIElement, now: CFAbsoluteTime) -> CaretMemory {
+            lock.withLock {
+                guard let e = self.element, CFEqual(e, element) else { return CaretMemory() }
+                return CaretMemory(seenCaret: true, recent: now - time <= recentCaretLifetime ? rect : nil)
+            }
+        }
+    }
+
+    static let memory = CaretMemoryStore()
+
+    static func quartzRect(fromCocoa rect: CGRect, primaryScreenHeight h: CGFloat) -> CGRect {
+        CGRect(x: rect.origin.x, y: h - rect.origin.y - rect.height, width: rect.width, height: rect.height)
     }
 
     /// The decision behind `currentAnchor`, without AX: picks the first believable caret rect (all rects in Quartz
     /// coordinates), else a field-frame fallback for compact text fields, else nil (the list stays hidden).
+    ///
+    /// `caretLocation` and `memory` cover a field that showed its caret and then, mid-text, did not (Codex): its
+    /// recent caret stands in, else the list stays hidden. The field's left edge is right only where the caret is
+    /// (at 0) or for a field that never shows one, so those keep the fallback.
     static func anchor(role: String?, rangeBounds: CGRect?, markerBounds: () -> CGRect?, elementFrame: CGRect?,
-                       screens: [CGRect], primaryScreenHeight screenH: CGFloat) -> CaretAnchor? {
+                       screens: [CGRect], primaryScreenHeight screenH: CGFloat, caretLocation: Int? = nil,
+                       memory: CaretMemory = CaretMemory()) -> CaretAnchor? {
         if let r = rangeBounds, isPlausibleCaretRect(r, element: elementFrame, screens: screens) {
             return CaretAnchor(rect: cocoaRect(fromQuartz: r, primaryScreenHeight: screenH), isFieldFallback: false)
         }
         if let r = markerBounds(), isPlausibleCaretRect(r, element: elementFrame, screens: screens) {
             return CaretAnchor(rect: cocoaRect(fromQuartz: r, primaryScreenHeight: screenH), isFieldFallback: false)
+        }
+        if let loc = caretLocation, loc > 0, memory.seenCaret {
+            if let r = memory.recent, isPlausibleCaretRect(r, element: elementFrame, screens: screens) {
+                return CaretAnchor(rect: cocoaRect(fromQuartz: r, primaryScreenHeight: screenH), isFieldFallback: false)
+            }
+            return nil
         }
         guard role == "AXTextArea" || role == "AXTextField", let f = elementFrame else { return nil }
         // 3. Hidden input proxy (Monaco / VS Code-family editors, some web editors): a textarea of about a pixel kept
