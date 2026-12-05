@@ -31,15 +31,29 @@ LeanKeys takes the opposite approach and focuses strictly on three essentials:
 
 ## Architecture & Engines
 
-LeanKeys does not reinvent Vietnamese character composition from scratch. It pairs two proven open-source composition engines with a purpose-built macOS runtime:
+LeanKeys does **not** rewrite Vietnamese diacritic composition from scratch — reliable tone placement and edge-case handling depend on tens of thousands of validated words. Instead, LeanKeys uses a **two-tier architecture** that cleanly separates composition rules from the macOS runtime:
 
-| Layer | Origin | Role in LeanKeys |
-| --- | --- | --- |
-| **Vikey Engine** (`vendor/vikey`, `v1.0.34`, untouched C++ / OpenKey lineage) | Upstream | Default Telex engine wrapped via `VikeyShim`. Automatic language switching is **off by default** (opt-in under *Advanced › Engine*), while preserving double-key typo recovery (`hocjj⌫` → `học`) and manual word conversion (`⌃⌫`). |
-| **Gõ Nhanh Core** (`core/`, `v1.0.165`, Rust) | Upstream + LeanKeys enhancements | Powers VNI and optional Gõ Nhanh-only mode. Enhanced with zero-alloc stack FFI (`ime_key_into` / `ime_key_ext_into`), zero hot-path Shift allocations, and deterministic double-key escape fixes (100% / 30,337 canonical Telex & VNI accuracy). |
-| **LeanKeys Runtime** (`leankeys/LeanKeysKit/`) | Built for LeanKeys | Dedicated `.userInteractive` `CGEventTap` thread/RunLoop with Sleep/Wake/Unlock tap recreation, unified `AppCompatibilityRegistry`, `AXCircuitBreaker`, `LayoutKeyMapper` (`UCKeyTranslate` for AZERTY/QWERTZ/Dvorak/Colemak), opt-in clipboard-paste injection (`TransientType`), `SystemConflictDetector`, UniKey-grade Text & Document Converter, and a lean 272pt popover + 5-page resizable Settings UI. |
+### Layer A — Vietnamese Composition Engines (Inherited & Directly Enhanced)
+LeanKeys ships two battle-tested open-source engines side by side:
+1. **Default Telex Engine — Vikey C++ (`vendor/vikey`, `v1.0.34`, OpenKey lineage)**
+   - Upstream C++ code in `vendor/vikey` stays **untouched** for clean upstream tracking, wrapped via `VikeyShim` and `leankeys/LeanKeysKit/Engine/VikeyEngine.swift`.
+   - LeanKeys disables `autoSwitch` **by default** (preventing unsolicited English ⇄ Vietnamese flips while typing fast) and mirrors shortcut/Telex toggles consistently.
+2. **VNI & Optional Telex Engine — Gõ Nhanh Rust (`core/`, upstream `v1.0.165`)**
+   - **Directly enhanced** inside `LEANKEYS-HOOK`-marked blocks (preserving clean upstream syncs):
+     - Eliminates unconditional `String` + `HashSet` allocations on every keystroke (`core/src/engine/mod.rs`).
+     - Adds zero-allocation stack FFI `ime_key_into` / `ime_key_ext_into` (`core/src/lib.rs`).
+     - Fixes **78 double-key escape failures** (e.g., `chooosing` → `choosing`, `dowwntowwn` → `downtowwn`) while maintaining **100.00% (30,337 / 30,337)** canonical Telex & VNI accuracy.
 
-Every upstream modification in the macOS host or Rust core is tagged with `LEANKEYS-HOOK` and enforced by `sync/check-divergence.sh` so LeanKeys can pull upstream engine releases cleanly without losing its enhancements.
+### Layer B — macOS Runtime & Compatibility Engine (Rebuilt & Newly Written for LeanKeys)
+This layer governs **latency, smoothness, and cross-app compatibility** — combining modules newly written for LeanKeys with proven patterns from modern 2024–2026 macOS Vietnamese IMEs:
+- **Dedicated `CGEventTap` thread/RunLoop + Sleep/Wake/Unlock tap recreation** *(architecture inspired by PHTV, implemented in `platforms/macos/RustBridge.swift`)* — isolates keystroke capture from the Main Thread and SwiftUI.
+- **`AppCompatibilityRegistry.swift`** *(newly built)* — single source of truth for browsers, IDEs (Cursor, Antigravity, VS Code, JetBrains, Zed), GPU terminals (Ghostty, iTerm2, Warp, Kitty, WezTerm), Electron apps (Claude Desktop, Slack, Discord, Figma, Notion, Teams, Obsidian), Microsoft Office, and Remote Desktop clients.
+- **`AXCircuitBreaker.swift`** *(newly built)* — trips per bundle ID when Accessibility queries time out so slow apps never stall typing.
+- **`LayoutKeyMapper.swift`** *(newly built)* — maps non-US Latin keyboard layouts (AZERTY, QWERTZ, Dvorak, Colemak) via `UCKeyTranslate`.
+- **Opt-in `Clipboard` injection mode (`TransientType`)** *(newly added, inspired by macKey)* — clean fallback for hostile rich-text and Electron editors.
+- **Async `O_APPEND` `DebugLog.swift`** *(rewritten)* and **`SystemConflictDetector.swift`** *(newly built — detects macOS Autocorrect, Inline Prediction, and Apple Telex conflicts)*.
+
+Every upstream modification in `platforms/macos/` or `core/` is tagged with `LEANKEYS-HOOK` and verified by `sync/check-divergence.sh` so LeanKeys can pull upstream engine updates without losing its runtime upgrades.
 
 ---
 
@@ -57,10 +71,8 @@ Every upstream modification in the macOS host or Rust core is tagged with `LEANK
 
 ### Speed & Reliability
 - **Isolated `CGEventTap` thread** — Runs on a dedicated `.userInteractive` thread/RunLoop with atomic settings snapshots so SwiftUI updates never jitter typing or trigger `tapDisabledByTimeout`.
-- **Automatic Sleep/Wake & Screen-Unlock tap recovery** — Verifies `CFMachPortIsValid` and recreates the event tap cleanly after sleep or screen lock.
-- **AX Circuit-Breaker** — Automatically trips per bundle ID after consecutive Accessibility timeouts/errors and degrades cleanly to registry-based key injection.
-- **Bounded AX reads** — Uses `AXStringForRange` (`<= 32` UTF-16 units) instead of copying entire documents, and checks `AssistiveControl` before scanning windows.
-- **Zero-allocation Rust FFI & async logging** — Stack-allocated `ime_key_into` / `ime_key_ext_into` on every keystroke; opt-in debug logs write asynchronously via a serial queue with `O_APPEND` and auto-expire after 24 hours.
+- **Resilient AX & tap recovery** — Automatically recreates invalidated event taps on Sleep/Wake/Unlock, bounds AX reads to `AXStringForRange` (`<= 32` UTF-16 units) instead of copying whole documents, checks `AssistiveControl` before scanning windows, and trips `AXCircuitBreaker` on stalling apps.
+- **Zero-allocation FFI & async logging** — Stack-allocated `ime_key_into` / `ime_key_ext_into` on every keystroke; opt-in debug logs flush asynchronously via a serial queue with `O_APPEND` and auto-expire after 24 hours.
 
 ### Broad App Compatibility
 - **Unified App Compatibility Registry** — Pre-tuned profiles for Chromium browsers (Chrome, Arc, Brave, Edge, Vivaldi), Safari, Firefox, Cursor, Antigravity, Claude Desktop, VS Code / Insiders, Windsurf, JetBrains IDEs / Android Studio, Zed, GPU terminals (Ghostty, iTerm2, Warp, Kitty, WezTerm, Alacritty, Rio, Terminal), Slack, Discord, Figma, Notion, Obsidian, Linear, Microsoft Teams, Word/Excel/PowerPoint/OneNote, Zalo, and Remote Desktop clients.
