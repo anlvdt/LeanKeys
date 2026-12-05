@@ -675,9 +675,8 @@ private let FLAG_KEY_CONSUMED: UInt8 = 0x01 // Key was consumed by shortcut, don
 
 @_silgen_name("ime_init") private func ime_init()
 // LEANKEYS-HOOK-BEGIN: engine-dispatch
-// NOTE(integrator): Once `libgonhanh_core.a` is rebuilt with `rust-core-dev`'s changes, declare and call
-// `ime_key_into` / `ime_key_ext_into` with a stack-allocated `ImeResult` in `RustBridge.processKey` to eliminate
-// the per-keystroke 1028-byte heap allocation (`Box::into_raw` + `ime_free`).
+@_silgen_name("ime_key_into") private func ime_key_into(_ key: UInt16, _ caps: Bool, _ ctrl: Bool, _ shift: Bool, _ out: UnsafeMutablePointer<ImeResult>) -> UInt8
+@_silgen_name("ime_key_ext_into") private func ime_key_ext_into(_ key: UInt16, _ caps: Bool, _ ctrl: Bool, _ shift: Bool, _ shiftChar: UInt32, _ out: UnsafeMutablePointer<ImeResult>) -> UInt8
 // LEANKEYS-HOOK-END
 @_silgen_name("ime_key_ext") private func ime_key_ext(_ key: UInt16, _ caps: Bool, _ ctrl: Bool, _ shift: Bool) -> UnsafeMutablePointer<ImeResult>?
 @_silgen_name("ime_key_with_char") private func ime_key_with_char(_ key: UInt16, _ caps: Bool, _ ctrl: Bool, _ shift: Bool, _ charCode: UInt32) -> UnsafeMutablePointer<ImeResult>?
@@ -707,6 +706,14 @@ private let FLAG_KEY_CONSUMED: UInt8 = 0x01 // Key was consumed by shortcut, don
 
 class RustBridge {
     private static let rustLock = NSRecursiveLock() // LEANKEYS-HOOK: engine-dispatch (serializes Rust global state across dedicated EventTap thread & Main Thread)
+    // LEANKEYS-HOOK-BEGIN: engine-dispatch
+    /// Reusable FFI result buffer protected by `rustLock`: zero heap allocations and zero per-keystroke 1028B zero-init.
+    private static let resultBuffer: UnsafeMutablePointer<ImeResult> = {
+        let ptr = UnsafeMutablePointer<ImeResult>.allocate(capacity: 1)
+        memset(ptr, 0, MemoryLayout<ImeResult>.size)
+        return ptr
+    }()
+    // LEANKEYS-HOOK-END
     private static var isInitialized = false
 
     static func initialize() {
@@ -753,22 +760,14 @@ class RustBridge {
             } else {
                 EngineRouter.shared.observeGoNhanh(keyCode: keyCode, shift: shift, caps: caps, result: observed)
             }
-        }
+        } // end defer
+        let charCode = char?.unicodeScalars.first?.value ?? 0
+        let action = (char != nil)
+            ? ime_key_ext_into(keyCode, caps, ctrl, shift, charCode, resultBuffer)
+            : ime_key_into(keyCode, caps, ctrl, shift, resultBuffer)
+        guard action == 1 else { return nil }
+        let r = resultBuffer.pointee
         // LEANKEYS-HOOK-END
-
-        let ptr: UnsafeMutablePointer<ImeResult>?
-        if let char {
-            let charCode = char.unicodeScalars.first?.value ?? 0
-            ptr = ime_key_with_char(keyCode, caps, ctrl, shift, charCode)
-        } else {
-            ptr = ime_key_ext(keyCode, caps, ctrl, shift)
-        }
-
-        guard let ptr else { return nil }
-        defer { ime_free(ptr) }
-
-        let r = ptr.pointee
-        guard r.action == 1 else { return nil }
 
         let chars = withUnsafePointer(to: r.chars) { p in
             p.withMemoryRebound(to: UInt32.self, capacity: 256) { bound in

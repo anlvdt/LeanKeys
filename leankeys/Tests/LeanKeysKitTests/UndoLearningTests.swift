@@ -86,6 +86,7 @@ final class UndoLearningTests: XCTestCase {
         while engine.takeUndo() != nil {}
         VikeyEngine.setDoubleKeyFix(true)
         engine.setVietnamese(true)
+        engine.setAutoSwitch(true)
         engine.resetContext()
     }
 
@@ -319,6 +320,7 @@ final class UndoLearningTests: XCTestCase {
         let learning = makeLearning(book)
         let engine = self.engine!
         let router = EngineRouter(defaults: defaults, makeVikey: { engine }, undoLearning: { learning })
+        router.autoSwitchEnabled = true
         router.setEnabled(false)
         XCTAssertEqual(type("toi thich cos ", through: router), "toi thich có ", "Vikey's own fix (precondition)")
         XCTAssertEqual(type("toi thich cos ⌫⌫", through: router), "toi thich cos")

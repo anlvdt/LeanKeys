@@ -157,6 +157,7 @@ final class AutoCapitalizerTests: XCTestCase {
     /// Vikey's own ⌫⌫ undo still finds its word.
     func testNoCapitaliseAfterVikeyFix() {
         let router = makeRouter()
+        router.autoSwitchEnabled = true
         // Control: in Vietnamese, Telex types "nguyễn" key by key and the sure surname is capitalised.
         XCTAssertEqual(line(router).type("nguyeenx "), "Nguyễn ")
         // In English, Vikey switches the word itself at Space (deleteCount > 0): no capital at that key.

@@ -34,3 +34,12 @@ auto-fix	platforms/macos/RustBridge.swift
 auto-fix	platforms/macos/MainSettingsView.swift
 auto-fix	platforms/macos/AdvancedSettingsView.swift
 settings-engine	platforms/macos/App.swift
+engine-dispatch	platforms/macos/InputSourceManager.swift
+engine-dispatch	platforms/macos/PerAppConfigModels.swift
+engine-dispatch	core/src/engine/mod.rs
+engine-dispatch	core/src/engine/transform.rs
+engine-dispatch	core/src/lib.rs
+engine-dispatch	core/tests/english_100k_test.rs
+engine-dispatch	core/tests/english_telex_patterns_test.rs
+engine-dispatch	core/tests/vietnamese_22k_test.rs
+engine-dispatch	core/tests/vietnamese_dict_test.rs
