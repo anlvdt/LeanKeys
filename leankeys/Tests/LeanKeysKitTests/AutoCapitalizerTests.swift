@@ -68,6 +68,7 @@ final class AutoCapitalizerTests: XCTestCase {
         suiteName = "AutoCapitalizerTests.\(UUID().uuidString)"
         defaults = UserDefaults(suiteName: suiteName)
         defaults.set(true, forKey: UndoLearning.learningKey) // These tests describe learning the user agreed to (privacy opt-in): a stored "on" counts as consent.
+        defaults.set(true, forKey: UndoLearning.autoCapitalizeKey) // Auto-capitalize is opt-in (off by default); enable for this suite.
         cleanEngine()
     }
 
@@ -156,6 +157,7 @@ final class AutoCapitalizerTests: XCTestCase {
     /// Vikey's own ⌫⌫ undo still finds its word.
     func testNoCapitaliseAfterVikeyFix() {
         let router = makeRouter()
+        router.autoSwitchEnabled = true
         // Control: in Vietnamese, Telex types "nguyễn" key by key and the sure surname is capitalised.
         XCTAssertEqual(line(router).type("nguyeenx "), "Nguyễn ")
         // In English, Vikey switches the word itself at Space (deleteCount > 0): no capital at that key.
@@ -419,10 +421,11 @@ final class AutoCapitalizerTests: XCTestCase {
         XCTAssertEqual(line(router).type("tooi owr haf nooij "), "tôi ở Hà Nội ")
     }
 
-    func testSwitchDefaultsOn() {
+    func testSwitchDefaultsOff() {
+        defaults.removeObject(forKey: UndoLearning.autoCapitalizeKey)
         _ = makeRouter()
         XCTAssertNil(defaults.object(forKey: UndoLearning.autoCapitalizeKey))
-        XCTAssertEqual(learning?.autoCapitalize, true)
+        XCTAssertEqual(learning?.autoCapitalize, false)
     }
 
     func testGoNhanhUnaffected() {

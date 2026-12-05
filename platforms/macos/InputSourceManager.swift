@@ -1,5 +1,6 @@
 import Carbon.HIToolbox
 import Foundation
+import LeanKeysKit // LEANKEYS-HOOK: engine-dispatch
 
 /// Non-Latin language codes that require disabling Gõ Nhanh
 /// These languages use scripts incompatible with Vietnamese input
@@ -37,7 +38,14 @@ final class InputSourceObserver {
     private(set) var currentDisplayChar: String = "V"
 
     /// Whether Gõ Nhanh is allowed for current input source
-    private(set) var isAllowedInputSource: Bool = true
+    // LEANKEYS-HOOK-BEGIN: engine-dispatch
+    private let allowedLock = NSLock()
+    private var _isAllowedInputSource: Bool = true
+    var isAllowedInputSource: Bool {
+        get { allowedLock.withLock { _isAllowedInputSource } }
+        set { allowedLock.withLock { _isAllowedInputSource = newValue } }
+    }
+    // LEANKEYS-HOOK-END
 
     private init() {}
 
@@ -71,6 +79,7 @@ final class InputSourceObserver {
         lastInputSourceId = currentId
         currentDisplayChar = getDisplayChar(from: source, id: currentId)
         isAllowedInputSource = isInputSourceAllowed(source: source, id: currentId)
+        LayoutKeyMapper.shared.update(inputSource: source, id: currentId) // LEANKEYS-HOOK: engine-dispatch
         // Don't call setEnabled: the engine has not started yet.
     }
 
@@ -102,6 +111,7 @@ final class InputSourceObserver {
         // Get display character from input source
         currentDisplayChar = getDisplayChar(from: source, id: currentId)
         isAllowedInputSource = isInputSourceAllowed(source: source, id: currentId)
+        LayoutKeyMapper.shared.update(inputSource: source, id: currentId) // LEANKEYS-HOOK: engine-dispatch
 
         if isAllowedInputSource {
             // Restore user preference from AppState (supports per-app mode)

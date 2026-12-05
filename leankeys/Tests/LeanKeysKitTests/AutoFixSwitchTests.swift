@@ -86,6 +86,7 @@ final class AutoFixSwitchTests: XCTestCase {
 
     func testAutoFixPersistsAndAppliesAtLaunch() {
         let router = makeRouter()
+        router.autoSwitchEnabled = true
         router.autoFix = false
         XCTAssertFalse(defaults.bool(forKey: "LeanKeys.autoFix"))
         XCTAssertNotNil(defaults.object(forKey: "LeanKeys.autoFix"))
@@ -100,6 +101,9 @@ final class AutoFixSwitchTests: XCTestCase {
 
     func testAutoFixOffSkipsCapitalizeStrayEnterAndReturnFix() {
         let router = makeRouter()
+        // Explicitly enable opt-in sub-switches to test that autoFix=false overrides them.
+        learning?.autoCapitalize = true
+        learning?.strayEnter = true
         // Control: with the switch on, a name is capitalised, the stray key is deleted and Return is asked about.
         XCTAssertEqual(type(router, "nguyeenx vawn an "), "Nguyễn Văn An ")
         XCTAssertEqual(type(router, "xong.\\\n"), "xong.\n", "stray backslash dropped before Enter")
@@ -134,12 +138,13 @@ final class AutoFixSwitchTests: XCTestCase {
         XCTAssertFalse(learning.strayEnter)
         XCTAssertFalse(learning.doubleKeyFix)
         XCTAssertTrue(router.autoFix)
-        XCTAssertTrue(router.autoSwitchOn)
+        XCTAssertFalse(router.autoSwitchOn, "autoSwitch defaults OFF unless opted in")
     }
 
     /// The doubled-key ⌫ repair lives in VikeyEngine, not UndoLearning: it comes back with the master switch.
     func testAutoFixBackOnRestoresDoubleKeyRepair() {
         let router = makeRouter()
+        router.autoSwitchEnabled = true
         router.autoFix = false
         router.autoFix = true
         XCTAssertEqual(type(router, "hocjj⌫"), "học")
@@ -158,6 +163,7 @@ final class AutoFixSwitchTests: XCTestCase {
     /// Turning the switch off after Vikey switched language by itself puts the user's own language back.
     func testAutoFixOffAfterAutomaticSwitchRestoresUsersLanguage() {
         let router = makeRouter()
+        router.autoSwitchEnabled = true
         router.setEnabled(true)
         _ = type(router, "push ", vietnamese: nil)
         XCTAssertFalse(engine.isVietnamese, "precondition: Vikey switched to English by itself")

@@ -3,22 +3,18 @@ import XCTest
 
 final class SettingsRootTests: XCTestCase {
     func testPagesInOrder() {
-        XCTAssertEqual(SettingsPage.allCases.map(\.title), ["Chung", "Phím tắt", "Nâng cao", "Giới thiệu"])
+        XCTAssertEqual(SettingsPage.allCases.map(\.title), ["Gõ", "Gõ tắt", "Ứng dụng"])
     }
 
     func testSymbols() {
         XCTAssertEqual(SettingsPage.allCases.map(\.symbol),
-                       ["gearshape", "keyboard", "wrench.and.screwdriver", "info.circle"])
+                       ["keyboard", "text.badge.plus", "square.grid.2x2"])
     }
 
     func testLegacyMapping() {
-        XCTAssertEqual(SettingsPage(legacyRawValue: "Cài đặt"), .general)
-        XCTAssertEqual(SettingsPage(legacyRawValue: "Nâng cao"), .advanced)
-        XCTAssertEqual(SettingsPage(legacyRawValue: "Giới thiệu"), .about)
+        XCTAssertEqual(SettingsPage(legacyRawValue: "Cài đặt"), .typing)
+        XCTAssertEqual(SettingsPage(legacyRawValue: "Nâng cao"), .typing)
+        XCTAssertEqual(SettingsPage(legacyRawValue: "Giới thiệu"), .typing)
         XCTAssertNil(SettingsPage(legacyRawValue: "x"))
-    }
-
-    func testOnlyAdvancedManagesItsOwnScrolling() {
-        XCTAssertEqual(SettingsPage.allCases.filter { !$0.scrollsContent }, [.advanced])
     }
 }

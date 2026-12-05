@@ -236,7 +236,12 @@ fn english_100k_failures() {
     use std::io::Write;
 
     // Tone failures file
-    if let Ok(mut f) = std::fs::File::create("tests/data/english_100k_failures_tone.txt") {
+    // LEANKEYS-HOOK-BEGIN: engine-dispatch
+    if let Some(mut f) = std::env::var("UPDATE_FAILURE_FILES")
+        .ok()
+        .and_then(|_| std::fs::File::create("tests/data/english_100k_failures_tone.txt").ok())
+    {
+        // LEANKEYS-HOOK-END
         writeln!(f, "# English 100k Failures - Tone Markers").ok();
         writeln!(f, "# Cause: words ending with s/f/r/x/j trigger tone marks").ok();
         writeln!(f, "# Format: WORD \\t ACTUAL \\t BUFFER").ok();
@@ -261,7 +266,12 @@ fn english_100k_failures() {
     }
 
     // Vowel failures file
-    if let Ok(mut f) = std::fs::File::create("tests/data/english_100k_failures_vowel.txt") {
+    // LEANKEYS-HOOK-BEGIN: engine-dispatch
+    if let Some(mut f) = std::env::var("UPDATE_FAILURE_FILES")
+        .ok()
+        .and_then(|_| std::fs::File::create("tests/data/english_100k_failures_vowel.txt").ok())
+    {
+        // LEANKEYS-HOOK-END
         writeln!(f, "# English 100k Failures - Vowel Patterns").ok();
         writeln!(f, "# Cause: aa/ee/oo/aw/ow/uw/dd trigger vowel transforms").ok();
         writeln!(f, "# Format: WORD \\t ACTUAL \\t BUFFER").ok();

@@ -13,8 +13,6 @@ struct AdvancedSettingsView: View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 20) {
                 EngineSettingsSection(onEngineChanged: { RustBridge.clearBuffer() }) // LEANKEYS-HOOK: settings-engine (first, spec §14.3)
-                LearnSettingsSection(model: .shared, part: .advanced) // LEANKEYS-HOOK: settings-engine (LeanKeys cards first)
-                PredictionSettingsSection(model: .shared, part: .advanced) // LEANKEYS-HOOK: settings-engine
                 UndoLearningSection(model: .shared, autoFixOff: !appState.autoFix) // LEANKEYS-HOOK: auto-fix
                 TerminalVietnameseSection(onChange: { clearDetectionCache() }) // LEANKEYS-HOOK: settings-engine (terminal Vietnamese card)
                 RemoteVietnameseSection(onChange: { clearDetectionCache() }) // LEANKEYS-HOOK: settings-engine (remote Vietnamese card)
@@ -272,3 +270,251 @@ struct PerAppProfileRow: View {
             .localizedName ?? bundleId.components(separatedBy: ".").last ?? bundleId
     }
 }
+// LEANKEYS-HOOK-BEGIN: settings-engine
+/// Tab "Ứng dụng": the apps the user tuned, then Terminal and remote-control apps. A grouped `Form`.
+struct LeanAppsSettingsView: View {
+    @ObservedObject var appState: AppState
+    @State private var showAddApp = false
+
+    var body: some View {
+        Form {
+            Section {
+                if sortedProfiles.isEmpty {
+                    Text("LeanKeys đã tự chỉnh cho hầu hết ứng dụng. Chỉ thêm khi một ứng dụng bị mất dấu hoặc chậm.")
+                        .leanSecondary()
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    ForEach(sortedProfiles, id: \.key) { entry in
+                        LeanPerAppProfileRow(
+                            bundleId: entry.key,
+                            config: entry.value,
+                            onChange: { appState.perAppProfiles[entry.key] = $0 },
+                            onRemove: { appState.perAppProfiles.removeValue(forKey: entry.key) }
+                        )
+                    }
+                }
+            } header: {
+                HStack {
+                    Text("Tuỳ chỉnh theo ứng dụng")
+                    Spacer()
+                    Button {
+                        showAddApp = true
+                    } label: {
+                        Label("Thêm ứng dụng", systemImage: "plus")
+                    }
+                    .buttonStyle(.borderless)
+                    .controlSize(.small)
+                }
+            }
+
+            TerminalVietnameseSection(onChange: { clearDetectionCache() })
+            RemoteVietnameseSection(onChange: { clearDetectionCache() })
+
+            Section {
+                LeanToggle(
+                    "Nhận phím khi máy khác điều khiển Mac này",
+                    subtitle: "Cho RustDesk, AnyDesk, TeamViewer",
+                    isOn: $appState.sessionTapMode
+                )
+            }
+        }
+        .formStyle(.grouped)
+        // On the Form, not a Section: in a Form a Section's modifiers reach every row.
+        .sheet(isPresented: $showAddApp) {
+            AppPickerSheet(existingBundleIds: Set(appState.perAppProfiles.keys)) { bundleId in
+                appState.perAppProfiles[bundleId] = PerAppConfig.fromDetected(bundleId: bundleId)
+            }
+        }
+    }
+
+    private var sortedProfiles: [(key: String, value: PerAppConfig)] {
+        appState.perAppProfiles.sorted { $0.key < $1.key }
+    }
+}
+
+/// One tuned app: icon, name and a one-line summary of what differs from the default; click it to edit.
+private struct LeanPerAppProfileRow: View {
+    let bundleId: String
+    let config: PerAppConfig
+    let onChange: (PerAppConfig) -> Void
+    let onRemove: () -> Void
+    @State private var editing = false
+
+    var body: some View {
+        Button { editing = true } label: {
+            HStack(spacing: 8) {
+                AppIconView(bundleId: bundleId)
+                Text(appName)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer(minLength: 8)
+                Text(summary)
+                    .leanSecondary()
+                    .lineLimit(1)
+                Image(systemName: "chevron.right")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(bundleId)
+        .popover(isPresented: $editing, arrowEdge: .trailing) { editor }
+        .contextMenu {
+            Button("Đặt lại mặc định") { onChange(PerAppConfig.fromDetected(bundleId: bundleId)) }
+            Button("Bỏ tuỳ chỉnh", role: .destructive, action: onRemove)
+        }
+    }
+
+    private var editor: some View {
+        Form {
+            Picker("Tiếng Việt", selection: enabledBinding) {
+                Text("Mặc định").tag(0)
+                Text("Bật").tag(1)
+                Text("Tắt").tag(-1)
+            }
+            Picker("Cách gửi phím", selection: injectionBinding) {
+                ForEach(InjectionOverride.allCases, id: \.rawValue) { Text($0.name).tag($0.rawValue) }
+            }
+            Picker("Độ trễ", selection: delayBinding) {
+                ForEach(DelayPreset.allCases, id: \.rawValue) { Text($0.name).tag($0.rawValue) }
+            }
+            if let detectedHint {
+                Text("Mặc định cho ứng dụng này: \(detectedHint)").leanSecondary()
+            }
+            HStack {
+                Button("Bỏ tuỳ chỉnh", role: .destructive) {
+                    editing = false
+                    onRemove()
+                }
+                Spacer()
+                Button("Xong") { editing = false }
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(16)
+        .frame(width: 300)
+    }
+
+    /// What differs from the defaults, e.g. "Tắt · Dán (Clipboard)"; "Mặc định" when nothing does.
+    private var summary: String {
+        var parts: [String] = []
+        if config.enabledState == 1 { parts.append("Bật") }
+        if config.enabledState == -1 { parts.append("Tắt") }
+        if let injection = InjectionOverride(rawValue: config.injectionOverride), injection != .auto {
+            parts.append(injection.name)
+        }
+        if let delay = DelayPreset(rawValue: config.delayPreset), delay != .none {
+            parts.append("Trễ " + delay.name.lowercased())
+        }
+        return parts.isEmpty ? "Mặc định" : parts.joined(separator: " · ")
+    }
+
+    private var enabledBinding: Binding<Int> {
+        Binding(get: { config.enabledState }, set: { var c = config; c.enabledState = $0; onChange(c) })
+    }
+
+    private var injectionBinding: Binding<Int> {
+        Binding(get: { config.injectionOverride }, set: { var c = config; c.injectionOverride = $0; onChange(c) })
+    }
+
+    private var delayBinding: Binding<Int> {
+        Binding(get: { config.delayPreset }, set: { var c = config; c.delayPreset = $0; onChange(c) })
+    }
+
+    private var detectedHint: String? {
+        getDetectedDefault(for: bundleId).map { InjectionOverride.from(detectedMethod: $0.method).name }
+    }
+
+    private var appName: String {
+        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleId) {
+            return FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
+        }
+        return NSWorkspace.shared.runningApplications
+            .first(where: { $0.bundleIdentifier == bundleId })?
+            .localizedName ?? bundleId.components(separatedBy: ".").last ?? bundleId
+    }
+}
+
+/// The "Nâng cao…" sheet: engine ("Cách gõ"), opt-in automation ("Tự động", master switch first), Gõ Nhanh-only options, and the
+/// technical switches with the debug log. Each group is a titled section of one grouped `Form`.
+struct LeanAdvancedSettingsView: View {
+    @ObservedObject var appState: AppState
+    var close: () -> Void = {}
+    @State private var logEnabled = DebugLog.isOnAfterExpiry()
+    @StateObject private var engine = EngineSettingsModel(onEngineChanged: { RustBridge.clearBuffer() })
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Form {
+                EngineSettingsSection(model: engine)
+                UndoLearningSection(
+                    model: .shared,
+                    autoFix: $appState.autoFix,
+                    autoSwitch: engine.selected == .vikey ? $engine.autoSwitchEnabled : nil
+                )
+                if SettingsLayout.showsGoNhanhOnlySettings(active: EngineRouter.shared.active) {
+                    goNhanhOptionsSection
+                }
+                technicalSection
+            }
+            .formStyle(.grouped)
+            Divider()
+            HStack {
+                Spacer()
+                Button("Xong", action: close)
+                    .keyboardShortcut(.defaultAction)
+            }
+            .padding(.horizontal, 20)
+            .frame(height: 48)
+        }
+        .background(Color(NSColor.windowBackgroundColor))
+    }
+
+    private var goNhanhOptionsSection: some View {
+        Section("Gõ Nhanh") {
+            LeanToggle(
+                "Cho phép phụ âm ngoại",
+                subtitle: "z, w, j, f làm phụ âm đầu",
+                isOn: $appState.allowForeignConsonants
+            )
+            if appState.currentMethod == .telex {
+                LeanToggle(
+                    "Tự khôi phục tiếng Anh",
+                    subtitle: appState.autoFix ? "Khôi phục từ tiếng Anh khi nhấn Space" : "Cần bật Tự sửa khi gõ ở trên",
+                    isOn: $appState.englishAutoRestore
+                )
+                .disabled(!appState.autoFix)
+            }
+        }
+    }
+
+    private var technicalSection: some View {
+        Section("Kỹ thuật") {
+            LeanToggle(
+                "Không theo dõi ô tìm kiếm Spotlight/Raycast",
+                subtitle: "Tiết kiệm CPU; gõ trong các ô đó có thể kém ổn định hơn",
+                isOn: $appState.disablePanelDetection
+            )
+            LeanToggle(
+                "Mở lại LeanKeys khi đóng Cài đặt",
+                subtitle: "Giải phóng bộ nhớ mà cửa sổ Cài đặt đã dùng",
+                isOn: $appState.restartOnClose
+            )
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Nhật ký gỡ lỗi")
+                    Text(DebugLog.settingsSubtitle).leanSecondary()
+                }
+                .help("Ghi cách xử lý phím vào ~/Library/Logs/LeanKeys/debug.log. " + DebugLog.settingsSubtitle + ".")
+                Spacer()
+                LogToggleButton(isEnabled: $logEnabled)
+                    .controlSize(.mini)
+            }
+            if logEnabled {
+                LogViewerSection()
+            }
+        }
+    }
+}
+// LEANKEYS-HOOK-END

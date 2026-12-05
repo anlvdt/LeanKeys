@@ -26,9 +26,15 @@ use crate::utils;
 use buffer::{Buffer, Char, MAX};
 use shortcut::{InputMethod, ShortcutTable};
 use validation::{
-    is_foreign_word_pattern, is_valid, is_valid_for_transform_with_foreign,
-    is_valid_for_transform_with_options, is_valid_with_foreign, is_valid_with_tones,
-    is_valid_with_tones_and_foreign, is_valid_with_tones_and_options,
+    // LEANKEYS-HOOK-BEGIN: engine-dispatch
+    is_foreign_word_pattern,
+    is_valid,
+    is_valid_for_transform_with_foreign,
+    is_valid_for_transform_with_options,
+    is_valid_with_foreign,
+    is_valid_with_tones_and_foreign,
+    is_valid_with_tones_and_options,
+    // LEANKEYS-HOOK-END
 };
 
 /// Engine action result
@@ -1163,17 +1169,10 @@ impl Engine {
         // new case segment (for example, `useEffect`). Telex modifiers from the
         // lowercase segment must not consume the uppercase key. Restore that segment
         // to its literal keystrokes, then continue tracking the complete identifier.
-        let shifted_case_prefix_is_english = self.english_auto_restore
-            && english_dict::is_english_word(&self.get_raw_input_string().to_lowercase());
-        let starts_shifted_case_segment = self.method == 0
-            && shift
-            && effective_caps
-            && keys::is_letter(key)
-            && !self.buf.is_empty()
-            && self
-                .raw_input
-                .last()
-                .is_some_and(|(_, previous_caps, _)| !previous_caps);
+        // LEANKEYS-HOOK-BEGIN: engine-dispatch
+        let starts_shifted_case_segment =
+            self.is_shifted_case_segment_start(key, effective_caps, shift);
+        // LEANKEYS-HOOK-END
 
         // Record raw keystroke for ESC restore (letters and numbers only)
         if keys::is_letter(key) || keys::is_number(key) {
@@ -1181,6 +1180,9 @@ impl Engine {
         }
 
         if starts_shifted_case_segment {
+            // LEANKEYS-HOOK-BEGIN: engine-dispatch
+            let shifted_case_prefix_is_english = self.is_shifted_case_prefix_english();
+            // LEANKEYS-HOOK-END
             let backspace = self.buf.len() as u8;
             let raw_chars: Vec<char> = if shifted_case_prefix_is_english {
                 self.raw_input
@@ -1239,6 +1241,45 @@ impl Engine {
         result
     }
 
+    // LEANKEYS-HOOK-BEGIN: engine-dispatch
+    /// Returns true when a physical Shift+letter starts a new uppercase segment
+    /// after a lowercase run in Telex mode (zero allocation on normal keystrokes).
+    #[inline]
+    fn is_shifted_case_segment_start(&self, key: u16, effective_caps: bool, shift: bool) -> bool {
+        shift
+            && effective_caps
+            && self.method == 0
+            && keys::is_letter(key)
+            && !self.buf.is_empty()
+            && self
+                .raw_input
+                .last()
+                .is_some_and(|(_, previous_caps, _)| !previous_caps)
+    }
+
+    /// Evaluated strictly inside `if starts_shifted_case_segment` to avoid
+    /// allocating or hashing the English dictionary on normal keystrokes.
+    /// Preserves valid Vietnamese syllables with VN-specific diacritics (e.g. `tô`
+    /// from `too` + accidental Shift+I -> `tôI`) instead of reverting them.
+    fn is_shifted_case_prefix_english(&self) -> bool {
+        if !self.english_auto_restore || !self.had_any_transform {
+            return false;
+        }
+        let has_vn_specific_diacritic = self.buf.iter().any(|c| c.tone != tone::NONE || c.stroke);
+        if has_vn_specific_diacritic && !self.is_buffer_invalid_vietnamese() {
+            return false;
+        }
+        let prefix_len = self.raw_input.len().saturating_sub(1);
+        let prefix: String = self.raw_input[..prefix_len]
+            .iter()
+            .filter_map(|&(raw_key, raw_caps, raw_shift)| {
+                utils::key_to_char_ext(raw_key, raw_caps, raw_shift)
+            })
+            .collect();
+        english_dict::is_english_word(&prefix)
+    }
+
+    // LEANKEYS-HOOK-END
     /// Main processing pipeline - pattern-based
     fn process(&mut self, key: u16, caps: bool, shift: bool) -> Result {
         let m = input::get(self.method);
@@ -1617,7 +1658,13 @@ impl Engine {
         // Use is_valid_with_tones to check modifier requirements (e.g., E+U needs circumflex)
         let buffer_keys: Vec<u16> = self.buf.iter().map(|c| c.key).collect();
         let buffer_tones: Vec<u8> = self.buf.iter().map(|c| c.tone).collect();
-        if is_valid_with_tones(&buffer_keys, &buffer_tones) {
+        // LEANKEYS-HOOK-BEGIN: engine-dispatch
+        if is_valid_with_tones_and_foreign(
+            &buffer_keys,
+            &buffer_tones,
+            self.allow_foreign_consonants,
+        ) {
+            // LEANKEYS-HOOK-END
             self.last_transform = Some(Transform::WAsVowel);
             self.had_any_transform = true;
 
@@ -4164,7 +4211,7 @@ impl Engine {
             // Only revert for consonants that can't form valid finals (not N for NG)
             if self.had_circumflex_revert
                 && self.method == 0
-                && keys::is_consonant(key)
+                && keys::is_letter(key) && key != keys::C // LEANKEYS-HOOK: engine-dispatch
                 && key != keys::N
             {
                 let buf_len = self.buf.len();
@@ -4172,7 +4219,10 @@ impl Engine {
                 // Buffer: [B, O, Oó, consonant] where Oó has mark != 0
                 if buf_len >= 3 {
                     let first_key = self.buf.get(0).map(|c| c.key).unwrap_or(0);
-                    let is_b_initial = first_key == keys::B;
+                    // LEANKEYS-HOOK-BEGIN: engine-dispatch
+                    let is_b_initial =
+                        first_key == keys::B || self.is_triple_o_partial_prefix(buf_len - 2);
+                    // LEANKEYS-HOOK-END
 
                     // Check if second-to-last char (before just-added consonant) is O with mark
                     // buf_len-1 is the just-added consonant, buf_len-2 is the potential marked O
@@ -4762,6 +4812,16 @@ impl Engine {
         if self.raw_input.is_empty() || self.buf.is_empty() {
             return None;
         }
+        // LEANKEYS-HOOK-BEGIN: engine-dispatch
+
+        // Deterministic collapse for untriggered Telex double-key escapes on word completion
+        // (e.g., "geee" -> "gee", "dowwntowwn" -> "downtown", "coookboook" -> "cookbook").
+        if is_word_complete && self.method == 0 {
+            if let Some(collapsed) = self.try_collapse_untriggered_telex_escapes() {
+                return Some(collapsed);
+            }
+        }
+        // LEANKEYS-HOOK-END
 
         // If no Vietnamese transforms were ever applied this word, nothing to restore
         // This prevents false restore for words with numbers/symbols like "nhatkha1407@gmail.com"
@@ -4796,8 +4856,7 @@ impl Engine {
             c.tone == tone::HORN      // ơ, ư, ă
                 || c.tone == tone::CIRCUMFLEX // ô, â, ê
                 || c.mark > 0         // sắc, huyền, hỏi, ngã, nặng
-                || c.key == keys::D && self.buf.iter().filter(|x| x.key == keys::D).count() == 0
-                    && self.had_telex_transform // đ from dd
+                || c.stroke // LEANKEYS-HOOK: engine-dispatch
         });
 
         // Also check for stroke (đ) - when D in buffer but had_telex_transform and raw had 'dd'
@@ -4825,7 +4884,17 @@ impl Engine {
                 .filter(|c| keys::is_vowel(c.key))
                 .map(|c| c.key)
                 .collect();
-            vowels.len() >= 2 && vowels.iter().all(|&k| k == vowels[0])
+            // LEANKEYS-HOOK-BEGIN: engine-dispatch
+            let has_mark_in_buf = self.buf.iter().any(|c| c.mark > 0);
+            let is_incomplete_marked_double_o = is_word_complete
+                && vowels.len() == 2
+                && vowels[0] == keys::O
+                && has_mark_in_buf
+                && !self.is_vietnamese_triple_o_word_complete();
+            vowels.len() >= 2
+                && vowels.iter().all(|&k| k == vowels[0])
+                && !is_incomplete_marked_double_o
+            // LEANKEYS-HOOK-END
         } else {
             false
         };
@@ -5024,10 +5093,11 @@ impl Engine {
                 let has_stroke = self.buf.iter().any(|c| c.stroke);
                 let buffer_str = self.get_buffer_string();
                 // Check for repeated consonants (ss, ff, rr, etc.) in buffer
-                let has_repeated_consonant = buffer_str
-                    .as_bytes()
-                    .windows(2)
-                    .any(|w| w[0] == w[1] && matches!(w[0], b's' | b'f' | b'r' | b'x' | b'j'));
+                // LEANKEYS-HOOK-BEGIN: engine-dispatch
+                let has_repeated_consonant = buffer_str.as_bytes().windows(3).any(|w| {
+                    w[0] == w[1] && w[1] == w[2] && matches!(w[0], b's' | b'f' | b'r' | b'x' | b'j')
+                });
+                // LEANKEYS-HOOK-END
                 // Check if full restored input is longer than buffer
                 // This happens when modifiers were consumed (e.g., "nurses" → "nues")
                 // Calculate full restore length: stored + subsequent chars after telex_double_raw_len
@@ -5136,7 +5206,15 @@ impl Engine {
             // Invalid buffers (containing F, W at wrong positions, etc.) should still restore
             let buffer_keys: Vec<u16> = self.buf.iter().map(|c| c.key).collect();
             let buffer_tones: Vec<u8> = self.buf.iter().map(|c| c.tone).collect();
-            if validation::is_valid_with_tones(&buffer_keys, &buffer_tones) {
+            // LEANKEYS-HOOK-BEGIN: engine-dispatch
+            if self.free_tone_enabled
+                || validation::is_valid_with_tones_and_foreign(
+                    &buffer_keys,
+                    &buffer_tones,
+                    self.allow_foreign_consonants,
+                )
+            {
+                // LEANKEYS-HOOK-END
                 return None;
             }
         }
@@ -6057,6 +6135,158 @@ impl Engine {
             && oo_at_end
     }
 
+    // LEANKEYS-HOOK-BEGIN: engine-dispatch
+    /// Returns true if the buffer up to `marked_o_pos` matches a partial triple-o prefix
+    /// (`b/d/g/t/s` + `oo`, `ch` + `oo`, or vowel-initial `oo`).
+    fn is_triple_o_partial_prefix(&self, marked_o_pos: usize) -> bool {
+        let first_key = self.buf.get(0).map(|c| c.key).unwrap_or(0);
+        let is_ch_initial = first_key == keys::C
+            && self.buf.get(1).map(|c| c.key) == Some(keys::H)
+            && marked_o_pos == 3;
+        let is_single_triple_o_initial =
+            matches!(first_key, keys::B | keys::D | keys::G | keys::T | keys::S)
+                && marked_o_pos == 2;
+        let is_vowel_triple_o_initial = first_key == keys::O && marked_o_pos == 1;
+        is_single_triple_o_initial || is_ch_initial || is_vowel_triple_o_initial
+    }
+
+    /// Returns true if the buffer is a complete Vietnamese triple-o syllable
+    /// ending in a valid final (`ng` or `c`), e.g. `boóng`, `choòng`, `coóc`.
+    fn is_vietnamese_triple_o_word_complete(&self) -> bool {
+        let slice = self.buf.iter().as_slice();
+        let len = slice.len();
+        if len < 3 {
+            return false;
+        }
+        let has_ng_final = slice[len - 2].key == keys::N && slice[len - 1].key == keys::G;
+        let has_c_final = slice[len - 1].key == keys::C;
+        (has_ng_final || has_c_final) && self.is_vietnamese_triple_o_word()
+    }
+
+    /// Deterministically collapse untriggered Telex double-key escape sequences
+    /// (`aaa`→`aa`, `eee`→`ee`, `ooo`→`oo`, `aww`→`aw`, `oww`→`ow`, `uww`→`uw`, `ddd`→`dd`)
+    /// when a clean, invalid-Vietnamese buffer finishes on word boundary.
+    ///
+    /// Fast-paths with zero allocations when no candidate escape sequence is present.
+    fn try_collapse_untriggered_telex_escapes(&self) -> Option<Vec<char>> {
+        let slice = self.buf.iter().as_slice();
+        let n = slice.len();
+        if n < 3 {
+            return None;
+        }
+
+        // Only operate on a clean buffer (no active Vietnamese diacritics) containing both
+        // at least one consonant and at least one vowel (preserves Issue #211 pure-vowel
+        // extensions like `aaaa`→`aaa` and consonant-only `ddd`→`dd`).
+        let mut has_consonant = false;
+        let mut has_vowel = false;
+        for c in slice {
+            if c.tone > 0 || c.mark > 0 || c.stroke {
+                return None;
+            }
+            if keys::is_vowel(c.key) {
+                has_vowel = true;
+            } else {
+                has_consonant = true;
+            }
+        }
+        if !has_consonant || !has_vowel {
+            return None;
+        }
+
+        // Fast zero-alloc scan for untriggered escape sites (indices of redundant char to drop).
+        let mut drop_indices: Vec<usize> = Vec::new();
+        let mut i = 0;
+        let mut seen_vowel_before = false;
+        while i + 2 < n {
+            let k0 = slice[i].key;
+            let k1 = slice[i + 1].key;
+            let k2 = slice[i + 2].key;
+
+            // 1. Exact-3 circumflex vowel run: aaa, eee, ooo (not part of a 4+ run)
+            if matches!(k0, keys::A | keys::E | keys::O) && k0 == k1 && k1 == k2 {
+                let prev_same = i > 0 && slice[i - 1].key == k0;
+                let next_same = i + 3 < n && slice[i + 3].key == k0;
+                let is_reverted_first_group =
+                    !seen_vowel_before && self.reverted_circumflex_key == Some(k0);
+                if !prev_same && !next_same && !is_reverted_first_group {
+                    drop_indices.push(i + 2);
+                    seen_vowel_before = true;
+                    i += 3;
+                    continue;
+                }
+            }
+
+            // 2. Exact-2 `w` after a/o/u: aww, oww, uww (not followed by a 3rd `w`)
+            if matches!(k0, keys::A | keys::O | keys::U) && k1 == keys::W && k2 == keys::W {
+                let next_w = i + 3 < n && slice[i + 3].key == keys::W;
+                if !next_w {
+                    drop_indices.push(i + 2);
+                    seen_vowel_before = true;
+                    i += 3;
+                    continue;
+                }
+            }
+
+            // 3. Exact-3 `d` run: ddd (not part of 4+ run, and stroke was never reverted)
+            if !self.stroke_reverted && k0 == keys::D && k1 == keys::D && k2 == keys::D {
+                let prev_d = i > 0 && slice[i - 1].key == keys::D;
+                let next_d = i + 3 < n && slice[i + 3].key == keys::D;
+                if !prev_d && !next_d {
+                    drop_indices.push(i + 2);
+                    i += 3;
+                    continue;
+                }
+            }
+
+            if keys::is_vowel(k0) {
+                seen_vowel_before = true;
+            }
+            i += 1;
+        }
+
+        if drop_indices.is_empty() {
+            return None;
+        }
+
+        // Never alter valid Vietnamese or already-known English words/acronyms (aaai, ieee, powwow).
+        if !self.is_buffer_invalid_vietnamese() {
+            return None;
+        }
+        let buf_str = self.buf.to_full_string();
+        let buf_lower = buf_str.to_lowercase();
+        if english_dict::is_english_word(&buf_lower) || telex_doubles::contains(&buf_lower) {
+            return None;
+        }
+
+        let chars: Vec<char> = buf_str.chars().collect();
+        if chars.len() != n {
+            return None;
+        }
+
+        // If multiple escape sites exist (e.g. "powwoww" has `oww` at compound boundary and at end),
+        // prefer a single-site collapse that yields a known English word (e.g. "powwow").
+        if drop_indices.len() > 1 {
+            for &idx in drop_indices.iter().rev() {
+                let mut candidate = chars.clone();
+                candidate.remove(idx);
+                let cand_lower: String = candidate.iter().collect::<String>().to_lowercase();
+                if english_dict::is_english_word(&cand_lower)
+                    || telex_doubles::contains(&cand_lower)
+                {
+                    return Some(candidate);
+                }
+            }
+        }
+
+        let mut collapsed = chars;
+        for &idx in drop_indices.iter().rev() {
+            collapsed.remove(idx);
+        }
+        Some(collapsed)
+    }
+
+    // LEANKEYS-HOOK-END
     /// Check if raw_input is valid English (for unified auto-restore logic)
     ///
     /// Checks that raw_input contains only basic ASCII letters (A-Z, a-z)
@@ -6532,6 +6762,9 @@ impl Engine {
                             && is_tone(vl[1])
                             && matches!(vl[2], 'a' | 'e' | 'o')
                             && vl[2] == vl[3]
+                            // LEANKEYS-HOOK-BEGIN: engine-dispatch
+                            && !(vl[0] == 'y' && vl[2] == 'e')
+                        // LEANKEYS-HOOK-END
                         {
                             let mut result = cons.to_vec();
                             if !from_triple && mark_on_later_vowel {
@@ -6561,6 +6794,27 @@ impl Engine {
                     }
                 }
             }
+            // LEANKEYS-HOOK-BEGIN: engine-dispatch
+
+            // Trailing exact-3 vowel run after partial restore did not match (e.g. "tyreee" -> "tyree").
+            if self.method == 0 && !had_triple_vowel_collapse && chars.len() >= 4 {
+                let len = chars.len();
+                let last = chars[len - 1].to_ascii_lowercase();
+                let has_consonant = chars
+                    .iter()
+                    .any(|c| !matches!(c.to_ascii_lowercase(), 'a' | 'e' | 'i' | 'o' | 'u' | 'y'));
+                let trailing_exact_triple = matches!(last, 'a' | 'e' | 'o')
+                    && chars[len - 2].eq_ignore_ascii_case(&chars[len - 1])
+                    && chars[len - 3].eq_ignore_ascii_case(&chars[len - 1])
+                    && !chars[len - 4].eq_ignore_ascii_case(&chars[len - 1]);
+                if has_consonant && trailing_exact_triple {
+                    let lower: String = chars.iter().collect::<String>().to_lowercase();
+                    if !english_dict::is_english_word(&lower) {
+                        chars.pop();
+                    }
+                }
+            }
+            // LEANKEYS-HOOK-END
 
             chars
         };
@@ -6593,6 +6847,18 @@ impl Engine {
     /// - "issue" → iss + ue pattern (double + multiple chars) → use raw_input "issue"
     /// - "error" → err + or pattern (double + multiple chars) → use raw_input "error"
     fn should_use_buffer_for_revert(&self) -> bool {
+        // LEANKEYS-HOOK-BEGIN: engine-dispatch
+        // Never use plain buffer text when an active Vietnamese transform remains:
+        // `to_string_preserve_case()` strips diacritics and would drop the consumed modifier key
+        // (e.g. "choóing" -> "chooing" dropping 's', "đooling" -> "dooling" dropping 'd').
+        if self
+            .buf
+            .iter()
+            .any(|c| c.tone > 0 || c.mark > 0 || c.stroke)
+        {
+            return false;
+        }
+        // LEANKEYS-HOOK-END
         let buf_str = self.buf.to_lowercase_string();
 
         // Common English prefixes that suggest intentional revert
@@ -6895,7 +7161,15 @@ impl Engine {
                         // If not (like "gues" ending with invalid final 's'), don't use buffer
                         let buffer_keys: Vec<u16> = self.buf.iter().map(|c| c.key).collect();
                         let buffer_tones: Vec<u8> = self.buf.iter().map(|c| c.tone).collect();
-                        if validation::is_valid_with_tones(&buffer_keys, &buffer_tones) {
+                        // LEANKEYS-HOOK-BEGIN: engine-dispatch
+                        if self.free_tone_enabled
+                            || validation::is_valid_with_tones_and_foreign(
+                                &buffer_keys,
+                                &buffer_tones,
+                                self.allow_foreign_consonants,
+                            )
+                        {
+                            // LEANKEYS-HOOK-END
                             return true;
                         }
                     }
@@ -8084,7 +8358,15 @@ impl Engine {
         // Validate: is this valid Vietnamese?
         let buffer_keys: Vec<u16> = self.buf.iter().map(|c| c.key).collect();
         let buffer_tones: Vec<u8> = self.buf.iter().map(|c| c.tone).collect();
-        if !is_valid_with_tones(&buffer_keys, &buffer_tones) {
+        // LEANKEYS-HOOK-BEGIN: engine-dispatch
+        if !self.free_tone_enabled
+            && !is_valid_with_tones_and_foreign(
+                &buffer_keys,
+                &buffer_tones,
+                self.allow_foreign_consonants,
+            )
+        {
+            // LEANKEYS-HOOK-END
             // Invalid - remove the vowel we added
             self.buf.pop();
             return None;

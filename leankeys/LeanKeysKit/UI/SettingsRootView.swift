@@ -2,153 +2,237 @@ import AppKit
 import Combine
 import SwiftUI
 
-/// The four pages of the LeanKeys settings window (spec §14.3).
+/// The three top-level tabs of LeanKeys' Preferences window.
 public enum SettingsPage: CaseIterable {
-    case general, shortcuts, advanced, about
+    case typing, snippets, apps
 
     public var title: String {
         switch self {
-        case .general: return "Chung"
-        case .shortcuts: return "Phím tắt"
-        case .advanced: return "Nâng cao"
-        case .about: return "Giới thiệu"
+        case .typing: return "Gõ"
+        case .snippets: return "Gõ tắt"
+        case .apps: return "Ứng dụng"
         }
-    }
-
-    /// Advanced scrolls itself, as in upstream, so the root must not add a second ScrollView around it.
-    public var scrollsContent: Bool {
-        self != .advanced
     }
 
     public var symbol: String {
         switch self {
-        case .general: return "gearshape"
-        case .shortcuts: return "keyboard"
-        case .advanced: return "wrench.and.screwdriver"
-        case .about: return "info.circle"
+        case .typing: return "keyboard"
+        case .snippets: return "text.badge.plus"
+        case .apps: return "square.grid.2x2"
         }
     }
 
-    /// Maps the page names Gõ Nhanh's `NavigationPage` stored, so a legacy request opens the matching page.
+    /// Content height of the tab, footer included. The window keeps one width and takes this height on each tab,
+    /// as macOS Preferences windows do, so no tab shows a large empty area.
+    public var height: CGFloat {
+        switch self {
+        case .typing: return 680
+        case .snippets: return 470
+        case .apps: return 500
+        }
+    }
+
+    /// Maps legacy `NavigationPage` raw strings so existing callers land on a valid tab.
     public init?(legacyRawValue: String) {
         switch legacyRawValue {
-        case "Cài đặt": self = .general
-        case "Nâng cao": self = .advanced
-        case "Giới thiệu": self = .about
+        case "Cài đặt", "Nâng cao", "Giới thiệu": self = .typing
         default: return nil
         }
     }
 }
 
-/// Settings window root: a 200 pt sidebar (logo, name, update badge with the version, page list) beside the selected page.
-public struct SettingsRootView: View {
-    private let logo: NSImage
-    private let name: String
-    /// Not drawn: the badge already starts with the version (copy audit G1). Kept so the app's call is unchanged.
-    private let version: String
-    private let badge: AnyView
-    private let pageViews: [SettingsPage: AnyView]
-    private let pageRequests: AnyPublisher<SettingsPage, Never>
+/// Optional secondary requests sent to the Settings window (opening a tab, the Advanced sheet or About).
+public enum SettingsSecondaryAction: Equatable {
+    case page(SettingsPage)
+    case openAdvanced
+    case openAbout
+}
 
-    @State private var selected: SettingsPage = .general
-    @Environment(\.colorScheme) private var colorScheme
+/// The Preferences window: native toolbar tabs (as in Finder, Safari, Maccy or Rectangle), one width, each tab its
+/// own height, and a quiet footer with the version and "Nâng cao…". The Advanced page and About open as sheets.
+public final class SettingsTabController: NSTabViewController {
+    public struct Content {
+        public let typing: AnyView
+        public let snippets: AnyView
+        public let apps: AnyView
+        /// Builds the Advanced page; call the closure it is given to close the sheet.
+        public let advanced: (_ close: @escaping () -> Void) -> AnyView
+        public let about: AnyView
+        public let versionBadge: AnyView
 
-    public init(
-        logo: NSImage,
-        name: String,
-        version: String,
-        badge: AnyView,
-        general: AnyView,
-        shortcuts: AnyView,
-        advanced: AnyView,
-        about: AnyView,
-        pageRequests: AnyPublisher<SettingsPage, Never>
-    ) {
-        self.logo = logo
-        self.name = name
-        self.version = version
-        self.badge = badge
-        self.pageViews = [.general: general, .shortcuts: shortcuts, .advanced: advanced, .about: about]
-        self.pageRequests = pageRequests
-    }
-
-    public var body: some View {
-        HStack(spacing: 0) {
-            sidebar
-                .frame(width: 200)
-                .frame(maxHeight: .infinity)
-                .background(SettingsVisualEffect(material: .sidebar))
-
-            Group {
-                if selected.scrollsContent {
-                    ScrollView(showsIndicators: false) {
-                        pageViews[selected, default: AnyView(EmptyView())]
-                            .padding(28)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                } else {
-                    pageViews[selected, default: AnyView(EmptyView())]
-                        .padding(28)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(contentBackground)
-        }
-        .ignoresSafeArea()
-        .frame(width: 700, height: 480)
-        .onReceive(pageRequests) { selected = $0 }
-    }
-
-    private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 10) {
-                    Image(nsImage: logo)
-                        .resizable()
-                        .frame(width: 48, height: 48)
-                    // The version shows once, in the update badge below (copy audit G1).
-                    Text(name)
-                        .font(.system(size: 15, weight: .bold))
-                }
-                badge
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, 40)
-
-            List(SettingsPage.allCases, id: \.self, selection: Binding(
-                get: { selected },
-                set: { if let page = $0 { selected = page } }
-            )) { page in
-                Label(page.title, systemImage: page.symbol)
-            }
-            .listStyle(.sidebar)
+        public init(typing: AnyView, snippets: AnyView, apps: AnyView,
+                    advanced: @escaping (_ close: @escaping () -> Void) -> AnyView,
+                    about: AnyView, versionBadge: AnyView) {
+            self.typing = typing
+            self.snippets = snippets
+            self.apps = apps
+            self.advanced = advanced
+            self.about = about
+            self.versionBadge = versionBadge
         }
     }
 
-    @ViewBuilder
-    private var contentBackground: some View {
-        if colorScheme == .dark {
-            SettingsVisualEffect(material: .headerView)
-        } else {
-            Color(NSColor.windowBackgroundColor)
+    private let content: Content
+    private var requestSubscription: AnyCancellable?
+
+    public init(content: Content, requests: AnyPublisher<SettingsSecondaryAction, Never>) {
+        self.content = content
+        super.init(nibName: nil, bundle: nil)
+        tabStyle = .toolbar
+        canPropagateSelectedChildViewControllerTitle = true
+        transitionOptions = [.allowUserInteraction]
+        for page in SettingsPage.allCases {
+            addTabViewItem(makeItem(page))
         }
+        requestSubscription = requests
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] in self?.handle($0) }
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) { fatalError("init(coder:) is not used") }
+
+    /// A titled, closable window holding the controller, sized to the first tab. Its title is the selected tab's name;
+    /// `title` names the window in the Window menu and Mission Control until a tab is chosen.
+    public func makeWindow(title: String) -> NSWindow {
+        let window = NSWindow(contentViewController: self)
+        window.styleMask = [.titled, .closable, .miniaturizable]
+        window.toolbarStyle = .preference
+        window.title = SettingsPage.allCases[max(selectedTabViewItemIndex, 0)].title
+        window.miniwindowTitle = title
+        window.setContentSize(NSSize(width: LeanMetrics.windowWidth, height: SettingsPage.typing.height))
+        window.isReleasedWhenClosed = false
+        window.center()
+        return window
+    }
+
+    /// One tab's content (page and footer) outside a window, for review images.
+    public static func pagePreview(_ page: AnyView, content: Content) -> some View {
+        SettingsPageContainer(page: page, versionBadge: content.versionBadge, about: content.about, openAdvanced: {})
+    }
+
+    public func select(_ page: SettingsPage) {
+        guard let index = SettingsPage.allCases.firstIndex(of: page) else { return }
+        selectedTabViewItemIndex = index
+    }
+
+    public func presentAdvanced() {
+        presentSheet { [content] close in
+            content.advanced(close)
+                .frame(width: LeanMetrics.advancedSheetWidth, height: LeanMetrics.advancedSheetHeight)
+        }
+    }
+
+    public func presentAbout() {
+        presentSheet { [content] close in
+            VStack(spacing: 0) {
+                content.about
+                Button("Đóng", action: close)
+                    .keyboardShortcut(.cancelAction)
+                    .padding(.bottom, 16)
+            }
+        }
+    }
+
+    override public func tabView(_ tabView: NSTabView, didSelect item: NSTabViewItem?) {
+        super.tabView(tabView, didSelect: item)
+        guard let item, let index = tabView.tabViewItems.firstIndex(of: item) else { return }
+        resizeWindow(toContentHeight: SettingsPage.allCases[index].height)
+    }
+
+    private func makeItem(_ page: SettingsPage) -> NSTabViewItem {
+        let pageView: AnyView
+        switch page {
+        case .typing: pageView = content.typing
+        case .snippets: pageView = content.snippets
+        case .apps: pageView = content.apps
+        }
+        let root = SettingsPageContainer(
+            page: pageView,
+            versionBadge: content.versionBadge,
+            about: content.about,
+            openAdvanced: { [weak self] in self?.presentAdvanced() }
+        )
+        let host = NSHostingController(rootView: root)
+        host.title = page.title // the window title follows the selected tab, as in macOS Preferences windows
+        host.preferredContentSize = NSSize(width: LeanMetrics.windowWidth, height: page.height)
+        let item = NSTabViewItem(viewController: host)
+        item.label = page.title
+        item.image = NSImage(systemSymbolName: page.symbol, accessibilityDescription: page.title)
+        return item
+    }
+
+    private func handle(_ action: SettingsSecondaryAction) {
+        switch action {
+        case let .page(page): select(page)
+        case .openAdvanced: presentAdvanced()
+        case .openAbout: presentAbout()
+        }
+    }
+
+    private func presentSheet<V: View>(_ build: (@escaping () -> Void) -> V) {
+        guard presentedViewControllers?.isEmpty ?? true else { return }
+        var sheet: NSViewController?
+        let host = NSHostingController(rootView: build { [weak self] in
+            if let sheet { self?.dismiss(sheet) }
+        })
+        sheet = host
+        presentAsSheet(host)
+    }
+
+    /// Keeps the window's top edge in place while its height follows the selected tab.
+    private func resizeWindow(toContentHeight height: CGFloat) {
+        guard let window = view.window else { return }
+        let content = NSRect(x: 0, y: 0, width: LeanMetrics.windowWidth, height: height)
+        var frame = window.frameRect(forContentRect: content)
+        frame.origin.x = window.frame.minX
+        frame.origin.y = window.frame.maxY - frame.height
+        window.setFrame(frame, display: true, animate: window.isVisible)
     }
 }
 
-/// Wraps `NSVisualEffectView` so SwiftUI can draw the sidebar and dark content materials.
-private struct SettingsVisualEffect: NSViewRepresentable {
-    let material: NSVisualEffectView.Material
+/// One tab: the page (a grouped `Form`), a hairline, and the footer.
+struct SettingsPageContainer: View {
+    let page: AnyView
+    let versionBadge: AnyView
+    let about: AnyView
+    let openAdvanced: () -> Void
 
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let view = NSVisualEffectView()
-        view.material = material
-        view.blendingMode = .behindWindow
-        view.state = .active
-        return view
+    var body: some View {
+        VStack(spacing: 0) {
+            page.frame(maxWidth: .infinity, maxHeight: .infinity)
+            Divider()
+            SettingsFooter(versionBadge: versionBadge, about: about, openAdvanced: openAdvanced)
+        }
+        .background(Color(NSColor.windowBackgroundColor))
     }
+}
 
-    func updateNSView(_ view: NSVisualEffectView, context: Context) {
-        view.material = material
+/// Version and update state on the left (with ⓘ for About), "Nâng cao…" on the right. Nothing else.
+struct SettingsFooter: View {
+    let versionBadge: AnyView
+    let about: AnyView
+    let openAdvanced: () -> Void
+    @State private var showAbout = false
+
+    var body: some View {
+        HStack(spacing: 6) {
+            versionBadge
+            Button {
+                showAbout.toggle()
+            } label: {
+                Image(systemName: "info.circle")
+            }
+            .buttonStyle(.borderless)
+            .foregroundStyle(.secondary)
+            .help("Giới thiệu")
+            .accessibilityLabel(Text("Giới thiệu"))
+            .popover(isPresented: $showAbout, arrowEdge: .top) { about }
+            Spacer()
+            Button("Nâng cao…", action: openAdvanced)
+        }
+        .controlSize(.small)
+        .padding(.horizontal, 20)
+        .frame(height: 44)
     }
 }

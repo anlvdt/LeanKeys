@@ -1,18 +1,17 @@
+import AppKit
+import ApplicationServices
 import Foundation
 
 /// How long the event-tap callback waits after posting an edit (backspaces + replacement) before it returns.
 ///
-/// Gõ Nhanh waits a fixed 5 ms (20 ms for its slow method) after every edit, synchronously, so the user's next
-/// key waits too. LeanKeys waits less for the two backspace methods, and less again (with shorter per-key delays) for
-/// the measured apps in `tuned`; everything else keeps Gõ Nhanh's 5 ms.
-/// The app's `TextInjector.injectSync` maps its private `InjectionMethod` onto `SettleClass`.
+/// Thin delegating wrapper over `AppCompatibilityRegistry` plus UserDefaults overrides and latency modeling.
 public enum InjectionTuning {
     public enum SettleClass {
         /// `InjectionMethod.fast`: the default for most apps.
         case fast
         /// `InjectionMethod.slow`: terminals, VS Code-likes, JetBrains, Office, Notion.
         case slow
-        /// Every other method (browsers' emptyCharPrefix, selection, charByChar, axDirect, syncProxy).
+        /// Every other method (browsers' emptyCharPrefix, selection, charByChar, axDirect, syncProxy, clipboard).
         case other
     }
 
@@ -41,37 +40,102 @@ public enum InjectionTuning {
         public let apps: Set<String>
     }
 
-    /// Chromium browsers: Chrome was measured; the others share its input pipeline.
-    static let chromiumBrowsers: Set<String> = [
-        "com.google.Chrome", "com.google.Chrome.canary", "com.google.Chrome.beta", "org.chromium.Chromium",
-        "com.brave.Browser", "com.brave.Browser.beta", "com.brave.Browser.nightly",
-        "com.microsoft.edgemac", "com.microsoft.edgemac.Beta", "com.microsoft.edgemac.Dev", "com.microsoft.edgemac.Canary",
-        "com.vivaldi.Vivaldi", "com.vivaldi.Vivaldi.snapshot", "company.thebrowser.Browser", "company.thebrowser.Arc",
-        "company.thebrowser.dia", "net.imput.helium", "ai.perplexity.comet", "com.openai.atlas",
-    ]
+    /// Chromium browsers (delegated to `AppCompatibilityRegistry`).
+    static var chromiumBrowsers: Set<String> { AppCompatibilityRegistry.chromiumBrowsers }
 
-    /// Detections where Gõ Nhanh waits far longer than the app needs, with the delays and settle LeanKeys uses instead.
-    /// Measured 2026-11-25 by posting HID keys at 20 and 30 keys/s and reading the field back over Accessibility:
-    /// - `emptyChar:browser` in Chrome (input, textarea, contenteditable, Lexical, Quill, an address-bar style
-    ///   completion field): 3/8/3 ms + 5 ms gave p90 ~32 ms; 1/2/1 + 1 gives ~20 ms, every sentence right. All zeros
-    ///   lost letters in Lexical and the completion field.
-    /// - `slow:code` in VS Code and Terminal (Vietnamese on): 8/25/8 + 8 ms gave p90 ~31 ms and one wrong word at
-    ///   30 keys/s in VS Code (keys queued behind the sleeps); 1/3/1 + 1 gives 11–25 ms, every sentence right.
-    ///   VSCodium, Code - OSS and Cursor's VS Code build share VS Code's editor. GPU terminals (Ghostty, Warp,
-    ///   Alacritty, kitty, ...) and other editors keep Gõ Nhanh's delays: not measured.
-    /// Every other detection, and these detections in any other app, keep Gõ Nhanh's delays.
+    /// Detections with tuned low-latency delays and settles backed by `AppCompatibilityRegistry`.
     public static let tuned: [String: Tuned] = [
-        "emptyChar:browser": Tuned(delays: (1000, 2000, 1000), settle: 1000, apps: chromiumBrowsers),
-        "slow:code": Tuned(delays: (1000, 3000, 1000), settle: 1000, apps: [
-            "com.microsoft.VSCode", "com.visualstudio.code.oss", "com.vscodium", "com.todesktop.cursor",
-            "com.apple.Terminal",
-        ]),
+        "emptyChar:browser": Tuned(
+            delays: (1000, 2000, 1000),
+            settle: 1000,
+            apps: AppCompatibilityRegistry.chromiumBrowsers
+        ),
+        "slow:code": Tuned(
+            delays: (1000, 3000, 1000),
+            settle: 1000,
+            apps: AppCompatibilityRegistry.vsCodeFamilyEditors.union(["com.apple.Terminal"])
+        ),
+        "slow:terminal": Tuned(
+            delays: (2000, 6000, 2000),
+            settle: 2000,
+            apps: AppCompatibilityRegistry.gpuTerminals
+        ),
+        "slow:notion": Tuned(
+            delays: (4000, 10000, 4000),
+            settle: 3000,
+            apps: ["notion.id"]
+        ),
+        "slow:claude": Tuned(
+            delays: (3000, 8000, 3000),
+            settle: 3000,
+            apps: ["com.anthropic.claudefordesktop"]
+        ),
+        "slow:slack": Tuned(
+            delays: (2000, 5000, 2000),
+            settle: 2000,
+            apps: ["com.tinyspeck.slackmacgap"]
+        ),
+        "slow:discord": Tuned(
+            delays: (2000, 5000, 2000),
+            settle: 2000,
+            apps: AppCompatibilityRegistry.discordBundleIDs
+        ),
+        "slow:obsidian": Tuned(
+            delays: (1500, 4000, 1500),
+            settle: 1500,
+            apps: ["md.obsidian"]
+        ),
+        "slow:linear": Tuned(
+            delays: (2000, 5000, 2000),
+            settle: 2000,
+            apps: ["com.linear"]
+        ),
+        "slow:zalo": Tuned(
+            delays: (2000, 5000, 2000),
+            settle: 2000,
+            apps: ["com.vng.zalo"]
+        ),
+        "slow:figma": Tuned(
+            delays: (3000, 8000, 3000),
+            settle: 3000,
+            apps: ["com.figma.Desktop"]
+        ),
+        "slow:teams": Tuned(
+            delays: (3000, 8000, 3000),
+            settle: 3000,
+            apps: ["com.microsoft.teams2"]
+        ),
+        "slow:remote": Tuned(
+            delays: (5000, 15000, 5000),
+            settle: 5000,
+            apps: AppCompatibilityRegistry.remoteBundleIDs
+        ),
     ]
 
     /// The tuning for detection `name` in app `bundleID`, or nil when either is not tuned.
     public static func tuning(for name: String?, bundleID: String?) -> Tuned? {
-        guard let name, let bundleID, let t = tuned[name], t.apps.contains(bundleID) else { return nil }
-        return t
+        guard let name, let bundleID else { return nil }
+        if let t = tuned[name], t.apps.contains(bundleID) { return t }
+        // Prefix/special rules from AppCompatibilityRegistry: JetBrains + Android Studio, Zed, GPU terminals under legacy "slow:code".
+        if name == "slow:jb", AppCompatibilityRegistry.isJetBrains(bundleID) {
+            return Tuned(delays: (3000, 8000, 3000), settle: 3000, apps: [bundleID])
+        }
+        if name == "slow:code", bundleID == "dev.zed.Zed" || bundleID == "dev.zed.Zed-Preview" {
+            return Tuned(delays: (1500, 4000, 1500), settle: 1500, apps: [bundleID])
+        }
+        if name == "slow:code", AppCompatibilityRegistry.gpuTerminals.contains(bundleID) {
+            return Tuned(delays: (2000, 6000, 2000), settle: 2000, apps: [bundleID])
+        }
+        if name == "slow:excel" || name == "slow:word" || name == "slow:powerpoint" || name == "slow:onenote" {
+            return Tuned(delays: (3000, 8000, 3000), settle: 3000, apps: [bundleID])
+        }
+        if name == "slow:outlook", bundleID == "com.microsoft.Outlook" {
+            return Tuned(delays: (5000, 12000, 5000), settle: 4000, apps: [bundleID])
+        }
+        if name == "sel:prosemirror" || name == "sel:jb" {
+            return Tuned(delays: (0, 0, 0), settle: 2000, apps: [bundleID])
+        }
+        return nil
     }
 
     /// The settle for `c` after an edit made under detection `name` in `bundleID`: the user's class override
@@ -141,12 +205,7 @@ public enum InjectionTuning {
     }
 }
 
-/// How an edit is sent into a ProseMirror editor (Claude, Tiptap and many web apps), in a browser or an Electron
-/// app. Gõ Nhanh sends every browser field the address-bar method (`emptyCharPrefix`) and Electron apps a backspace
-/// method; in ProseMirror synthetic Backspaces are lost with any backspace method (measured in Chrome 2026-11-17
-/// with webbench: emptyCharPrefix, charByChar, fast and slow all left the old letters, "Hoom" gave "Hoôm"), so
-/// Vikey's word fixes left the old word on screen. Selecting the letters with Shift+Left and typing over them is
-/// right there. Every other field keeps Gõ Nhanh's method: Lexical, Quill and contenteditable were right with it.
+/// How an edit is sent into a ProseMirror editor (Claude, Tiptap and many web apps), in a browser or an Electron app.
 public enum BrowserEditorInjection {
     public enum Method: String { case fast, slow, charByChar, emptyCharPrefix, selection }
 
@@ -159,13 +218,9 @@ public enum BrowserEditorInjection {
     }
 }
 
-import AppKit
-import ApplicationServices
-
 extension BrowserEditorInjection {
     /// A ProseMirror editor: an AXTextArea whose DOM class list (Chromium and Electron expose `AXDOMClassList`)
-    /// has "ProseMirror". It gets `selection` in any app, not only in a browser: the Claude desktop app's prompt box
-    /// is ProseMirror inside Electron, where the default backspace method lost keys ("kieemr" stayed raw).
+    /// has "ProseMirror".
     public static func isProseMirror(role: String?, domClasses: [String]) -> Bool {
         role == "AXTextArea" && domClasses.contains("ProseMirror")
     }
@@ -182,18 +237,39 @@ extension BrowserEditorInjection {
 extension BrowserEditorInjection {
     private static let electronLock = NSLock()
     private static var electronApps: [String: Bool] = [:]
+    private static let probeQueue = DispatchQueue(label: "io.github.anlvdt.leankeys.electron-probe", qos: .utility)
 
-    /// Whether the app ships Electron, cached per bundle ID: only those (and browsers) are asked for DOM classes,
-    /// so Terminal, Xcode or TextEdit never pay for the extra Accessibility query.
-    public static func isElectronApp(bundleID: String) -> Bool {
-        if let known = electronLock.withLock({ electronApps[bundleID] }) { return known }
-        var electron = false
-        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
-            let framework = url.appendingPathComponent("Contents/Frameworks/Electron Framework.framework")
-            electron = FileManager.default.fileExists(atPath: framework.path)
+    /// Prefetches whether `bundleID` ships Electron asynchronously off the hot path (call on app switch).
+    public static func prefetchElectronApp(bundleID: String, bundleURL: URL? = nil) {
+        if AppCompatibilityRegistry.knownElectronBundleIDs.contains(bundleID) {
+            electronLock.withLock { electronApps[bundleID] = true }
+            return
         }
-        electronLock.withLock { electronApps[bundleID] = electron }
-        return electron
+        let alreadyKnown = electronLock.withLock { electronApps[bundleID] != nil }
+        guard !alreadyKnown else { return }
+        probeQueue.async {
+            let resolvedURL = bundleURL ?? NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)
+            var electron = false
+            if let url = resolvedURL {
+                let framework = url.appendingPathComponent("Contents/Frameworks/Electron Framework.framework")
+                electron = FileManager.default.fileExists(atPath: framework.path)
+            }
+            electronLock.withLock { electronApps[bundleID] = electron }
+        }
+    }
+
+    /// Hot-path-safe Electron check: pure in-memory lookup (never touches disk or LaunchServices on the tap thread).
+    /// Unknown apps trigger an asynchronous background probe and return `false` until cached.
+    public static func isElectronAppCached(bundleID: String) -> Bool {
+        if AppCompatibilityRegistry.knownElectronBundleIDs.contains(bundleID) { return true }
+        if let known = electronLock.withLock({ electronApps[bundleID] }) { return known }
+        prefetchElectronApp(bundleID: bundleID)
+        return false
+    }
+
+    /// Backward-compatible lookup. Known Electron apps return immediately from memory; unknown apps check cache
+    /// first and otherwise probe off-hot-path via `isElectronAppCached` (zero synchronous disk I/O on keystrokes).
+    public static func isElectronApp(bundleID: String) -> Bool {
+        isElectronAppCached(bundleID: bundleID)
     }
 }
-

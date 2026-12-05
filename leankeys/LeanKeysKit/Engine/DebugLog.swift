@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 /// Where Gõ Nhanh's debug key log lives, and what it may say (spec §18.2).
@@ -6,8 +7,13 @@ import Foundation
 /// process, so anything on the Mac could switch the log on and read each key typed, with its character. LeanKeys keeps
 /// the log in the user's own `~/Library/Logs/LeanKeys` (folder 0700, file 0600) and never writes a typed character or
 /// the key code of a character key into it: only control keys keep their code, and text is written as its length.
-/// What remains visible is typing rhythm and word lengths, which the log needs to be of any use.
+///
+/// All disk writes are serialized asynchronously on a dedicated `.utility` `DispatchQueue` using POSIX `O_APPEND` so
+/// the `CGEventTap` hot path never blocks on filesystem syscalls and concurrent writers can never corrupt lines.
 public enum DebugLog {
+    /// Dedicated serial `.utility` queue for all asynchronous log I/O and size-cap rotation.
+    private static let writeQueue = DispatchQueue(label: "io.github.anlvdt.leankeys.debuglog", qos: .utility)
+
     /// `~/Library/Logs/LeanKeys/debug.log`.
     public static let path: String = {
         let logs = FileManager.default.homeDirectoryForCurrentUser
@@ -70,6 +76,7 @@ public enum DebugLog {
                 fm.createFile(atPath: path, contents: nil, attributes: [.posixPermissions: 0o600])
             }
         } else {
+            flush()
             try? fm.removeItem(atPath: path)
         }
     }
@@ -77,23 +84,57 @@ public enum DebugLog {
     /// Maximum log size on disk (10 MB) before truncating so a long-lived debug.keep log cannot fill the disk.
     public static let maxBytes: UInt64 = 10 * 1024 * 1024
 
-    /// Appends `line` using throwing FileHandle APIs (safe against Obj-C exceptions on disk-full) and truncates
-    /// if the file reached `maxBytes`.
+    /// Enqueues `line` to be appended asynchronously on a dedicated serial `.utility` queue using `O_APPEND`
+    /// (atomic append, serialized size-cap rotation, zero synchronous disk I/O on the caller's thread).
     public static func appendLine(_ line: String, path: String = path, maxBytes: UInt64 = maxBytes) {
-        guard let data = line.data(using: .utf8),
-              let handle = FileHandle(forWritingAtPath: path) else { return }
-        defer { try? handle.close() }
-        guard let size = try? handle.seekToEnd() else { return }
-        if size >= maxBytes {
-            guard (try? handle.truncate(atOffset: 0)) != nil else { return }
+        guard let data = line.data(using: .utf8), !data.isEmpty else { return }
+        writeQueue.async {
+            writeAtomicAppend(data, path: path, maxBytes: maxBytes)
         }
-        try? handle.write(contentsOf: data)
     }
 
-    /// Empties the log, keeping it on.
-    public static func clear() {
-        guard isOn, let handle = FileHandle(forWritingAtPath: path) else { return }
-        try? handle.truncate(atOffset: 0)
-        try? handle.close()
+    /// Blocks until all previously enqueued `appendLine` operations have finished writing to disk.
+    /// Intended for tests and clean shutdown.
+    public static func flush() {
+        writeQueue.sync {}
+    }
+
+    /// Empties the log, keeping it on. Serialized with pending writes.
+    public static func clear(path: String = path) {
+        writeQueue.sync {
+            let fd = Darwin.open(path, O_WRONLY | O_NOFOLLOW)
+            guard fd >= 0 else { return }
+            defer { Darwin.close(fd) }
+            _ = Darwin.ftruncate(fd, 0)
+        }
+    }
+
+    private static func writeAtomicAppend(_ data: Data, path: String, maxBytes: UInt64) {
+        // Open existing file only (never O_CREAT) with O_APPEND so writes are atomic and never recreate a disabled log.
+        let fd = Darwin.open(path, O_WRONLY | O_APPEND | O_NOFOLLOW)
+        guard fd >= 0 else { return }
+        defer { Darwin.close(fd) }
+
+        var st = stat()
+        if Darwin.fstat(fd, &st) == 0, UInt64(max(st.st_size, 0)) >= maxBytes {
+            if Darwin.ftruncate(fd, 0) != 0 { return }
+            _ = Darwin.lseek(fd, 0, SEEK_SET)
+        }
+
+        data.withUnsafeBytes { rawBuffer in
+            guard let base = rawBuffer.baseAddress else { return }
+            var remaining = rawBuffer.count
+            var offset = 0
+            while remaining > 0 {
+                let written = Darwin.write(fd, base.advanced(by: offset), remaining)
+                if written < 0 {
+                    if errno == EINTR { continue }
+                    break
+                }
+                if written == 0 { break }
+                offset += written
+                remaining -= written
+            }
+        }
     }
 }

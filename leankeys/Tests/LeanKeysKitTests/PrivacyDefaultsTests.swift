@@ -29,12 +29,11 @@ final class PrivacyDefaultsTests: XCTestCase {
     func testFreshInstallLearnsNothing() {
         let learning = makeLearning()
         XCTAssertFalse(learning.learning, "Nhớ từ bạn sửa is off until the user agrees")
+        XCTAssertFalse(learning.autoCapitalize, "Tự viết hoa tên riêng is off by default")
+        XCTAssertFalse(learning.strayEnter, "Bỏ phím lỡ bấm cùng Enter is off by default")
+        XCTAssertTrue(learning.doubleKeyFix, "Sửa lỗi bấm đúp phím dấu stays on by default")
         XCTAssertFalse(learning.privacyNoticePending, "a fresh install has nothing to tell")
-        XCTAssertFalse(defaults.bool(forKey: ShortcutSuggestionsModel.enabledKey), "Gợi ý gõ tắt is off")
-        XCTAssertFalse(defaults.bool(forKey: ShortcutSuggestionsModel.consentKey))
-        XCTAssertFalse(defaults.bool(forKey: PredictionController.enabledKey), "Gợi ý từ & câu tiếp theo is off")
-        XCTAssertFalse(defaults.bool(forKey: PredictionController.learnKey), "Học gợi ý câu is off until the user agrees")
-        XCTAssertFalse(defaults.bool(forKey: PredictionController.learnConsentKey))
+        XCTAssertTrue(learning.pinnedWords.isEmpty, "fresh install has no pinned words")
         XCTAssertFalse(LeanSettings(defaults: defaults).advancedTelex, "Telex nâng cao is off on fresh install")
     }
 
@@ -50,10 +49,8 @@ final class PrivacyDefaultsTests: XCTestCase {
 
     func testConsentCopySaysDataStaysOnTheMac() {
         XCTAssertTrue(UndoLearningSection.consentText.contains("Dữ liệu chỉ nằm trên máy này"))
+        XCTAssertTrue(UndoLearningSection.consentText.contains("0600"))
         XCTAssertTrue(UndoLearningSection.consentText.contains("không bao giờ gửi đi đâu"))
-        XCTAssertTrue(LearnSettingsSection.consentText.contains("không bao giờ gửi đi đâu"))
-        XCTAssertTrue(PredictionSettingsSection.consentText.contains("Dữ liệu chỉ nằm trên máy này"))
-        XCTAssertTrue(PredictionSettingsSection.consentText.contains("không bao giờ gửi đi đâu"))
         XCTAssertEqual(UndoLearningSection.consentTitle, "Cho LeanKeys nhớ từ bạn sửa?")
         XCTAssertEqual(UndoLearningSection.consentConfirm, "Cho phép")
         XCTAssertEqual(UndoLearningSection.consentCancel, "Không")
@@ -168,6 +165,7 @@ final class PrivacyDefaultsTests: XCTestCase {
 
     func testNilBundleIDIsExcludedFromLearning() {
         defaults.set(true, forKey: UndoLearning.learningKey)
+        defaults.set(true, forKey: UndoLearning.autoCapitalizeKey)
         let names = LearnedNames(store: nil, hmacKey: nil, titles: Set(ProperNounData.bundled.titles),
                                  isDictionaryWord: { _ in false })
         let learning = UndoLearning(book: UndoRuleBook(store: nil), defaults: defaults, probe: {
@@ -178,69 +176,6 @@ final class PrivacyDefaultsTests: XCTestCase {
         learning.userCapitalized("Shopee", previous: nil)
         learning.userCapitalized("Shopee", previous: nil)
         XCTAssertTrue(names.names.isEmpty, "unknown app (nil bundleID) must fail closed")
-    }
-
-    func testPredictionLearnRequiresConsentAndWritesNoFilesBeforeConsent() throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: dir) }
-
-        let url = dir.appendingPathComponent("prediction.bin")
-        let personal = PersonalPredictionModel(store: KeychainEncryptedFileStore(url: url, keychainService: "test.predict"))
-        let controller = PredictionController(
-            defaults: defaults,
-            personal: personal,
-            corpus: BuiltInPredictionCorpus(data: .bundled),
-            dictionary: nil,
-            onLearnerQueue: { $0() },
-            onMain: { $0() }
-        )
-
-        XCTAssertFalse(controller.enabled)
-        XCTAssertFalse(controller.learnEnabled)
-        controller.phraseCommitted(CommittedPhrase(text: "Chào bạn hôm nay"))
-        controller.phraseCommitted(CommittedPhrase(text: "Chào bạn hôm nay"))
-
-        let beforeConsent = try FileManager.default.contentsOfDirectory(atPath: dir.path)
-        XCTAssertTrue(beforeConsent.isEmpty, "expected no prediction store or key files before consent, found \(beforeConsent)")
-
-        XCTAssertEqual(controller.setLearnEnabled(true), .needsConsent)
-        XCTAssertFalse(controller.learnEnabled)
-        XCTAssertTrue(controller.learnConsentPending)
-
-        controller.cancelLearnConsent()
-        XCTAssertFalse(controller.learnEnabled)
-        XCTAssertFalse(defaults.bool(forKey: PredictionController.learnConsentKey))
-
-        _ = controller.setLearnEnabled(true)
-        controller.confirmLearnConsent()
-        XCTAssertTrue(controller.learnEnabled)
-        XCTAssertTrue(defaults.bool(forKey: PredictionController.learnConsentKey))
-    }
-
-    func testPredictionLearnedDataStopsSurfacingWhenLearningTurnsOff() {
-        let personal = PersonalPredictionModel(store: nil)
-        let controller = PredictionController(
-            defaults: defaults,
-            personal: personal,
-            corpus: BuiltInPredictionCorpus(data: .bundled),
-            dictionary: nil,
-            onLearnerQueue: { $0() },
-            onMain: { $0() }
-        )
-        _ = controller.setLearnEnabled(true)
-        controller.confirmLearnConsent()
-        let ctx = LearnContext(bundleID: "com.apple.TextEdit", secureInput: false, secureField: false, now: Date())
-        for _ in 0..<2 { personal.observe(CommittedPhrase(text: "Em gửi báo cáo xyzabc nhé"), context: ctx) }
-        XCTAssertFalse(personal.phraseContinuations(after: ["Em", "gửi"]).isEmpty)
-        XCTAssertFalse(personal.nextWordContinuations(after: ["báo", "cáo"]).isEmpty)
-        XCTAssertFalse(personal.wordCompletions(matching: "xyz").isEmpty)
-
-        _ = controller.setLearnEnabled(false)
-        XCTAssertTrue(personal.phraseContinuations(after: ["Em", "gửi"]).isEmpty,
-                      "learned phrases must not surface while learning is off")
-        XCTAssertTrue(personal.nextWordContinuations(after: ["báo", "cáo"]).isEmpty)
-        XCTAssertTrue(personal.wordCompletions(matching: "xyz").isEmpty)
     }
 
     /// "Gõ tiếng Việt khi điều khiển từ xa" is off on a fresh install: every remote-control client and virtual machine
@@ -261,72 +196,5 @@ final class PrivacyDefaultsTests: XCTestCase {
             XCTAssertEqual(KeyPassthrough.reason(bundleID: terminal, focused: nil, defaults: defaults), "terminal",
                            "\(terminal) types Vietnamese on a fresh install")
         }
-    }
-
-    // MARK: Spelling suggestions
-
-    private struct FakeOracle: SpellingOracle {
-        func isMisspelled(_ word: String, language: String) -> Bool { word.lowercased().hasPrefix("zz") }
-        func guesses(_ word: String, language: String) -> [String] { ["đúng", "tốt"] }
-    }
-
-    private func fileCount(under url: URL) -> Int {
-        guard let e = FileManager.default.enumerator(at: url, includingPropertiesForKeys: [.isRegularFileKey]) else { return 0 }
-        return e.compactMap { $0 as? URL }.filter { (try? $0.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true }.count
-    }
-
-    func testSpellingSuggestionsOnAndStoreNothing() {
-        let controller = PredictionController(
-            defaults: defaults,
-            personal: PersonalPredictionModel(store: nil),
-            corpus: BuiltInPredictionCorpus(data: .bundled),
-            dictionary: nil,
-            onLearnerQueue: { $0() },
-            onMain: { $0() }
-        )
-        XCTAssertTrue(controller.spellingEnabled, "Gợi ý sửa từ gõ sai is on by default")
-
-        let appSupport = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Application Support/LeanKeys")
-        let learnDir = PersonalPredictionModel.defaultURL.deletingLastPathComponent()
-        let before = (fileCount(under: appSupport), fileCount(under: learnDir))
-
-        let checker = SpellingChecker(oracle: FakeOracle(), keepWord: { _ in false }, kept: SpellingKeptWords())
-        let context = SpellingContext(preferVietnamese: true)
-        for w in ["zzxa", "zzbo", "binh", "Zzlon"] { _ = checker.corrections(for: w, context: context) }
-        let marks = SpellingScan.wrongWords(in: "xin chao zzxa va zzbo nua", offset: 0, caret: nil,
-                                            checker: checker, context: context)
-        XCTAssertEqual(marks.count, 2)
-
-        XCTAssertEqual(fileCount(under: appSupport), before.0, "spelling writes no file")
-        XCTAssertEqual(fileCount(under: learnDir), before.1, "spelling writes no file")
-    }
-
-    func testSpellingKeptWordsAreMemoryOnly() {
-        let a = SpellingKeptWords()
-        a.keep("zzxa")
-        XCTAssertTrue(a.contains("zzxa"))
-        XCTAssertFalse(SpellingKeptWords().contains("zzxa"), "a fresh instance starts empty: nothing is persisted")
-    }
-
-    func testSpellingLogLinesCarryNoText() {
-        let line = SpellingOverlayController.logLine(words: 120, wrong: 3, ms: 6.2, role: "AXTextArea")
-        XCTAssertNotNil(line.range(of: #"^\[spell\] scan words=\d+ wrong=\d+ ms=\d+\.\d role=[A-Za-z]+$"#, options: .regularExpression), line)
-    }
-
-    func testTurningSpellingOffClearsKeptWordsAndCache() {
-        let controller = PredictionController(
-            defaults: defaults,
-            personal: PersonalPredictionModel(store: nil),
-            corpus: BuiltInPredictionCorpus(data: .bundled),
-            dictionary: nil,
-            onLearnerQueue: { $0() },
-            onMain: { $0() }
-        )
-        SpellingKeptWords.shared.keep("zzkeepme")
-        controller.setSpellingEnabled(false)
-        XCTAssertFalse(controller.spellingEnabled)
-        XCTAssertFalse(SpellingKeptWords.shared.contains("zzkeepme"))
-        XCTAssertFalse(defaults.bool(forKey: PredictionController.spellingEnabledKey))
     }
 }

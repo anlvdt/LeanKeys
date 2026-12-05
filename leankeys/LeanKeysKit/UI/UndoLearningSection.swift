@@ -1,11 +1,13 @@
 import AppKit
 import SwiftUI
 
-/// 4C settings card on Nâng cao (spec 12.3), with 4D's additions (spec 17.3): the four switches, the words kept as
-/// typed (capitalisation undos shown as the phrase + " (giữ chữ thường)") and the learned names. Copies the look of
-/// `LearnSettingsSection`'s advanced card.
+/// "Tự động" on the Advanced sheet, drawn as grouped-`Form` sections: the master switch "Tự sửa khi gõ" (when the app
+/// passes it), the automatic Việt/Anh switch (when the app passes it), the four opt-in switches under it, then the words kept as typed (capitalisation undos
+/// shown as the phrase + " (giữ chữ thường)") and the learned names, each list only while it has a use.
 public struct UndoLearningSection: View {
-    static let title = "Tự sửa và tự học"
+    static let title = "Tự động"
+    static let autoSwitchTitle = "Tự chuyển Việt/Anh theo từ đang gõ"
+    static let autoSwitchSubtitle = "Gõ từ tiếng Anh mà không cần bấm phím chuyển"
     static let doubleKeyFixTitle = "Sửa lỗi bấm đúp phím dấu"
     static let doubleKeyFixSubtitle = "Bấm ⌫ ngay sau khi lỡ bấm đúp: hocjj⌫ → học"
     static let learningTitle = "Nhớ từ bạn sửa"
@@ -14,8 +16,10 @@ public struct UndoLearningSection: View {
     static let autoCapitalizeSubtitle = "Tên người, địa danh: Hà Nội, Nguyễn Văn An"
     static let strayEnterTitle = "Bỏ phím \\ ] ' lỡ bấm cùng Enter"
     static let strayEnterSubtitle = "Không áp dụng trong Terminal và trình soạn code"
-    /// Shown under each of the four switches while the master switch "Tự sửa khi gõ" is off.
+    /// Shown under the four switches while the master switch "Tự sửa khi gõ" is off.
     static let autoFixOffNote = "Đang tắt bởi Tự sửa khi gõ"
+    static let autoFixTitle = "Tự sửa khi gõ"
+    static let autoFixSubtitle = "Tắt: mỗi phím ra đúng như gõ, LeanKeys không tự đổi chữ hay Việt/Anh"
     static let listTitle = "Từ đã học"
     static let emptyText = "Chưa có. Bấm ⌫⌫ hoặc ⌃⌫ ngay sau một từ sai để thêm."
     static let pinButtonTitle = "Thêm từ giữ nguyên…"
@@ -35,7 +39,7 @@ public struct UndoLearningSection: View {
     static let removeAllCancel = "Huỷ"
     /// Privacy consent for "Nhớ từ bạn sửa" (spec 2026-11-28-privacy-opt-in §2).
     public static let consentTitle = "Cho LeanKeys nhớ từ bạn sửa?"
-    public static let consentText = "LeanKeys sẽ ghi lại những từ bạn sửa bằng ⌫⌫ hoặc ⌃⌫ và những tên bạn tự viết hoa, để lần sau gõ đúng ngay. Dữ liệu chỉ nằm trên máy này, được mã hoá, không bao giờ gửi đi đâu. Không học trong ô mật khẩu, terminal và các app bạn loại trừ. Bạn xem và xoá được bất cứ lúc nào ở Cài đặt › Nâng cao."
+    public static let consentText = "LeanKeys sẽ ghi lại những từ bạn sửa bằng ⌫⌫ hoặc ⌃⌫ và những tên bạn tự viết hoa, để lần sau gõ đúng ngay. Dữ liệu chỉ nằm trên máy này, lưu cục bộ với quyền chỉ tài khoản của bạn (0600), không bao giờ gửi đi đâu. Không học trong ô mật khẩu, terminal và các ứng dụng bạn loại trừ. Bạn xem và xoá được bất cứ lúc nào ở Cài đặt › Nâng cao."
     public static let consentConfirm = "Cho phép"
     public static let consentCancel = "Không"
 
@@ -45,111 +49,81 @@ public struct UndoLearningSection: View {
 
     @ObservedObject private var model: UndoLearning
     @State private var confirmRemoveAll = false
-    /// True while the master switch is off: the four switches are greyed out; their stored values stay.
-    private let autoFixOff: Bool
+    /// The master switch, shown first when given. Off greys out the four switches; their stored values stay.
+    private let autoFix: Binding<Bool>?
+    /// The automatic Việt/Anh switch, drawn right under the master switch when given (only the Vikey engine has it).
+    private let autoSwitch: Binding<Bool>?
+    private let autoFixOffFallback: Bool
     @State private var showPinSheet = false
     @State private var pinText = ""
     @State private var pinResult: String?
 
+    private var autoFixOff: Bool { autoFix.map { !$0.wrappedValue } ?? autoFixOffFallback }
+
+    /// `autoFix` is the master switch "Tự sửa khi gõ": pass it so the user can turn it back on right here.
+    public init(model: UndoLearning, autoFix: Binding<Bool>, autoSwitch: Binding<Bool>? = nil) {
+        self.model = model
+        self.autoFix = autoFix
+        self.autoSwitch = autoSwitch
+        autoFixOffFallback = false
+    }
+
     public init(model: UndoLearning, autoFixOff: Bool = false) {
         self.model = model
-        self.autoFixOff = autoFixOff
+        autoFix = nil
+        autoSwitch = nil
+        autoFixOffFallback = autoFixOff
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        Section {
+            if let autoFix {
+                LeanToggle(Self.autoFixTitle, subtitle: Self.autoFixSubtitle, isOn: autoFix)
+            }
+            Group {
+                if let autoSwitch {
+                    LeanToggle(Self.autoSwitchTitle, subtitle: Self.autoSwitchSubtitle, isOn: autoSwitch)
+                }
+                LeanToggle(Self.doubleKeyFixTitle, subtitle: Self.doubleKeyFixSubtitle, isOn: $model.doubleKeyFix)
+                LeanToggle(Self.learningTitle, subtitle: Self.learningSubtitle,
+                           isOn: Binding(get: { model.learning }, set: { model.setLearning($0) }))
+                    // On this one row, not the Section: in a Form a Section's modifiers reach every row.
+                    .alert(Self.consentTitle, isPresented: Binding(get: { model.learningConsentPending },
+                                                                   set: { if !$0 { model.cancelLearningConsent() } })) {
+                        Button(Self.consentConfirm) { model.confirmLearningConsent() }
+                        Button(Self.consentCancel, role: .cancel) { model.cancelLearningConsent() }
+                    } message: {
+                        Text(Self.consentText)
+                    }
+                LeanToggle(Self.autoCapitalizeTitle, subtitle: Self.autoCapitalizeSubtitle, isOn: $model.autoCapitalize)
+                LeanToggle(Self.strayEnterTitle, subtitle: Self.strayEnterSubtitle, isOn: $model.strayEnter)
+            }
+            .disabled(autoFixOff)
+        } header: {
             Text(Self.title)
-                .font(.system(size: 13, weight: .medium))
-                .padding(.horizontal, 12)
-                .padding(.top, 10)
-                .padding(.bottom, 4)
-
-            toggleRow(Self.doubleKeyFixTitle, subtitle: Self.doubleKeyFixSubtitle, isOn: $model.doubleKeyFix)
-            Divider().padding(.leading, 12)
-            toggleRow(Self.learningTitle, subtitle: Self.learningSubtitle,
-                      isOn: Binding(get: { model.learning }, set: { model.setLearning($0) }))
-            Divider().padding(.leading, 12)
-            toggleRow(Self.autoCapitalizeTitle, subtitle: Self.autoCapitalizeSubtitle, isOn: $model.autoCapitalize)
-            Divider().padding(.leading, 12)
-            toggleRow(Self.strayEnterTitle, subtitle: Self.strayEnterSubtitle, isOn: $model.strayEnter)
-            Divider().padding(.leading, 12)
-
-            list(Self.listTitle, empty: Self.emptyText, items: listItems, row: listRow)
-            HStack(spacing: 8) {
-                Button(Self.pinButtonTitle) { pinText = ""; showPinSheet = true }
-                    .controlSize(.small)
-                if let pinResult {
-                    Text(pinResult)
-                        .font(.system(size: 11))
-                        .foregroundColor(Color(NSColor.secondaryLabelColor))
-                        .lineLimit(1)
-                        .help(pinResult)
-                }
-                Spacer()
+        } footer: {
+            if autoFixOff {
+                Text(Self.autoFixOffNote).leanSecondary()
             }
-            .padding(.horizontal, 12)
-            .padding(.bottom, 10)
-            Divider().padding(.leading, 12)
+        }
+
+        if model.learning || !model.rules.isEmpty {
+            list(Self.listTitle, empty: Self.emptyText, items: model.rules.map(ListItem.rule), row: listRow)
+        }
+        if model.autoCapitalize || !model.names.isEmpty {
             list(Self.namesTitle, empty: Self.namesEmptyText, items: model.names, row: nameRow)
-            Divider().padding(.leading, 12)
-
-            HStack {
+        }
+        if Self.canRemoveAll(model) {
+            Section {
                 Button(Self.removeAllLabel) { confirmRemoveAll = true }
-                    .controlSize(.small)
-                    .disabled(!Self.canRemoveAll(model))
-                Spacer()
+                    .alert(Self.removeAllConfirmTitle, isPresented: $confirmRemoveAll) {
+                        Button(Self.removeAllConfirm, role: .destructive) { model.removeAll(); pinResult = nil }
+                        Button(Self.removeAllCancel, role: .cancel) {}
+                    } message: {
+                        Text(Self.removeAllConfirmMessage)
+                    }
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color(NSColor.controlBackgroundColor).opacity(0.5)))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(NSColor.separatorColor).opacity(0.5), lineWidth: 0.5))
-        .sheet(isPresented: $showPinSheet) { pinSheet }
-        .alert(Self.consentTitle, isPresented: Binding(get: { model.learningConsentPending },
-                                                       set: { if !$0 { model.cancelLearningConsent() } })) {
-            Button(Self.consentConfirm) { model.confirmLearningConsent() }
-            Button(Self.consentCancel, role: .cancel) { model.cancelLearningConsent() }
-        } message: {
-            Text(Self.consentText)
-        }
-        .alert(Self.removeAllConfirmTitle, isPresented: $confirmRemoveAll) {
-            Button(Self.removeAllConfirm, role: .destructive) { model.removeAll(); pinResult = nil }
-            Button(Self.removeAllCancel, role: .cancel) {}
-        } message: {
-            Text(Self.removeAllConfirmMessage)
-        }
-    }
-
-    /// Looks like Gõ Nhanh's `SettingsToggleRow`: the subtitle is one 11 pt line, in full in its tooltip.
-    private func toggleRow(_ title: String, subtitle: String? = nil, isOn: Binding<Bool>) -> some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 13))
-                if let subtitle {
-                    Text(subtitle)
-                        .font(.system(size: 11))
-                        .foregroundColor(Color(NSColor.secondaryLabelColor))
-                        .lineLimit(1)
-                        .help(subtitle)
-                }
-                if autoFixOff {
-                    Text(Self.autoFixOffNote)
-                        .font(.system(size: 11))
-                        .foregroundColor(Color(NSColor.secondaryLabelColor))
-                        .lineLimit(1)
-                }
-            }
-            Spacer()
-            Toggle("", isOn: isOn)
-                .toggleStyle(.switch)
-                .controlSize(.mini)
-                .labelsHidden()
-                .accessibilityLabel(Text(title))
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .disabled(autoFixOff)
     }
 
     /// How a rule reads in the list: a capitalisation undo ("cap:hà nội") as "hà nội (giữ chữ thường)", others as typed.
@@ -200,12 +174,12 @@ public struct UndoLearningSection: View {
     private func pinnedRow(_ word: String) -> some View {
         HStack(spacing: 6) {
             Image(systemName: "pin.fill")
-                .font(.system(size: 10))
+                .font(.caption)
                 .foregroundColor(Color(NSColor.secondaryLabelColor))
-            Text(word).font(.system(size: 12)).lineLimit(1)
+            Text(word).font(.callout).lineLimit(1)
             Spacer()
             Text(Self.kindLabel(.keep))
-                .font(.system(size: 11))
+                .font(.subheadline)
                 .foregroundColor(Color(NSColor.secondaryLabelColor))
             Button { model.unpin(word); pinResult = nil } label: {
                 Image(systemName: "pin.slash")
@@ -219,14 +193,14 @@ public struct UndoLearningSection: View {
 
     private var pinSheet: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(Self.pinSheetTitle).font(.system(size: 13, weight: .medium))
+            Text(Self.pinSheetTitle).font(.headline)
             Text(Self.pinSheetHint)
-                .font(.system(size: 11))
+                .font(.subheadline)
                 .foregroundColor(Color(NSColor.secondaryLabelColor))
                 .lineLimit(1)
                 .help(Self.pinSheetHint)
             TextEditor(text: $pinText)
-                .font(.system(size: 12, design: .monospaced))
+                .font(.system(.callout, design: .monospaced))
                 .frame(width: 300, height: 140)
                 .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color(NSColor.separatorColor)))
             HStack {
@@ -246,16 +220,12 @@ public struct UndoLearningSection: View {
         .padding(16)
     }
 
-    /// A titled list of fixed-height rows, lazy, scrolling past `maxListHeight`; `empty` when there are none.
+    /// A titled Form section of rows; `empty` when there are none. Past `maxListHeight` the rows scroll.
     private func list<Item: Identifiable, Row: View>(_ title: String, empty: String, items: [Item],
                                                      row: @escaping (Item) -> Row) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.system(size: 13))
+        Section(title) {
             if items.isEmpty {
-                Text(empty)
-                    .font(.system(size: 12))
-                    .foregroundColor(Color(NSColor.secondaryLabelColor))
-                    .padding(.leading, 8)
+                Text(empty).leanSecondary()
             } else {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
@@ -267,28 +237,26 @@ public struct UndoLearningSection: View {
                 .frame(height: min(CGFloat(items.count) * Self.rowHeight, Self.maxListHeight))
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
     }
 
     private func ruleRow(_ rule: UndoRule) -> some View {
         let text = Self.displayText(rule)
         return HStack(spacing: 6) {
-            Text(text).font(.system(size: 12)).lineLimit(1)
+            Text(text).font(.callout).lineLimit(1)
                 .help(Self.convertHelp(rule) ?? text)
             if !rule.previous.isEmpty {
                 Text("sau “\(rule.previous)”")
-                    .font(.system(size: 11))
+                    .font(.subheadline)
                     .foregroundColor(Color(NSColor.secondaryLabelColor))
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
             Spacer()
             Text(Self.kindLabel(rule.kind))
-                .font(.system(size: 11))
+                .font(.subheadline)
                 .foregroundColor(Color(NSColor.secondaryLabelColor))
             Text("\(rule.count) lần")
-                .font(.system(size: 11))
+                .font(.subheadline)
                 .foregroundColor(Color(NSColor.secondaryLabelColor))
                 .monospacedDigit()
             Button { model.remove(rule) } label: {
@@ -302,10 +270,10 @@ public struct UndoLearningSection: View {
 
     private func nameRow(_ name: LearnedName) -> some View {
         HStack(spacing: 6) {
-            Text(name.form).font(.system(size: 12)).lineLimit(1)
+            Text(name.form).font(.callout).lineLimit(1)
             Spacer()
             Text("\(name.count) lần")
-                .font(.system(size: 11))
+                .font(.subheadline)
                 .foregroundColor(Color(NSColor.secondaryLabelColor))
                 .monospacedDigit()
             Button { model.remove(name) } label: {
@@ -327,7 +295,7 @@ extension UndoLearning {
                         names: [(word: String, previous: String?)] = []) -> UndoLearning {
         let suite = "LeanKeys.preview.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.removePersistentDomain(forName: suite)
         var tick = Date(timeIntervalSince1970: 1_800_000_000)
         let book = UndoRuleBook(store: nil, now: {
             tick += 60
@@ -351,7 +319,7 @@ extension UndoLearning {
         }
         return UndoLearning(book: book, defaults: defaults, probe: {
             LearnContextProbe(bundleID: nil, pid: nil, secureInput: false, now: Date())
-        }, secureField: { _ in false }, names: learnedNames)
+        }, secureField: { _ in false }, names: learnedNames, ephemeralSuiteName: suite)
     }
 }
 
@@ -361,12 +329,12 @@ struct UndoLearningSection_Previews: PreviewProvider {
             records: [("its", "about"), ("cos", ""), ("cos", ""), ("cap:hà nội", "ở"), ("user", "new")],
             converts: [("beer", true), ("cos", false)], pinned: ["Beer", "github"],
             names: [("Hùng", "anh"), ("Hùng", "anh"), ("Thảo", nil), ("Thảo", nil)])
-        let page = VStack(spacing: 20) {
-            UndoLearningSection(model: filled)
-            UndoLearningSection(model: .preview())
+        let page = Form {
+            UndoLearningSection(model: filled, autoFix: .constant(true))
+            UndoLearningSection(model: .preview(), autoFix: .constant(false))
         }
-        .padding(20)
-        .frame(width: 500)
+        .formStyle(.grouped)
+        .frame(width: 500, height: 700)
         Group {
             page.preferredColorScheme(.light).previewDisplayName("Sáng")
             page.preferredColorScheme(.dark).previewDisplayName("Tối")

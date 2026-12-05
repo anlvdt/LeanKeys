@@ -145,7 +145,7 @@ public final class VikeyEngine: TypingEngine {
     }
 
     /// lk_vikey_set_options sets all three at once, so the current values live here (process-wide, like the
-    /// engine). Defaults match the shim's: modern orthography, auto switch on, plain Telex.
+    /// engine). Standalone shim default keeps autoSwitch=true; `EngineRouter` defaults `autoSwitch = false`.
     private static var options = (modernTone: true, autoSwitch: true, telexStyle: Int32(0))
 
     private static func applyOptions() {

@@ -2,6 +2,21 @@ import AppKit
 import ApplicationServices
 import Carbon.HIToolbox
 
+/// Where a word or undo was typed.
+public struct LearnContext {
+    public let bundleID: String?
+    public let secureInput: Bool
+    public let secureField: Bool
+    public let now: Date
+
+    public init(bundleID: String?, secureInput: Bool, secureField: Bool, now: Date) {
+        self.bundleID = bundleID
+        self.secureInput = secureInput
+        self.secureField = secureField
+        self.now = now
+    }
+}
+
 /// The part of a `LearnContext` read on the key-handling thread: no IPC. The secure-field check (AX) is made later,
 /// on the queue that records the learning, for the app captured here (`LearnContextReader.isSecureField(_:)`).
 public struct LearnContextProbe: Equatable {

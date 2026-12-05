@@ -117,6 +117,14 @@ class UpdateManager: NSObject, ObservableObject {
         if case .checking = state {
             return
         }
+        // LEANKEYS-HOOK-BEGIN: branding
+        // Adopt an active silent download rather than starting a second concurrent download to the same DMG path.
+        if downloadTask?.state == .running {
+            state = .downloading(progress: 0)
+            showUpdateWindow()
+            return
+        }
+        // LEANKEYS-HOOK-END
         state = .checking
         UpdateChecker.shared.checkForUpdates { [weak self] result in
             guard let self else { return }
@@ -134,6 +142,17 @@ class UpdateManager: NSObject, ObservableObject {
 
     /// Download update (from popup CTA)
     func downloadUpdate(_ info: UpdateInfo) {
+        // LEANKEYS-HOOK-BEGIN: branding
+        pendingVersion = info.version
+        if let active = downloadTask, active.state == .running {
+            if active.originalRequest?.url == info.downloadURL {
+                state = .downloading(progress: 0)
+                return
+            }
+            active.cancel()
+            downloadTask = nil
+        }
+        // LEANKEYS-HOOK-END
         state = .downloading(progress: 0)
         let session = URLSession(configuration: .default, delegate: self, delegateQueue: .main)
         downloadTask = session.downloadTask(with: info.downloadURL)
@@ -204,6 +223,7 @@ class UpdateManager: NSObject, ObservableObject {
         if case .checking = state {
             return
         }
+        if downloadTask?.state == .running { return } // LEANKEYS-HOOK: branding (avoid concurrent DMG downloads)
 
         UpdateChecker.shared.checkForUpdates { [weak self] result in
             guard let self else { return }
@@ -223,6 +243,7 @@ class UpdateManager: NSObject, ObservableObject {
     }
 
     private func downloadSilently(_ info: UpdateInfo) {
+        guard downloadTask?.state != .running else { return } // LEANKEYS-HOOK: branding
         let session = URLSession(configuration: .default, delegate: self, delegateQueue: .main)
         downloadTask = session.downloadTask(with: info.downloadURL)
         downloadTask?.resume()
@@ -243,6 +264,8 @@ class UpdateManager: NSObject, ObservableObject {
 extension UpdateManager: URLSessionDownloadDelegate {
     func urlSession(_: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) { // LEANKEYS-HOOK: branding
         // LEANKEYS-HOOK-BEGIN: branding
+        guard downloadTask === self.downloadTask else { return }
+        self.downloadTask = nil
         // An HTTP error page must not be kept as the update.
         guard SafeInstaller.isSuccessfulDownload(downloadTask.response) else {
             if case .downloading = state {
@@ -287,7 +310,8 @@ extension UpdateManager: URLSessionDownloadDelegate {
         }
     }
 
-    func urlSession(_: URLSession, task _: URLSessionTask, didCompleteWithError error: Error?) {
+    func urlSession(_: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) { // LEANKEYS-HOOK: branding
+        if task === downloadTask { downloadTask = nil } // LEANKEYS-HOOK: branding
         if let error, (error as NSError).code != NSURLErrorCancelled {
             if case .downloading = state {
                 state = .error("Tải về thất bại")
@@ -687,15 +711,23 @@ extension UpdateManager {
         let requireSameIdentity = silent || UpdateInstallPolicy.installsSilently()
         let currentVersion = AppMetadata.version
         DispatchQueue.global(qos: .utility).async { [weak self] in
-            let preparation = SafeInstaller.prepare(dmg: dmgPath, appName: LeanBranding.name, expectedBundleID: bundleID,
-                                                    requireSameIdentity: requireSameIdentity, requireStableSignature: true,
-                                                    currentVersion: currentVersion)
+            // Verify target .app parent directory is writable before mounting/quitting to swap.
+            let launched: Bool
+            if SafeInstaller.isParentDirectoryWritable(for: installedApp),
+               case let .prepared(prepared) = SafeInstaller.prepare(
+                   dmg: dmgPath, appName: LeanBranding.name, expectedBundleID: bundleID,
+                   requireSameIdentity: requireSameIdentity, requireStableSignature: true,
+                   currentVersion: currentVersion
+               )
+            {
+                launched = SafeInstaller.launchSwap(prepared, dmg: dmgPath, installedApp: installedApp)
+            } else {
+                launched = false
+            }
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.isInstalling = false
-                if case let .prepared(prepared) = preparation,
-                   SafeInstaller.launchSwap(prepared, dmg: dmgPath, installedApp: installedApp)
-                {
+                if launched {
                     UserDefaults.standard.removeObject(forKey: self.dmgKey)
                     UserDefaults.standard.removeObject(forKey: self.versionKey)
                     NSApp.terminate(nil)
@@ -801,15 +833,23 @@ extension UpdateManager {
         let requireSameIdentity = UpdateInstallPolicy.installsSilently()
         let currentVersion = AppMetadata.version
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let preparation = SafeInstaller.prepare(dmg: dmgPath, appName: LeanBranding.name, expectedBundleID: bundleID,
-                                                    requireSameIdentity: requireSameIdentity, requireStableSignature: true,
-                                                    currentVersion: currentVersion)
+            // Verify target .app parent directory is writable before mounting/quitting to swap.
+            let launched: Bool
+            if SafeInstaller.isParentDirectoryWritable(for: installedApp),
+               case let .prepared(prepared) = SafeInstaller.prepare(
+                   dmg: dmgPath, appName: LeanBranding.name, expectedBundleID: bundleID,
+                   requireSameIdentity: requireSameIdentity, requireStableSignature: true,
+                   currentVersion: currentVersion
+               )
+            {
+                launched = SafeInstaller.launchSwap(prepared, dmg: dmgPath, installedApp: installedApp)
+            } else {
+                launched = false
+            }
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.isInstalling = false
-                if case let .prepared(prepared) = preparation,
-                   SafeInstaller.launchSwap(prepared, dmg: dmgPath, installedApp: installedApp)
-                {
+                if launched {
                     UserDefaults.standard.removeObject(forKey: self.dmgKey)
                     UserDefaults.standard.removeObject(forKey: self.versionKey)
                     NSApp.terminate(nil)

@@ -2,8 +2,15 @@ import Combine
 import Foundation
 import VikeyShim
 
+public enum LearnEnableResult: Equatable {
+    case enabled, disabled
+    /// First time on: the explanation sheet must be confirmed before anything is learned.
+    case needsConsent
+}
+
 /// Spec 12.2–12.3 on the Vikey path: the "keep as typed" filter the shim asks before Vikey fixes a word, learning
-/// from the user's ⌫⌫ undos, and the two switches ("Sửa lỗi bấm đúp phím dấu", "Nhớ từ bạn giữ nguyên"), both on by default.
+/// from the user's ⌫⌫ undos, and the switches ("Sửa lỗi bấm đúp phím dấu" on by default; automatic learning,
+/// auto-capitalize, and stray-enter off by default; static Pinned Words always usable).
 ///
 /// Threading: `install()`, the C filter and `afterPress` run on the key-handling (event-tap, main) thread, like the
 /// engine; the switches and `rules` live on main too. The key path does no I/O: the filter is one `shouldKeep`
@@ -31,6 +38,8 @@ public final class UndoLearning: ObservableObject {
     public static let privacyAppliedKey = "LeanKeys.privacyDefaultsApplied"
     /// The popover's one-time card "LeanKeys giờ chỉ tự học khi bạn cho phép" is still to be shown.
     public static let privacyNoticeKey = "LeanKeys.privacyNoticePending"
+    /// Bundle IDs the user excluded from automatic learning.
+    public static let excludedAppsKey = "LeanKeys.learn.excludedApps"
 
     /// The app's instance: rules in `undo-rules.bin`, learned names in `learned-names.bin`, switches in
     /// `UserDefaults.standard`.
@@ -95,10 +104,14 @@ public final class UndoLearning: ObservableObject {
 
     private let book: UndoRuleBook
     private let defaults: UserDefaults
+    private let ephemeralSuiteName: String?
     private let probe: () -> LearnContextProbe
     private let secureField: (LearnContextProbe) -> Bool
     private let recordQueue = DispatchQueue(label: "io.github.anlvdt.leankeys.undo-learning.record")
     private let onRecordQueue: (@escaping () -> Void) -> Void
+    /// True when the privacy migration ran during this init for a user who had never explicitly set `learningKey`,
+    /// so async disk loads finishing shortly after init can still raise the one-time notice if learned data exists.
+    private var checkPrivacyNoticeOnLoad = false
     /// Bumped by "Xoá tất cả": a record queued under an older generation drops itself (ruling R17).
     private var generation = 0
     /// Guards `generation`, and is held while work is queued with it (re-review Minor 1). Recursive: an inline
@@ -117,9 +130,11 @@ public final class UndoLearning: ObservableObject {
     ///   - onRecordQueue: runs work on the serial record queue; nil for this instance's own background queue.
     init(book: UndoRuleBook, defaults: UserDefaults, probe: @escaping () -> LearnContextProbe,
          secureField: @escaping (LearnContextProbe) -> Bool, names: LearnedNames = UndoLearning.memoryNames(),
-         onRecordQueue: ((@escaping () -> Void) -> Void)? = nil) {
+         onRecordQueue: ((@escaping () -> Void) -> Void)? = nil,
+         ephemeralSuiteName: String? = nil) {
         self.book = book
         self.defaults = defaults
+        self.ephemeralSuiteName = ephemeralSuiteName
         self.probe = probe
         self.secureField = secureField
         self.onRecordQueue = onRecordQueue ?? { [recordQueue] in recordQueue.async(execute: $0) }
@@ -135,23 +150,42 @@ public final class UndoLearning: ObservableObject {
                 if stored { defaults.set(true, forKey: Self.learningConsentKey) }
             } else if !book.rules.isEmpty || !book.pinnedWords.isEmpty || !names.names.isEmpty {
                 defaults.set(true, forKey: Self.privacyNoticeKey)
+            } else {
+                checkPrivacyNoticeOnLoad = true
             }
             defaults.set(true, forKey: Self.privacyAppliedKey)
         }
         learning = (defaults.object(forKey: Self.learningKey) as? Bool ?? false)
             && defaults.bool(forKey: Self.learningConsentKey)
         privacyNoticePending = defaults.bool(forKey: Self.privacyNoticeKey)
-        autoCapitalize = defaults.object(forKey: Self.autoCapitalizeKey) as? Bool ?? true
-        strayEnter = defaults.object(forKey: Self.strayEnterKey) as? Bool ?? true
+        autoCapitalize = defaults.object(forKey: Self.autoCapitalizeKey) as? Bool ?? false
+        strayEnter = defaults.object(forKey: Self.strayEnterKey) as? Bool ?? false
         book.onChange = { [weak self] in
             guard let self else { return }
-            rules = self.book.rules
-            pinnedWords = self.book.pinnedWords
+            self.rules = self.book.rules
+            self.pinnedWords = self.book.pinnedWords
+            self.maybeRaisePrivacyNoticeAfterLoad()
         }
         names.onChange = { [weak self] in
             guard let self else { return }
             self.names = self.learnedNames.names
+            self.maybeRaisePrivacyNoticeAfterLoad()
         }
+    }
+
+    deinit {
+        if let suite = ephemeralSuiteName {
+            defaults.removePersistentDomain(forName: suite)
+        }
+    }
+
+    private func maybeRaisePrivacyNoticeAfterLoad() {
+        guard checkPrivacyNoticeOnLoad else { return }
+        guard !rules.isEmpty || !pinnedWords.isEmpty || !names.isEmpty else { return }
+        checkPrivacyNoticeOnLoad = false
+        guard !learning else { return }
+        privacyNoticePending = true
+        defaults.set(true, forKey: Self.privacyNoticeKey)
     }
 
     // MARK: Consent (spec 2026-11-28-privacy-opt-in §2)
@@ -199,6 +233,7 @@ public final class UndoLearning: ObservableObject {
 
     /// The popover's one-time card was answered ("Bật lại…" or "Để tắt").
     public func dismissPrivacyNotice() {
+        checkPrivacyNoticeOnLoad = false
         privacyNoticePending = false
         defaults.set(false, forKey: Self.privacyNoticeKey)
     }
@@ -220,28 +255,27 @@ public final class UndoLearning: ObservableObject {
     }
 
     /// What the C filter answers: keep `before` (typed after `previous`) as typed.
-    /// A pinned word ("Từ của tôi") is kept as typed too; with the learning switch off pins stop applying (spec 8.8).
+    /// Static pinned words ("Từ của tôi") always apply; automatic undo rules apply only while `learning` is on.
     func filterDecision(before: String, previous: String) -> Bool {
+        if before.allSatisfy(\.isASCII) && book.isPinned(before.lowercased()) { return true }
         guard learning else { return false }
         return book.shouldKeep(before: before, previous: previous)
-            || (before.allSatisfy(\.isASCII) && book.isPinned(before.lowercased()))
     }
 
     /// What the C convert filter answers: convert the raw keys `keys`, shown as `shown` (typed after `previous`), at
-    /// the break key. A word shown as its raw keys can only go to Telex, so only a rule of the direction fits; a
-    /// pinned word converts to its raw keys (it stays as typed), so only a word shown otherwise. Learning off: nothing applies, pins included.
+    /// the break key. Static pinned words ("Từ của tôi") always convert back to raw keys; automatic rules apply only
+    /// while `learning` is on.
     func convertDecision(keys: String, shown: String, previous: String) -> Bool {
-        guard learning else { return false }
         let toRaw = shown.lowercased() != keys
-        return book.shouldConvert(keys: keys, previous: previous, toRaw: toRaw) || (toRaw && book.isPinned(keys))
+        if toRaw && book.isPinned(keys) { return true }
+        guard learning else { return false }
+        return book.shouldConvert(keys: keys, previous: previous, toRaw: toRaw)
     }
 
     /// After each key Vikey handled: takes the shim's undo event, if any, and records it unless learning is off or
     /// the user is typing somewhere excluded. The event is always taken, so a skipped one never lingers.
     func afterPress(engine: VikeyEngine) {
         guard let undo = engine.takeUndo() else { return }
-        // Memory only, and before the learning switch: the spelling check must leave a word the user chose to keep.
-        Self.noteKeptWord(kind: undo.kind, reverse: undo.reverse, before: undo.before)
         guard learning, let probe = includedProbe() else { return }
         switch undo.kind {
         case 0:
@@ -257,13 +291,6 @@ public final class UndoLearning: ObservableObject {
         default:
             return
         }
-    }
-
-    /// A ⌫⌫ undo of Vikey's fix (kind 0, not reversed) means the user wants `before` as typed: the spelling check
-    /// stops flagging it this session. Kept in memory only, whether or not "Nhớ từ bạn sửa" is on.
-    static func noteKeptWord(kind: Int32, reverse: Bool, before: String) {
-        guard kind == 0, !reverse else { return }
-        SpellingKeptWords.shared.keep(before)
     }
 
     // MARK: Capitalisation (spec 17.1)
@@ -378,7 +405,7 @@ public final class UndoLearning: ObservableObject {
         if context.secureInput { return true }
         guard let bundleID = context.bundleID else { return true }
         return Exclusions.isExcludedByDefault(bundleID)
-            || (defaults.stringArray(forKey: ShortcutSuggestionsModel.excludedAppsKey) ?? []).contains(bundleID)
+            || (defaults.stringArray(forKey: Self.excludedAppsKey) ?? []).contains(bundleID)
     }
 }
 

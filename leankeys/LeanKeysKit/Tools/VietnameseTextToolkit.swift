@@ -321,10 +321,25 @@ final class ClipboardTextTool {
             let chars = Array(string)
             let mapped = map(chars)
             var offset = 0
+            var runEnd = 0
+            var currentAttrs: [NSAttributedString.Key: Any] = [:]
+            var batch = ""
+            batch.reserveCapacity(string.utf8.count)
             for (i, ch) in chars.enumerated() {
-                let attrs = text.attributes(at: offset, effectiveRange: nil)
-                out.append(NSAttributedString(string: mapped[i], attributes: attrs))
+                if offset >= runEnd {
+                    if !batch.isEmpty {
+                        out.append(NSAttributedString(string: batch, attributes: currentAttrs))
+                        batch.removeAll(keepingCapacity: true)
+                    }
+                    var effectiveRange = NSRange(location: 0, length: 0)
+                    currentAttrs = text.attributes(at: offset, effectiveRange: &effectiveRange)
+                    runEnd = effectiveRange.location + effectiveRange.length
+                }
+                batch.append(mapped[i])
                 offset += ch.utf16.count
+            }
+            if !batch.isEmpty {
+                out.append(NSAttributedString(string: batch, attributes: currentAttrs))
             }
         case .toUnicode, .fromUnicode:
             text.enumerateAttributes(in: NSRange(location: 0, length: text.length)) { attrs, range, _ in

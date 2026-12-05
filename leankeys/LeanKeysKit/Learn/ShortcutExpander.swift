@@ -21,7 +21,7 @@ public struct ShortcutExpander {
     /// The replacement for `word`, cased like it; nil when `word` is no trigger.
     public func expand(word: String) -> String? {
         guard !word.isEmpty, let replacement = table[word.lowercased()] else { return nil }
-        if word.allSatisfy(\.isUppercase) { return replacement.uppercased() }
+        if word.count >= 2 && word.allSatisfy(\.isUppercase) { return replacement.uppercased() }
         if let first = word.first, first.isUppercase, let head = replacement.first {
             return head.uppercased() + replacement.dropFirst()
         }

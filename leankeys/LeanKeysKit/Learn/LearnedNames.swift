@@ -60,6 +60,10 @@ public final class LearnedNames: LearnedNameLookup {
     private var pending: [String: Pending] = [:]
     private var undos: [String: Int] = [:]
     private var savePending = false
+    /// Set by `removeAll` so an in-flight async load at startup never resurrects wiped names.
+    private var clearedBeforeLoad = false
+    /// True once the initial async load (if any) has finished on `saveQueue`.
+    private var loadCompleted: Bool
     /// The store could not be read or decoded at launch: nothing is saved this session, so its file is never
     /// overwritten, until "Xoá tất cả" erases it (`removeAll`).
     private var persistent: Bool
@@ -67,10 +71,10 @@ public final class LearnedNames: LearnedNameLookup {
     private var eraseQueued = false
     private var _onChange: (() -> Void)?
 
-    /// Loads the saved names synchronously. `store == nil` keeps them in memory only. `hmacKey` must be 32 bytes
-    /// (from `LearnKeyProvider.hmacKey()`); otherwise a random key is used for this instance's lifetime, so saved
-    /// hidden counts match nothing after a restart. `isDictionaryWord` receives the word's ASCII-folded lowercase
-    /// letters ("Đường" → "duong"); `LearnedNames.isDictionaryWord(_:)` is the real check.
+    /// Loads saved names asynchronously off the calling thread (`saveQueue`). `store == nil` keeps them in memory only.
+    /// `hmacKey` must be 32 bytes (from `LearnKeyProvider.hmacKey()`); otherwise a random key is used for this
+    /// instance's lifetime, so saved hidden counts match nothing after a restart. `isDictionaryWord` receives the word's
+    /// ASCII-folded lowercase letters ("Đường" → "duong"); `LearnedNames.isDictionaryWord(_:)` is the real check.
     public init(store: LearnStore?, hmacKey: Data?, titles: Set<String>, isDictionaryWord: @escaping (String) -> Bool,
                 now: @escaping () -> Date = Date.init) {
         self.store = store
@@ -83,24 +87,53 @@ public final class LearnedNames: LearnedNameLookup {
         self.isDictionaryWord = isDictionaryWord
         self.now = now
         persistent = store != nil
+        loadCompleted = store == nil
         guard let store else { return }
-        do {
-            if let data = try store.load() {
-                // A file that cannot be decoded (corrupt, or from a later version) is never overwritten.
-                guard let snapshot = try? JSONDecoder().decode(Snapshot.self, from: data) else {
-                    persistent = false
-                    return
-                }
-                for name in snapshot.names where !name.form.isEmpty && name.count > 0 {
-                    learned[Self.normalized(name.form)] = name
-                }
-                pending = snapshot.pending.filter { $0.value.count > 0 && $0.value.count < Self.threshold }
-                undos = snapshot.undos.filter { learned[$0.key] != nil && $0.value > 0 }
-                evictOverCapacity()
-            }
-        } catch {
-            persistent = false
+        saveQueue.async { [self] in
+            self.loadFromStore(store)
         }
+    }
+
+    private func loadFromStore(_ store: LearnStore) {
+        let data: Data?
+        do {
+            data = try store.load()
+        } catch {
+            lock.withLock {
+                persistent = false
+                loadCompleted = true
+            }
+            return
+        }
+        guard let data else {
+            lock.withLock { loadCompleted = true }
+            return
+        }
+        // A file that cannot be decoded (corrupt, or from a later version) is never overwritten.
+        guard let snapshot = try? JSONDecoder().decode(Snapshot.self, from: data) else {
+            lock.withLock {
+                persistent = false
+                loadCompleted = true
+            }
+            return
+        }
+        let changed: Bool = lock.withLock {
+            loadCompleted = true
+            guard !clearedBeforeLoad else { return false }
+            for name in snapshot.names where !name.form.isEmpty && name.count > 0 {
+                let id = Self.normalized(name.form)
+                if learned[id] == nil { learned[id] = name }
+            }
+            for (k, v) in snapshot.pending where v.count > 0 && v.count < Self.threshold && pending[k] == nil {
+                pending[k] = v
+            }
+            for (k, v) in snapshot.undos where learned[k] != nil && v > 0 && undos[k] == nil {
+                undos[k] = v
+            }
+            evictOverCapacity()
+            return !learned.isEmpty
+        }
+        if changed { notifyChange() }
     }
 
     /// Called on the main queue after a change to `names`.
@@ -229,15 +262,22 @@ public final class LearnedNames: LearnedNameLookup {
     /// do not come back at the next launch; from then on changes are saved.
     public func removeAll() {
         let eraseUnreadable: Bool = lock.withLock {
+            clearedBeforeLoad = true
             learned = [:]
             pending = [:]
             undos = [:]
-            guard !persistent, store != nil, !eraseQueued else { return false }
+            guard store != nil, (!loadCompleted || !persistent), !eraseQueued else { return false }
             eraseQueued = true
             return true
         }
         if eraseUnreadable {
             saveQueue.async { [self] in
+                let stillUnreadable = lock.withLock { !persistent }
+                guard stillUnreadable else {
+                    lock.withLock { eraseQueued = false }
+                    scheduleSave()
+                    return
+                }
                 guard (try? store?.erase()) != nil else {
                     lock.withLock { eraseQueued = false }
                     return
@@ -268,8 +308,11 @@ public final class LearnedNames: LearnedNameLookup {
         }
     }
 
-    /// Waits for queued saves, for tests.
-    func flush() { saveQueue.sync {} }
+    /// Waits for initial async load and queued saves, for tests.
+    func flush() {
+        saveQueue.sync {}
+        saveQueue.sync {}
+    }
 
     // MARK: Words
 
@@ -362,11 +405,13 @@ public final class LearnedNames: LearnedNameLookup {
         }
         guard schedule else { return }
         saveQueue.async { [self] in
-            // Copy-on-write copies: the lock is held for no real work.
-            let (names, hidden, undone) = lock.withLock {
+            // Copy-on-write copies: the lock is held for no real work. Re-check `persistent` after async load.
+            let payload: ([String: LearnedName], [String: Pending], [String: Int])? = lock.withLock {
                 savePending = false
+                guard persistent else { return nil }
                 return (learned, pending, undos)
             }
+            guard let (names, hidden, undone) = payload else { return }
             let snapshot = Snapshot(names: Array(names.values), pending: hidden, undos: undone)
             guard let data = try? JSONEncoder().encode(snapshot) else { return }
             try? store?.save(data)

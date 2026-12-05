@@ -45,10 +45,12 @@ public final class KeychainEncryptedFileStore: LearnStore, LearnKeyProvider {
 
     private let url: URL
     private let legacy: LegacyKeyStore?
-    /// The AES key once read, so a save does not read the key file each time. `erase()` clears it.
+    /// Serializes access to `aesKey`, `legacyMoveError`, and key/file mutations across concurrent queues.
+    private let lock = NSLock()
+    /// The AES key once read, so a save does not read the key file each time. `erase()` clears it. Guarded by `lock`.
     private var aesKey: Data?
     /// The old keychain refused a key this session (the user clicked Deny): not asked again until next launch, so
-    /// the password prompt does not come back on every phrase.
+    /// the password prompt does not come back on every phrase. Guarded by `lock`.
     private var legacyMoveError: Error?
 
     /// `keychainService`: where LeanKeys up to 1.3 kept this store's keys. `legacy` replaces that keychain in tests.
@@ -65,30 +67,38 @@ public final class KeychainEncryptedFileStore: LearnStore, LearnKeyProvider {
     /// Nothing saved yet, or a file that no longer opens (its key gone, or damaged): nil, and the next save
     /// replaces it.
     public func load() throws -> Data? {
-        guard let sealed = try Self.readIfPresent(url) else { return nil }
-        guard let keyData = try readKey(Account.aes),
-              let box = try? AES.GCM.SealedBox(combined: sealed),
-              let plain = try? AES.GCM.open(box, using: SymmetricKey(data: keyData)) else { return nil }
-        return plain
-    }
-
-    public func save(_ data: Data) throws {
-        if aesKey == nil { aesKey = try key(Account.aes) }
-        let key = SymmetricKey(data: aesKey!)
-        guard let sealed = try AES.GCM.seal(data, using: key).combined else { throw StoreError.seal }
-        try writePrivately(sealed)
-    }
-
-    public func erase() throws {
-        if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
-        aesKey = nil
-        for account in [Account.aes, Account.hmac] {
-            let key = Self.keyURL(for: url, account: account)
-            if FileManager.default.fileExists(atPath: key.path) { try FileManager.default.removeItem(at: key) }
+        try lock.withLock {
+            guard let sealed = try Self.readIfPresent(url) else { return nil }
+            guard let keyData = try readKey(Account.aes),
+                  let box = try? AES.GCM.SealedBox(combined: sealed),
+                  let plain = try? AES.GCM.open(box, using: SymmetricKey(data: keyData)) else { return nil }
+            return plain
         }
     }
 
-    public func hmacKey() throws -> Data { try key(Account.hmac) }
+    public func save(_ data: Data) throws {
+        try lock.withLock {
+            if aesKey == nil { aesKey = try key(Account.aes) }
+            let key = SymmetricKey(data: aesKey!)
+            guard let sealed = try AES.GCM.seal(data, using: key).combined else { throw StoreError.seal }
+            try writePrivately(sealed)
+        }
+    }
+
+    public func erase() throws {
+        try lock.withLock {
+            if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
+            aesKey = nil
+            for account in [Account.aes, Account.hmac] {
+                let key = Self.keyURL(for: url, account: account)
+                if FileManager.default.fileExists(atPath: key.path) { try FileManager.default.removeItem(at: key) }
+            }
+        }
+    }
+
+    public func hmacKey() throws -> Data {
+        try lock.withLock { try key(Account.hmac) }
+    }
 
     // MARK: File
 

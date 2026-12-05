@@ -90,6 +90,9 @@ final class SafeInstallerTests: XCTestCase {
         let url = try XCTUnwrap(SafeInstaller.swapScriptURL)
         let text = try String(contentsOf: url, encoding: .utf8)
         XCTAssertTrue(text.contains("trap"), "the relaunch must run on every exit")
+        XCTAssertTrue(text.contains("ditto "), "bundle copy must use ditto to preserve symlinks/xattrs")
+        XCTAssertFalse(text.contains("cp -R"), "cp -R must not be used for .app bundle swap")
+        XCTAssertTrue(text.contains("RELAUNCH=0"), "TERM/HUP must suppress relaunch on logout/shutdown")
     }
 
     // Popover install (spec §16.3): an ad-hoc or unsigned candidate is always refused.
@@ -149,6 +152,50 @@ final class SafeInstallerTests: XCTestCase {
         XCTAssertFalse(SafeInstaller.isNewer("1.x", than: "1.2"))
         XCTAssertTrue(SafeInstaller.isNewer("1.3-beta", than: "1.2"), "the Rust checker offers pre-releases too")
         XCTAssertFalse(SafeInstaller.isNewer("1.2-beta", than: "1.2"))
+        // Semver pre-release ordering
+        XCTAssertTrue(SafeInstaller.isNewer("1.15.0-pre.2", than: "1.15.0-pre.1"))
+        XCTAssertTrue(SafeInstaller.isNewer("1.15.0-pre.10", than: "1.15.0-pre.2"))
+        XCTAssertFalse(SafeInstaller.isNewer("1.15.0-pre.1", than: "1.15.0-pre.2"))
+        XCTAssertFalse(SafeInstaller.isNewer("1.15.0-pre.2", than: "1.15.0-pre.2"))
+        XCTAssertTrue(SafeInstaller.isNewer("1.15.0", than: "1.15.0-pre.2"))
+        XCTAssertFalse(SafeInstaller.isNewer("1.15.0-pre.2", than: "1.15.0"))
+        XCTAssertTrue(SafeInstaller.isNewer("1.15.0-rc.1", than: "1.15.0-beta.9"))
+    }
+
+    func testPreferredDMGAssetSelection() {
+        let arm = URL(string: "https://github.com/anlvdt/LeanKeys/releases/download/v1.18/LeanKeys-1.18-arm64.dmg")!
+        let x86 = URL(string: "https://github.com/anlvdt/LeanKeys/releases/download/v1.18/LeanKeys-1.18-x86_64.dmg")!
+        let universal = URL(string: "https://github.com/anlvdt/LeanKeys/releases/download/v1.18/LeanKeys-1.18-universal.dmg")!
+        let generic = URL(string: "https://github.com/anlvdt/LeanKeys/releases/download/v1.18/LeanKeys-1.18.dmg")!
+        let untrusted = URL(string: "https://evil.example/LeanKeys-1.18-arm64.dmg")!
+
+        XCTAssertEqual(SafeInstaller.preferredDMGAsset(from: [
+            ("LeanKeys-1.18-x86_64.dmg", x86),
+            ("LeanKeys-1.18-arm64.dmg", arm),
+            ("LeanKeys-1.18-universal.dmg", universal),
+        ], arch: "arm64"), arm)
+        XCTAssertEqual(SafeInstaller.preferredDMGAsset(from: [
+            ("LeanKeys-1.18-x86_64.dmg", x86),
+            ("LeanKeys-1.18-universal.dmg", universal),
+        ], arch: "arm64"), universal)
+        XCTAssertEqual(SafeInstaller.preferredDMGAsset(from: [
+            ("LeanKeys-1.18-x86_64.dmg", x86),
+            ("LeanKeys-1.18.dmg", generic),
+        ], arch: "arm64"), generic)
+        XCTAssertNil(SafeInstaller.preferredDMGAsset(from: [
+            ("LeanKeys-1.18-x86_64.dmg", x86),
+            ("LeanKeys-1.18-arm64.dmg", untrusted),
+        ], arch: "arm64"))
+    }
+
+    func testParentDirectoryWritableCheck() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("SafeInstallerWritable-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let appURL = dir.appendingPathComponent("LeanKeys.app")
+        XCTAssertTrue(SafeInstaller.isParentDirectoryWritable(for: appURL))
+        let nonExistent = dir.appendingPathComponent("no-such-dir/LeanKeys.app")
+        XCTAssertFalse(SafeInstaller.isParentDirectoryWritable(for: nonExistent))
     }
 
     func testOnlyGitHubHTTPSDownloads() {

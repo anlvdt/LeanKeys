@@ -632,6 +632,11 @@ fn print_result(name: &str, result: &TestResult) {
 
 /// Write failures to file
 fn write_failures(filename: &str, result: &TestResult, header: &str) {
+    // LEANKEYS-HOOK-BEGIN: engine-dispatch
+    if std::env::var("UPDATE_FAILURE_FILES").is_err() {
+        return;
+    }
+    // LEANKEYS-HOOK-END
     if let Ok(mut f) = File::create(format!("tests/data/{}", filename)) {
         writeln!(f, "# {}", header).ok();
         writeln!(f, "# Format: INPUT \\t EXPECTED \\t ACTUAL").ok();
@@ -938,7 +943,12 @@ fn vietnamese_dict_typing_variants() {
     println!("└─────────────────────────────────────────┘");
 
     // Write failures to file
-    if let Ok(mut f) = File::create("tests/data/vietnamese_22k_failures.txt") {
+    // LEANKEYS-HOOK-BEGIN: engine-dispatch
+    if let Some(mut f) = std::env::var("UPDATE_FAILURE_FILES")
+        .ok()
+        .and_then(|_| File::create("tests/data/vietnamese_22k_failures.txt").ok())
+    {
+        // LEANKEYS-HOOK-END
         writeln!(f, "# Vietnamese 22k Typing Variants Failures").ok();
         writeln!(f, "# Format: WORD \\t VARIANT \\t EXPECTED \\t ACTUAL").ok();
         writeln!(f, "# Total failures: {}", failures.len()).ok();

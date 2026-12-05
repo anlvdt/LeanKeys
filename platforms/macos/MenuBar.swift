@@ -15,6 +15,7 @@ class MenuBarController: NSObject, NSWindowDelegate {
     private var statusItem: NSStatusItem!
     private var updateMenuItem: NSMenuItem!
     private var stateObserver: NSObjectProtocol?
+    private var languageObserver: NSObjectProtocol? // LEANKEYS-HOOK: language-sync
 
     private var onboardingWindow: NSWindow?
     private var grantWatcher: GrantWatcher? // LEANKEYS-HOOK: onboarding
@@ -25,10 +26,9 @@ class MenuBarController: NSObject, NSWindowDelegate {
     private var pendingRestart: DispatchWorkItem?
     private lazy var secureInputIcon = createSecureInputIcon()
     // LEANKEYS-HOOK-BEGIN: menubar-popover
-    private var legacyMenu: NSMenu?
-    private var popoverModel: StatusPopoverModel?
-    private var statusPopover: StatusPopoverController?
-    private var isShowingLegacyMenu = false
+    private var nativeMenuController: LeanNativeMenuController?
+    private var isShowingNativeMenu = false
+    private var cachedStatusIcons: [String: NSImage] = [:]
     // LEANKEYS-HOOK-END
 
     override init() {
@@ -152,23 +152,9 @@ class MenuBarController: NSObject, NSWindowDelegate {
         menu.addItem(quit)
 
         // LEANKEYS-HOOK-BEGIN: menubar-popover
-        legacyMenu = menu
         statusItem.button?.target = self
         statusItem.button?.action = #selector(handleStatusClick(_:))
-        _ = statusItem.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
-        // 4B: the mirror's phrases go to the learner (on its own queue); accepted suggestions go to AppState's gõ tắt.
-        ShortcutSuggestionsModel.shared.start(
-            router: .shared,
-            existingTriggers: { AppState.shared.shortcuts.map(\.key) },
-            existingReplacements: { AppState.shared.shortcuts.map(\.value) },
-            addShortcut: { AppState.shared.addLearnedShortcut(trigger: $0, text: $1) }
-        )
-        // 4A+: next-word, phrase and sentence prediction (bar + personal learning opt-in).
-        PredictionController.shared.start(
-            router: .shared,
-            shortcuts: { AppState.shared.shortcuts.filter(\.isEnabled).map { ($0.key, $0.value) } },
-            inject: { bs, chars in RustBridge.injectPrediction(backspace: bs, chars: chars) }
-        )
+        _ = statusItem.button?.sendAction(on: [.leftMouseUp, .rightMouseUp, .otherMouseUp])
         // LEANKEYS-HOOK-END
         updateMenu()
     }
@@ -229,7 +215,7 @@ class MenuBarController: NSObject, NSWindowDelegate {
     }
 
     private func updateMenu() {
-        guard let menu = statusItem.menu ?? legacyMenu else { return } // LEANKEYS-HOOK: menubar-popover
+        guard let menu = statusItem.menu else { return } // LEANKEYS-HOOK: menubar-popover
 
         // Update subtitle in-place (preserves toggle animation)
         if let headerView = menu.item(withTag: 1)?.view,
@@ -290,7 +276,8 @@ class MenuBarController: NSObject, NSWindowDelegate {
         // Vikey switched language by itself: mirror it in the menu bar icon only. Silent, so the automatic switch
         // is never saved as a per-app or global choice (ruling R25); the didSet's EngineRouter.setEnabled is not
         // explicit and leaves auto switch on.
-        NotificationCenter.default.addObserver(forName: .leanKeysLanguageChanged, object: nil, queue: .main) { [weak self] note in
+        if let existing = languageObserver { NotificationCenter.default.removeObserver(existing) }
+        languageObserver = NotificationCenter.default.addObserver(forName: .leanKeysLanguageChanged, object: nil, queue: .main) { [weak self] note in
             guard let self, let on = note.userInfo?["vietnamese"] as? Bool, appState.isEnabled != on else { return }
             appState.setEnabledSilently(on)
         }
@@ -328,7 +315,7 @@ class MenuBarController: NSObject, NSWindowDelegate {
             let isSecureInputBlocked = appState.shouldShowSecureInputWarning
             if isSecureInputBlocked {
                 MenuBarIconAnimator.prepare(button) // LEANKEYS-HOOK: menubar-popover
-                button.image = secureInputIcon
+                button.image = cachedSecureStatusIcon() // LEANKEYS-HOOK: menubar-popover
                 button.setAccessibilityLabel(StatusItemAccessibility.label(blocked: true, iconText: "")) // LEANKEYS-HOOK: copy
             } else {
                 let observer = InputSourceObserver.shared
@@ -339,14 +326,12 @@ class MenuBarController: NSObject, NSWindowDelegate {
                     // Non-ABC keyboard: show input source character
                     observer.currentDisplayChar
                 }
+                let active = observer.isAllowedInputSource && appState.isEnabled // LEANKEYS-HOOK: menubar-popover
                 MenuBarIconAnimator.prepare(button) // LEANKEYS-HOOK: menubar-popover
-                button.image = createStatusIcon(text: text)
+                button.image = cachedStatusIcon(text: text, active: active) // LEANKEYS-HOOK: menubar-popover
                 button.setAccessibilityLabel(StatusItemAccessibility.label(blocked: false, iconText: text)) // LEANKEYS-HOOK: copy
             }
-            // LEANKEYS-HOOK-BEGIN: menubar-popover
-            // Vikey can switch language while the popover is open; re-read so its segmented control follows.
-            if let statusPopover, statusPopover.isShown { popoverModel?.reload() }
-            // LEANKEYS-HOOK-END
+            // LEANKEYS-HOOK: menubar-popover (native NSMenu rebuilds live on open)
             button.toolTip = isSecureInputBlocked
                 ? SecureInputPresentation.tooltip(holderName: appState.secureInputHolderName)
                 : nil
@@ -426,15 +411,63 @@ class MenuBarController: NSObject, NSWindowDelegate {
     }
 
     // MARK: - Event Handlers
+    // LEANKEYS-HOOK-BEGIN: language-sync
+    deinit {
+        if let observer = languageObserver { NotificationCenter.default.removeObserver(observer) }
+        if let observer = stateObserver { NotificationCenter.default.removeObserver(observer) }
+    }
+    // LEANKEYS-HOOK-END
     // LEANKEYS-HOOK-BEGIN: menubar-popover
-    /// Built on the first click, not at launch. The model is kept here because StatusPopoverController does not expose it.
-    private func statusPopoverController() -> StatusPopoverController {
-        if let statusPopover { return statusPopover }
-        // Closures read AppState and UpdateManager directly. Only the ones that need this controller capture self, weakly.
-        let model = StatusPopoverModel(actions: StatusPopoverActions(
-            snapshot: { AppState.shared.leanStatusSnapshot },
-            method: { AppState.shared.currentMethod.rawValue },
-            updateReady: { UpdateManager.shared.isReadyToInstall },
+    /// Reuses rendered template NSImages for active "V", passive "E", non-ABC layouts, and Secure Input lock.
+    private func cachedStatusIcon(text: String, active: Bool) -> NSImage {
+        let key = "\(active ? "1" : "0"):\(text)"
+        if let cached = cachedStatusIcons[key] { return cached }
+        let image = MenuBarStatusIcon.image(text: text, active: active)
+        if cachedStatusIcons.count < 24 { cachedStatusIcons[key] = image }
+        return image
+    }
+
+    private func cachedSecureStatusIcon() -> NSImage {
+        let key = "__lock__"
+        if let cached = cachedStatusIcons[key] { return cached }
+        let image = MenuBarStatusIcon.secureInputImage()
+        cachedStatusIcons[key] = image
+        return image
+    }
+
+    /// Unified native NSMenu controller built lazily on first click.
+    private func nativeMenuControllerInstance() -> LeanNativeMenuController {
+        if let nativeMenuController { return nativeMenuController }
+        let controller = LeanNativeMenuController(actions: LeanMenuActions(
+            state: {
+                let snap = AppState.shared.leanStatusSnapshot
+                let frontApp: LeanMenuState.FrontApp? = {
+                    guard let app = NSWorkspace.shared.frontmostApplication,
+                          let bundleID = app.bundleIdentifier,
+                          bundleID != Bundle.main.bundleIdentifier,
+                          KeyPassthrough.reason(bundleID: bundleID, focused: nil) == nil
+                    else { return nil }
+                    let name = app.localizedName ?? bundleID
+                    let disabled = AppState.shared.perAppProfiles[bundleID]?.enabledState == -1
+                    return LeanMenuState.FrontApp(name: name, disabled: disabled)
+                }()
+                let shortcut = AppState.shared.toggleShortcut.displayParts.joined()
+                return LeanMenuState(
+                    vietnamese: snap.vietnamese,
+                    method: AppState.shared.currentMethod.rawValue,
+                    toggleShortcut: shortcut.isEmpty ? nil : shortcut,
+                    blocked: snap.blocked,
+                    blockingApp: snap.blockingApp,
+                    frontApp: frontApp,
+                    updatePhase: UpdateManager.shared.popoverPhase,
+                    newVersion: LeanMenuState.displayedNewVersion(
+                        UpdateManager.shared.pendingVersion,
+                        ready: UpdateManager.shared.isReadyToInstall
+                    ),
+                    canUndoTextTool: VietnameseTextToolkit.canUndo(),
+                    hasTextToolkit: true
+                )
+            },
             setVietnamese: { [weak self] vietnamese in
                 guard AppState.shared.isEnabled != vietnamese else { return }
                 self?.handleToggleVietnamese()
@@ -442,45 +475,6 @@ class MenuBarController: NSObject, NSWindowDelegate {
             setMethod: { raw in
                 guard let mode = InputMode(rawValue: raw) else { return }
                 AppState.shared.setMethod(mode)
-            },
-            installUpdate: { UpdateManager.shared.installFromPopoverNow() },
-            openSettings: { [weak self] in self?.showSettings() },
-            quit: { NSApp.terminate(nil) },
-            suggestionCount: { ShortcutSuggestionsModel.shared.suggestionCount },
-            openSuggestions: { ShortcutSuggestionsWindow.show(.shared) },
-            updatePhase: { UpdateManager.shared.popoverPhase },
-            checkForUpdates: { UpdateManager.shared.checkFromPopover() },
-            popoverClosed: { UpdateManager.shared.popoverClosed() },
-            version: { AppMetadata.version },
-            toggleShortcut: { AppState.shared.toggleShortcut.displayParts.joined() },
-            autoFix: { AppState.shared.autoFix },
-            setAutoFix: { AppState.shared.autoFix = $0 },
-            newVersion: {
-                StatusPopoverModel.displayedNewVersion(UpdateManager.shared.pendingVersion,
-                                                       ready: UpdateManager.shared.isReadyToInstall)
-            },
-            privacyNotice: { UndoLearning.shared.privacyNoticePending },
-            enableLearning: {
-                UndoLearning.shared.askConsentAndEnable { title, text, confirm, cancel in
-                    let alert = NSAlert()
-                    alert.messageText = title
-                    alert.informativeText = text
-                    alert.addButton(withTitle: confirm)
-                    alert.addButton(withTitle: cancel)
-                    NSApp.activate(ignoringOtherApps: true)
-                    return alert.runModal() == .alertFirstButtonReturn
-                }
-            },
-            dismissPrivacyNotice: { UndoLearning.shared.dismissPrivacyNotice() },
-            frontApp: {
-                guard let app = NSWorkspace.shared.frontmostApplication,
-                      let bundleID = app.bundleIdentifier,
-                      bundleID != Bundle.main.bundleIdentifier,
-                      KeyPassthrough.reason(bundleID: bundleID, focused: nil) == nil
-                else { return nil }
-                let name = app.localizedName ?? bundleID
-                let disabled = AppState.shared.perAppProfiles[bundleID]?.enabledState == -1
-                return (name: name, disabled: disabled)
             },
             toggleFrontApp: {
                 guard let app = NSWorkspace.shared.frontmostApplication,
@@ -501,38 +495,33 @@ class MenuBarController: NSObject, NSWindowDelegate {
             },
             runTextTool: { action in
                 TextToolRunner.perform(action)
-            }
+            },
+            tapUpdate: {
+                switch PopoverUpdateRow.tapAction(UpdateManager.shared.popoverPhase) {
+                case .check?: UpdateManager.shared.checkFromPopover()
+                case .install?: UpdateManager.shared.installFromPopoverNow()
+                case nil: break
+                }
+            },
+            openSettings: { [weak self] in self?.showSettings() },
+            quit: { NSApp.terminate(nil) }
         ))
-        // Check, download progress and install show while the popover is open (spec §16).
-        NotificationCenter.default.publisher(for: .updateStateChanged)
-            .receive(on: DispatchQueue.main)
-            .sink { [weak model] _ in model?.reload() }
-            .store(in: &cancellables)
-        // A suggestion can appear while the popover is open.
-        ShortcutSuggestionsModel.shared.$candidates
-            .dropFirst()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak model] _ in model?.reload() }
-            .store(in: &cancellables)
-        let controller = StatusPopoverController(model: model)
-        popoverModel = model
-        statusPopover = controller
+        nativeMenuController = controller
         return controller
     }
 
-    /// Left click opens the popover. Right click and Option or Control click open the legacy menu.
+    /// Left/right click opens the unified native NSMenu; Option-click (or middle-click) toggles V ⇄ E instantly.
     @objc private func handleStatusClick(_ sender: Any?) {
-        guard !isShowingLegacyMenu, let button = statusItem.button else { return }
-        let route = NSApp.currentEvent.map { StatusClickRoute.route(type: $0.type, modifiers: $0.modifierFlags) } ?? .popover
+        guard !isShowingNativeMenu, let button = statusItem.button else { return }
+        let route = NSApp.currentEvent.map { LeanStatusClickAction.route(type: $0.type, modifiers: $0.modifierFlags) } ?? .openMenu
         switch route {
-        case .popover:
-            statusPopoverController().toggle(relativeTo: button)
-        case .legacyMenu:
-            // performClick runs the menu modally, so it can be removed again right after.
-            // The flag stops a re-sent button action from recursing into this branch.
-            isShowingLegacyMenu = true
-            defer { isShowingLegacyMenu = false }
-            statusItem.menu = legacyMenu
+        case .toggleLanguage:
+            handleToggleVietnamese()
+        case .openMenu:
+            isShowingNativeMenu = true
+            defer { isShowingNativeMenu = false }
+            let controller = nativeMenuControllerInstance()
+            statusItem.menu = controller.menu
             button.performClick(nil)
             statusItem.menu = nil
         }
@@ -591,9 +580,10 @@ class MenuBarController: NSObject, NSWindowDelegate {
                 ReturningUser.record(isTrusted: true)
                 UserDefaults.standard.set(true, forKey: SettingsKey.permissionGranted)
                 UserDefaults.standard.set(true, forKey: SettingsKey.hasCompletedOnboarding)
+                let pid = ProcessInfo.processInfo.processIdentifier
                 let task = Process()
                 task.executableURL = URL(fileURLWithPath: "/bin/sh")
-                task.arguments = ["-c", "sleep 0.5 && open \"$1\"", "_", Bundle.main.bundlePath]
+                task.arguments = ["-c", "pid=$1; app=$2; n=0; while kill -0 \"$pid\" 2>/dev/null && [ $n -lt 200 ]; do sleep 0.05; n=$((n+1)); done; open \"$app\"", "_", String(pid), Bundle.main.bundlePath]
                 try? task.run()
                 NSApp.terminate(nil)
             }
@@ -601,12 +591,8 @@ class MenuBarController: NSObject, NSWindowDelegate {
                 grantWatcher = GrantWatcher(isGranted: isGranted, onGranted: relaunch)
                 grantWatcher?.start()
             }
-            // A returning user whose grant was lost: reset LeanKeys' own stale entry once per launch (this block
-            // runs once per window). tccutil returns fast, so the synchronous wait here is acceptable.
-            var resetDone = false
-            if ReturningUser.wasTrusted(), !isGranted() {
-                resetDone = TCCReset.run(bundleID: Bundle.main.bundleIdentifier ?? "io.github.anlvdt.leankeys")
-            }
+            // A returning user whose grant was lost: reset LeanKeys' own stale entry asynchronously off main thread.
+            let bundleID = Bundle.main.bundleIdentifier ?? "io.github.anlvdt.leankeys"
             let view = LeanOnboardingView(
                 isTrusted: isGranted,
                 openSettings: {
@@ -615,7 +601,9 @@ class MenuBarController: NSObject, NSWindowDelegate {
                 },
                 onDone: { [weak self] in self?.grantWatcher?.fireIfGranted() },
                 wasTrusted: ReturningUser.wasTrusted(),
-                resetDone: resetDone
+                performReset: { completion in
+                    TCCReset.runAsync(bundleID: bundleID, completion: completion)
+                }
             )
             // LEANKEYS-HOOK-END
             let controller = NSHostingController(rootView: view)
@@ -631,22 +619,7 @@ class MenuBarController: NSObject, NSWindowDelegate {
 
     @objc private func showSettings() {
         if settingsWindow == nil {
-            let controller = NSHostingController(rootView: LeanSettingsWindow.root()) // LEANKEYS-HOOK: settings-engine
-            controller.view.wantsLayer = true
-            controller.view.layer?.backgroundColor = .clear
-            let window = NSWindow(contentViewController: controller)
-            window.title = "Cài đặt \(AppMetadata.name)" // LEANKEYS-HOOK: copy
-            window.styleMask = NSWindow.StyleMask([.titled, .closable, .miniaturizable, .fullSizeContentView])
-            window.standardWindowButton(.zoomButton)?.isHidden = true
-            window.setContentSize(NSSize(width: 700, height: 480))
-            window.center()
-            window.isReleasedWhenClosed = false
-            window.titlebarAppearsTransparent = true
-            window.titleVisibility = .hidden
-            window.backgroundColor = .clear
-            window.isOpaque = false
-            window.hasShadow = true
-            window.isMovableByWindowBackground = true
+            let window = LeanSettingsWindow.makeWindow() // LEANKEYS-HOOK: settings-engine (native Preferences tabs)
             window.delegate = self
             settingsWindow = window
         }
@@ -767,7 +740,8 @@ class MenuBarController: NSObject, NSWindowDelegate {
             guard self?.pendingRestart?.isCancelled == false else { return }
             let task = Process()
             task.executableURL = URL(fileURLWithPath: "/bin/sh")
-            task.arguments = ["-c", "sleep 0.5 && open \"$1\"", "_", path] // LEANKEYS-HOOK: settings-engine
+            let pid = ProcessInfo.processInfo.processIdentifier // LEANKEYS-HOOK: settings-engine
+            task.arguments = ["-c", "pid=$1; app=$2; n=0; while kill -0 \"$pid\" 2>/dev/null && [ $n -lt 200 ]; do sleep 0.05; n=$((n+1)); done; open \"$app\"", "_", String(pid), path] // LEANKEYS-HOOK: settings-engine
             try? task.run()
             NSApp.terminate(nil)
         }

@@ -18,100 +18,10 @@ final class UISnapshotTests: XCTestCase {
             "Set LEANKEYS_SNAPSHOTS=1 to write review images to docs/ui/"
         )
 
-        let outDir = Self.outDir()
-        try FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
-
-        let appearances: [(label: String, appearance: NSAppearance.Name)] = [
-            ("light", .aqua),
-            ("dark", .darkAqua),
-        ]
-        let vietnameseOn = StatusSnapshot(vietnamese: true, autoSwitchApplies: true, autoSwitchOn: true, blocked: false, blockingApp: nil)
-        let blockedByOnePassword = StatusSnapshot(vietnamese: true, autoSwitchApplies: true, autoSwitchOn: true, blocked: true, blockingApp: "1Password")
-
-        for (label, name) in appearances {
-            let appearance = try XCTUnwrap(NSAppearance(named: name))
-
-            let popover = StatusPopoverView(model: StatusPopoverModel(actions: Self.popoverActions(vietnameseOn)))
-                .background(Color(NSColor.windowBackgroundColor))
-            try Self.render(
-                popover, width: StatusPopoverView.width, height: nil, appearance: appearance,
-                to: outDir.appendingPathComponent("popover-\(label).png")
-            )
-
-            let blocked = StatusPopoverView(model: StatusPopoverModel(actions: Self.popoverActions(blockedByOnePassword)))
-                .background(Color(NSColor.windowBackgroundColor))
-            try Self.render(
-                blocked, width: StatusPopoverView.width, height: nil, appearance: appearance,
-                to: outDir.appendingPathComponent("popover-blocked-\(label).png")
-            )
-
-            // 4B: the popover with suggestions waiting, the list (fake data only), and the settings.
-            let withSuggestions = StatusPopoverView(model: StatusPopoverModel(actions: Self.popoverActions(vietnameseOn, suggestions: 2)))
-                .background(Color(NSColor.windowBackgroundColor))
-            try Self.render(
-                withSuggestions, width: StatusPopoverView.width, height: nil, appearance: appearance,
-                to: outDir.appendingPathComponent("popover-suggestions-\(label).png")
-            )
-
-            // Spec §16: the update row while checking, up to date, downloading and after a network error (fake data).
-            let updatePhases: [(String, PopoverUpdateRow.Phase)] = [
-                ("checking", .checking),
-                ("latest", .upToDate),
-                ("downloading", .downloading(progress: 0.42)),
-                ("error", .failed(.network)),
-            ]
-            for (name, phase) in updatePhases {
-                let view = StatusPopoverView(model: StatusPopoverModel(actions: Self.popoverActions(vietnameseOn, update: phase)))
-                    .background(Color(NSColor.windowBackgroundColor))
-                try Self.render(
-                    view, width: StatusPopoverView.width, height: nil, appearance: appearance,
-                    to: outDir.appendingPathComponent("popover-update-\(name)-\(label).png")
-                )
-            }
-
-            let list = ShortcutSuggestionsView(model: .preview(candidates: ShortcutSuggestionsModel.sampleCandidates))
-                .background(Color(NSColor.windowBackgroundColor))
-            try Self.render(
-                list, width: 440, height: nil, appearance: appearance,
-                to: outDir.appendingPathComponent("shortcut-suggestions-\(label).png")
-            )
-
-            let learnModel = ShortcutSuggestionsModel.preview()
-            let learnSettings = VStack(alignment: .leading, spacing: 20) {
-                LearnSettingsSection(model: learnModel, part: .general)
-                    .background(RoundedRectangle(cornerRadius: 10).fill(Color(NSColor.controlBackgroundColor).opacity(0.5)))
-                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(NSColor.separatorColor).opacity(0.5), lineWidth: 0.5))
-                LearnSettingsSection(model: learnModel, part: .advanced)
-            }
-            .padding(20)
-            .background(Color(NSColor.windowBackgroundColor))
-            try Self.render(
-                learnSettings, width: 520, height: nil, appearance: appearance,
-                to: outDir.appendingPathComponent("settings-learn-\(label).png")
-            )
-
-            let consent = LearnConsentView(confirm: {}, cancel: {})
-                .background(Color(NSColor.windowBackgroundColor))
-            try Self.render(
-                consent, width: 380, height: nil, appearance: appearance,
-                to: outDir.appendingPathComponent("settings-learn-consent-\(label).png")
-            )
-
-            let settings = SettingsRootView(
-                logo: Self.logo(),
-                name: "LeanKeys",
-                version: "1.0",
-                badge: AnyView(Text("Vikey")),
-                general: AnyView(Text("Chung")),
-                shortcuts: AnyView(Text("Phím tắt")),
-                advanced: AnyView(Text("Nâng cao")),
-                about: AnyView(Text("Giới thiệu")),
-                pageRequests: Empty<SettingsPage, Never>().eraseToAnyPublisher()
-            )
-            try Self.render(
-                settings, width: 700, height: 480, appearance: appearance,
-                to: outDir.appendingPathComponent("settings-root-\(label).png")
-            )
+        // The Settings pages themselves are drawn from the real app: launch the built binary with
+        // LEANKEYS_SNAPSHOT_DIR (see SettingsSnapshot). Only the menu bar icon is drawn here.
+        if let previewPath = ProcessInfo.processInfo.environment["LEANKEYS_MENUBAR_PREVIEW"] {
+            try Self.renderMenuBarPreview(to: URL(fileURLWithPath: previewPath))
         }
     }
 
@@ -135,12 +45,12 @@ final class UISnapshotTests: XCTestCase {
         XCTAssertTrue(model.rules.contains { $0.text == "cap:hà nội" })
         for (label, name) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
             let appearance = try XCTUnwrap(NSAppearance(named: name))
-            let card = UndoLearningSection(model: model)
-                .padding(20)
-                .background(Color(NSColor.windowBackgroundColor))
+            let card = Form { UndoLearningSection(model: model, autoFix: .constant(true)) }
+                .formStyle(.grouped)
+                .frame(height: 520)
             let url = outDir.appendingPathComponent("settings-undo-learning-\(label).png")
             try? FileManager.default.removeItem(at: url)
-            try Self.render(card, width: 520, height: nil, appearance: appearance, to: url)
+            try Self.render(card, width: 500, height: 520, appearance: appearance, to: url)
             XCTAssertTrue(FileManager.default.fileExists(atPath: url.path), "\(url.lastPathComponent) was not written")
         }
     }
@@ -155,33 +65,57 @@ final class UISnapshotTests: XCTestCase {
             .appendingPathComponent("docs/ui", isDirectory: true)
     }
 
-    private static func popoverActions(_ snapshot: StatusSnapshot, suggestions: Int = 0,
-                                       update: PopoverUpdateRow.Phase? = nil) -> StatusPopoverActions {
-        StatusPopoverActions(
-            snapshot: { snapshot },
-            method: { 0 },
-            updateReady: { true },
-            setVietnamese: { _ in },
-            setMethod: { _ in },
-            installUpdate: {},
-            openSettings: {},
-            quit: {},
-            suggestionCount: { suggestions },
-            updatePhase: update.map { phase in { phase } },
-            version: { "1.8" },
-            toggleShortcut: { "⌃⇧Space" },
-            newVersion: { "1.9" },
-            appIcon: { logo() }
+    @MainActor
+    private static func renderMenuBarPreview(to url: URL) throws {
+        let strip = VStack(spacing: 12) {
+            ForEach(["Light", "Dark"], id: \.self) { mode in
+                let isDark = mode == "Dark"
+                HStack(spacing: 18) {
+                    Text(mode)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(isDark ? .white : .black)
+                        .frame(width: 42, alignment: .leading)
+                    ForEach(["V-1", "E-0", "Lock"], id: \.self) { kind in
+                        let img: NSImage = switch kind {
+                        case "V-1": MenuBarStatusIcon.image(text: "V", active: true)
+                        case "E-0": MenuBarStatusIcon.image(text: "E", active: false)
+                        default: MenuBarStatusIcon.secureInputImage()
+                        }
+                        Image(nsImage: Self.tinted(img, color: isDark ? .white : .black))
+                            .interpolation(.none)
+                            .scaleEffect(3)
+                            .frame(width: 66, height: 48)
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .background(
+                    RoundedRectangle(cornerRadius: 8)
+                        .fill(isDark ? Color(red: 0.13, green: 0.14, blue: 0.16) : Color(red: 0.93, green: 0.94, blue: 0.96))
+                )
+            }
+        }
+        .padding(14)
+        .background(Color(NSColor.windowBackgroundColor))
+
+        try Self.render(
+            strip,
+            width: 310,
+            height: 164,
+            appearance: NSAppearance(named: .aqua)!,
+            to: url
         )
     }
 
-    /// A plain placeholder icon, so the snapshot does not depend on the test host's app icon.
-    private static func logo() -> NSImage {
-        NSImage(size: NSSize(width: 48, height: 48), flipped: false) { rect in
-            NSColor.systemBlue.setFill()
-            NSBezierPath(roundedRect: rect, xRadius: 10, yRadius: 10).fill()
+    private static func tinted(_ template: NSImage, color: NSColor) -> NSImage {
+        let copy = NSImage(size: template.size, flipped: false) { rect in
+            template.draw(in: rect)
+            color.set()
+            rect.fill(using: .sourceAtop)
             return true
         }
+        copy.isTemplate = false
+        return copy
     }
 
     /// Lays the view out in an offscreen window, then draws it at 2x into a PNG. A nil height fits the content.
@@ -239,13 +173,13 @@ final class UISnapshotTests: XCTestCase {
         XCTAssertEqual(read.pixelsHigh, Int(pointHeight * 2), "\(url.lastPathComponent) height is not 2x")
         XCTAssertGreaterThan(read.pixelsHigh, 0, "\(url.lastPathComponent) has no height")
 
-        // Sample a coarse 8x8 grid; a blank or single-color render has no luminance spread.
+        // Sample a 24x24 grid; a blank or single-color render has no luminance spread.
         var low = 1.0
         var high = 0.0
-        for row in 1...8 {
-            for col in 1...8 {
-                let x = read.pixelsWide * col / 9
-                let y = read.pixelsHigh * row / 9
+        for row in 1...24 {
+            for col in 1...24 {
+                let x = read.pixelsWide * col / 25
+                let y = read.pixelsHigh * row / 25
                 guard let color = read.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { continue }
                 let luminance = 0.2126 * Double(color.redComponent)
                     + 0.7152 * Double(color.greenComponent)

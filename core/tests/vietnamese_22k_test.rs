@@ -335,7 +335,12 @@ fn vietnamese_22k_coverage() {
     }
 
     // Write failures to file
-    if let Ok(mut f) = File::create("tests/data/vietnamese_22k_failures.txt") {
+    // LEANKEYS-HOOK-BEGIN: engine-dispatch
+    if let Some(mut f) = std::env::var("UPDATE_FAILURE_FILES")
+        .ok()
+        .and_then(|_| File::create("tests/data/vietnamese_22k_failures.txt").ok())
+    {
+        // LEANKEYS-HOOK-END
         for (word, telex, expected, actual) in &failures {
             let _ = writeln!(f, "{}\t{}\t{}\t{}", word, telex, expected, actual);
         }

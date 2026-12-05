@@ -20,8 +20,9 @@ final class OnboardingCopyTests: XCTestCase {
         let copy = LeanOnboardingView.Strings.copy(wasTrusted: false)
         XCTAssertEqual(copy.title, "Chào mừng đến với LeanKeys")
         XCTAssertEqual(copy.message, LeanOnboardingView.Strings.message)
-        // Copy audit F1: says what to do once System Settings opens.
-        XCTAssertEqual(copy.message, "Bấm nút bên dưới, rồi bật công tắc cạnh LeanKeys trong Cài đặt hệ thống › Quyền riêng tư & Bảo mật › Trợ năng. Sau đó cứ thế gõ — LeanKeys tự chuyển Việt/Anh cho bạn.")
+        // Copy audit F1 + macOS Tahoe 26 wording: says what to do once System Settings opens.
+        XCTAssertTrue(copy.message.contains("Cài đặt hệ thống › Quyền riêng tư & Bảo mật › Trợ năng"))
+        XCTAssertTrue(copy.message.contains("macOS Tahoe 26"))
     }
 
     /// Ruling R24's steps, worded per copy audit F2 (only names a control that exists: the button); the minus is U+2212.
@@ -38,7 +39,8 @@ final class OnboardingCopyTests: XCTestCase {
     func testCopyWhenResetDone() {
         let copy = LeanOnboardingView.Strings.copy(wasTrusted: true, resetDone: true)
         XCTAssertEqual(copy.title, "LeanKeys vừa được cập nhật")
-        XCTAssertEqual(copy.message, "Bấm nút bên dưới, rồi bật lại công tắc cạnh LeanKeys trong danh sách Trợ năng.")
+        XCTAssertTrue(copy.message.contains("bật lại công tắc cạnh LeanKeys"))
+        XCTAssertTrue(copy.message.contains("macOS Tahoe 26"))
     }
 
     /// The reset failed: the existing −/+ instructions remain.

@@ -122,6 +122,30 @@ final class DocumentConverterTests: XCTestCase {
         XCTAssertTrue(fixed.notes.contains { $0.contains("1 đoạn đã đúng Unicode") }, "\(fixed.notes)")
     }
 
+    func testDocxVnTimeHConvertsToAllCaps() throws {
+        let body = "<w:p>\(run(".VnTimeH", "céng hßa x· héi"))</w:p><w:p>\(run(".VnTime", "Céng hßa x· héi"))</w:p>"
+        let input = try docx("heading.docx", body: body)
+        let out = try DocumentConverter.convert(input, with: VietnameseConversion())
+        XCTAssertEqual(out.decodedFrom, .tcvn3)
+        let xml = try readPart(out.url, "word/document.xml")
+        XCTAssertTrue(xml.contains(">CỘNG HÒA XÃ HỘI</w:t>"), xml)
+        XCTAssertTrue(xml.contains(">Cộng hòa xã hội</w:t>"), xml)
+        XCTAssertFalse(xml.contains(".VnTimeH"), xml)
+    }
+
+    func testOfficeZipValidationRejectsTraversalAndSymlinks() throws {
+        XCTAssertNoThrow(try OfficeOpenXML.validateArchiveEntryPaths(["[Content_Types].xml", "word/document.xml"]))
+        XCTAssertThrowsError(try OfficeOpenXML.validateArchiveEntryPaths(["../evil.xml"]))
+        XCTAssertThrowsError(try OfficeOpenXML.validateArchiveEntryPaths(["word/../../evil.xml"]))
+        XCTAssertThrowsError(try OfficeOpenXML.validateArchiveEntryPaths(["/etc/passwd"]))
+        XCTAssertThrowsError(try OfficeOpenXML.validateArchiveListingLines([
+            "lrwxr-xr-x  3.0 unx       10 t- stor 26-Dec-05 18:45 word/link.xml",
+        ]))
+        XCTAssertNoThrow(try OfficeOpenXML.validateArchiveListingLines([
+            "-rw-r--r--  2.0 unx      283 b- defN 26-Dec-05 18:45 word/document.xml",
+        ]))
+    }
+
     func testCaseToolsWorkAcrossRuns() {
         let c = VietnameseConversion(source: .unicode, caseTool: .sentenceCase)
         XCTAssertEqual(c.convertPieces(["XIN CHÀO. ", "HẸN GẶP", " LẠI"], decodingFrom: nil), ["Xin chào. ", "Hẹn gặp", " lại"])

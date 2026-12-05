@@ -82,7 +82,7 @@ check "rename failure: still relaunched" grep -qx "open $(dest)" "$tmp/calls.log
 rm -rf "$tmp"
 
 # 4. test_killed_mid_swap_restores_old: SIGTERM (logout, shutdown) right after the old app was moved aside.
-#    The trap must put the old app back and relaunch it.
+#    The trap must put the old app back and MUST NOT relaunch during logout/shutdown.
 setup
 # A stub mv that does the move-aside (DEST -> DEST.old), then kills the script that called it.
 print -r -- '#!/bin/sh
@@ -90,11 +90,24 @@ print -r -- '#!/bin/sh
 case "$2" in *.old) kill -TERM $PPID ;; esac' > "$tmp/bin/mv"
 chmod +x "$tmp/bin/mv"
 run_swap; code=$?
-check "killed mid-swap: exit non-zero" [ $code -ne 0 ]
-check "killed mid-swap: old app back in place" [ "$(cat "$(dest)/Contents/marker" 2>/dev/null)" = old ]
-check "killed mid-swap: no .old left" [ ! -e "$(dest).old" ]
-check "killed mid-swap: relaunched" grep -qx "open $(dest)" "$tmp/calls.log"
-check "killed mid-swap: relaunched once" [ "$(grep -c '^open ' "$tmp/calls.log")" -eq 1 ]
+check "killed mid-swap (TERM): exit non-zero" [ $code -ne 0 ]
+check "killed mid-swap (TERM): old app back in place" [ "$(cat "$(dest)/Contents/marker" 2>/dev/null)" = old ]
+check "killed mid-swap (TERM): no .old left" [ ! -e "$(dest).old" ]
+check "killed mid-swap (TERM): does not relaunch" [ "$(grep -c '^open ' "$tmp/calls.log")" -eq 0 ]
+rm -rf "$tmp"
+
+# 4b. SIGINT right after the old app was moved aside: puts the old app back and relaunches once.
+setup
+print -r -- '#!/bin/sh
+/bin/mv "$@"
+case "$2" in *.old) kill -INT $PPID ;; esac' > "$tmp/bin/mv"
+chmod +x "$tmp/bin/mv"
+run_swap; code=$?
+check "killed mid-swap (INT): exit non-zero" [ $code -ne 0 ]
+check "killed mid-swap (INT): old app back in place" [ "$(cat "$(dest)/Contents/marker" 2>/dev/null)" = old ]
+check "killed mid-swap (INT): no .old left" [ ! -e "$(dest).old" ]
+check "killed mid-swap (INT): relaunched" grep -qx "open $(dest)" "$tmp/calls.log"
+check "killed mid-swap (INT): relaunched once" [ "$(grep -c '^open ' "$tmp/calls.log")" -eq 1 ]
 rm -rf "$tmp"
 
 # 5. test_leftover_old_new_from_crash: an earlier run died between the two moves, leaving only .old and a

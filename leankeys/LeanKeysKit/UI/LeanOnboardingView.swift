@@ -9,10 +9,10 @@ import SwiftUI
 public struct LeanOnboardingView: View {
     enum Strings {
         static let title = "Chào mừng đến với LeanKeys"
-        static let message = "Bấm nút bên dưới, rồi bật công tắc cạnh LeanKeys trong Cài đặt hệ thống › Quyền riêng tư & Bảo mật › Trợ năng. Sau đó cứ thế gõ — LeanKeys tự chuyển Việt/Anh cho bạn."
+        static let message = "Bấm nút bên dưới, rồi bật công tắc cạnh LeanKeys trong Cài đặt hệ thống › Quyền riêng tư & Bảo mật › Trợ năng (trên macOS Tahoe 26, xác nhận bằng Touch ID hoặc mật khẩu nếu được hỏi)."
         static let returningTitle = "LeanKeys vừa được cập nhật"
         static let returningMessage = "macOS cần bạn cấp lại quyền Trợ năng. Bấm nút bên dưới, chọn LeanKeys trong danh sách, bấm \u{2212} để xoá, rồi bấm + và chọn lại LeanKeys trong thư mục Ứng dụng."
-        static let returningResetMessage = "Bấm nút bên dưới, rồi bật lại công tắc cạnh LeanKeys trong danh sách Trợ năng."
+        static let returningResetMessage = "Bấm nút bên dưới, rồi bật lại công tắc cạnh LeanKeys trong danh sách Trợ năng (xác nhận Touch ID/mật khẩu nếu macOS Tahoe 26 hỏi)."
         static let openSettings = "Cấp quyền Trợ năng"
         static let done = "Xong! Bạn có thể bắt đầu gõ."
 
@@ -28,23 +28,34 @@ public struct LeanOnboardingView: View {
     private let openSettings: () -> Void
     private let onDone: () -> Void
     private let wasTrusted: Bool
-    private let resetDone: Bool
+    private let performReset: ((@escaping (Bool) -> Void) -> Void)?
+    private let detectConflicts: () -> SystemConflictReport
+    private let openKeyboardSettings: () -> Void
 
     @State private var trusted = false
     @State private var finished = false
+    @State private var resetDone: Bool
+    @State private var resetStarted = false
 
     private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     /// `wasTrusted`: `ReturningUser.wasTrusted()`, read once when the window opens. `resetDone`: the stale
     /// Accessibility entry was reset with tccutil, so the copy asks the user only to switch LeanKeys back on.
+    /// `performReset`: optional async TCC reset triggered off the main thread on appear when `wasTrusted && !trusted`.
     public init(isTrusted: @escaping () -> Bool, openSettings: @escaping () -> Void, onDone: @escaping () -> Void,
-                wasTrusted: Bool = false, resetDone: Bool = false)
+                wasTrusted: Bool = false, resetDone: Bool = false,
+                performReset: ((@escaping (Bool) -> Void) -> Void)? = nil,
+                detectConflicts: @escaping () -> SystemConflictReport = SystemConflictDetector.detect,
+                openKeyboardSettings: @escaping () -> Void = SystemConflictDetector.openKeyboardSettings)
     {
         self.isTrusted = isTrusted
         self.openSettings = openSettings
         self.onDone = onDone
         self.wasTrusted = wasTrusted
-        self.resetDone = resetDone
+        self.performReset = performReset
+        self.detectConflicts = detectConflicts
+        self.openKeyboardSettings = openKeyboardSettings
+        _resetDone = State(initialValue: resetDone)
     }
 
     public var body: some View {
@@ -68,10 +79,21 @@ public struct LeanOnboardingView: View {
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)
             }
+            SystemConflictBannerView(
+                style: .banner,
+                detect: detectConflicts,
+                openKeyboardSettings: openKeyboardSettings
+            )
         }
         .padding(28)
-        .frame(width: 420)
-        .onAppear(perform: poll)
+        .frame(width: 440)
+        .onAppear {
+            poll()
+            if wasTrusted, !trusted, !resetDone, !resetStarted, let performReset {
+                resetStarted = true
+                performReset { ok in resetDone = ok }
+            }
+        }
         .onReceive(timer) { _ in poll() }
     }
 
