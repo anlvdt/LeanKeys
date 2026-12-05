@@ -61,30 +61,30 @@ public struct UndoLearningSection: View {
         DisclosureGroup(isExpanded: $isExpanded) {
             VStack(alignment: .leading, spacing: 0) {
                 toggleRow(Self.doubleKeyFixTitle, subtitle: Self.doubleKeyFixSubtitle, isOn: $model.doubleKeyFix)
-                Divider().padding(.leading, 12)
+                LeanDivider()
                 toggleRow(Self.learningTitle, subtitle: Self.learningSubtitle,
                           isOn: Binding(get: { model.learning }, set: { model.setLearning($0) }))
-                Divider().padding(.leading, 12)
+                LeanDivider()
                 toggleRow(Self.autoCapitalizeTitle, subtitle: Self.autoCapitalizeSubtitle, isOn: $model.autoCapitalize)
-                Divider().padding(.leading, 12)
+                LeanDivider()
                 toggleRow(Self.strayEnterTitle, subtitle: Self.strayEnterSubtitle, isOn: $model.strayEnter)
 
                 if model.learning || !model.rules.isEmpty {
-                    Divider().padding(.leading, 12)
+                    LeanDivider()
                     list(Self.listTitle, empty: Self.emptyText, items: model.rules.map(ListItem.rule), row: listRow)
                 }
                 if model.autoCapitalize || !model.names.isEmpty {
-                    Divider().padding(.leading, 12)
+                    LeanDivider()
                     list(Self.namesTitle, empty: Self.namesEmptyText, items: model.names, row: nameRow)
                 }
                 if Self.canRemoveAll(model) {
-                    Divider().padding(.leading, 12)
+                    LeanDivider()
                     HStack {
                         Button(Self.removeAllLabel) { confirmRemoveAll = true }
                             .controlSize(.small)
                         Spacer()
                     }
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, LeanMetrics.rowHorizontalPadding)
                     .padding(.vertical, 10)
                 }
             }
@@ -93,11 +93,17 @@ public struct UndoLearningSection: View {
             Text(Self.title)
                 .font(.system(size: 13, weight: .medium))
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, LeanMetrics.rowHorizontalPadding)
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color(NSColor.controlBackgroundColor).opacity(0.5)))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(NSColor.separatorColor).opacity(0.5), lineWidth: 0.5))
+        .background(
+            RoundedRectangle(cornerRadius: LeanMetrics.cardRadius, style: .continuous)
+                .fill(Color(NSColor.controlBackgroundColor).opacity(0.75))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: LeanMetrics.cardRadius, style: .continuous)
+                .stroke(Color.primary.opacity(0.085), lineWidth: 0.5)
+        )
         .sheet(isPresented: $showPinSheet) { pinSheet }
         .alert(Self.consentTitle, isPresented: Binding(get: { model.learningConsentPending },
                                                        set: { if !$0 { model.cancelLearningConsent() } })) {
@@ -136,12 +142,12 @@ public struct UndoLearningSection: View {
             Spacer()
             Toggle("", isOn: isOn)
                 .toggleStyle(.switch)
-                .controlSize(.mini)
+                .controlSize(.small)
                 .labelsHidden()
                 .accessibilityLabel(Text(title))
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
+        .padding(.horizontal, LeanMetrics.rowHorizontalPadding)
+        .padding(.vertical, LeanMetrics.rowVerticalPadding)
         .disabled(autoFixOff)
     }
 
@@ -260,7 +266,7 @@ public struct UndoLearningSection: View {
                 .frame(height: min(CGFloat(items.count) * Self.rowHeight, Self.maxListHeight))
             }
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, LeanMetrics.rowHorizontalPadding)
         .padding(.vertical, 10)
     }
 

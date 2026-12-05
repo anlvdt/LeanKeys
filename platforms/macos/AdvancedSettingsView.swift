@@ -281,9 +281,46 @@ struct LeanAppsSettingsView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            perAppSection
-            VStack(spacing: 0) {
+        VStack(alignment: .leading, spacing: LeanMetrics.sectionSpacing) {
+            LeanSection("Tuỳ chỉnh theo ứng dụng", trailing: {
+                Button {
+                    showAddApp = true
+                } label: {
+                    Label("Thêm", systemImage: "plus")
+                }
+                .controlSize(.small)
+                .help("Thêm ứng dụng")
+                .accessibilityLabel(Text("Thêm ứng dụng"))
+            }) {
+                if sortedProfiles.isEmpty {
+                    LeanRow {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("LeanKeys đã tự tối ưu cho hầu hết ứng dụng.")
+                                .font(.system(size: 13))
+                            Text("Chỉ thêm khi một ứng dụng bị mất dấu hoặc chậm.")
+                                .font(.system(size: 11))
+                                .foregroundColor(Color(NSColor.secondaryLabelColor))
+                        }
+                    }
+                } else {
+                    ForEach(Array(sortedProfiles.enumerated()), id: \.element.key) { index, entry in
+                        if index > 0 { LeanDivider() }
+                        LeanPerAppProfileRow(
+                            bundleId: entry.key,
+                            config: entry.value,
+                            onChange: { appState.perAppProfiles[entry.key] = $0 },
+                            onRemove: { appState.perAppProfiles.removeValue(forKey: entry.key) }
+                        )
+                    }
+                }
+            }
+            .sheet(isPresented: $showAddApp) {
+                AppPickerSheet(existingBundleIds: Set(appState.perAppProfiles.keys)) { bundleId in
+                    appState.perAppProfiles[bundleId] = PerAppConfig.fromDetected(bundleId: bundleId)
+                }
+            }
+
+            LeanSection("Đặc biệt") {
                 DisclosureGroup(isExpanded: $showSpecialApps) {
                     VStack(alignment: .leading, spacing: 12) {
                         TerminalVietnameseSection(onChange: { clearDetectionCache() })
@@ -293,77 +330,30 @@ struct LeanAppsSettingsView: View {
                 } label: {
                     HStack {
                         Text("Terminal & Điều khiển máy khác")
-                            .font(.system(size: 13, weight: .medium))
+                            .font(.system(size: 13))
                         Spacer()
                         if specialEnabledCount > 0 {
                             Text("\(specialEnabledCount) đang bật")
                                 .font(.system(size: 11))
                                 .foregroundColor(Color(NSColor.secondaryLabelColor))
+                                .monospacedDigit()
                         }
                     }
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
+                .padding(.horizontal, LeanMetrics.rowHorizontalPadding)
+                .padding(.vertical, LeanMetrics.rowVerticalPadding)
 
-                Divider().padding(.leading, 12)
-                SettingsToggleRow(
+                LeanDivider()
+
+                LeanToggleRow(
                     "Nhận phím khi máy khác điều khiển Mac này",
                     subtitle: "Session Tap cho RustDesk, AnyDesk, TeamViewer",
                     isOn: $appState.sessionTapMode
                 )
             }
-            .cardBackground()
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
-    }
-
-    private var perAppSection: some View {
-        VStack(spacing: 0) {
-            SettingsRow {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Tuỳ chỉnh theo ứng dụng").font(.system(size: 13, weight: .medium))
-                    Text("Chỉ thêm khi một ứng dụng bị mất dấu hoặc chậm")
-                        .font(.system(size: 11))
-                        .foregroundColor(Color(NSColor.secondaryLabelColor))
-                }
-                Spacer()
-                Button(action: { showAddApp = true }) {
-                    Image(systemName: "plus.circle.fill")
-                        .font(.system(size: 16))
-                        .foregroundColor(.accentColor)
-                }
-                .buttonStyle(.plain)
-                .help("Thêm ứng dụng")
-                .accessibilityLabel(Text("Thêm ứng dụng"))
-            }
-
-            if sortedProfiles.isEmpty {
-                Divider().padding(.leading, 12)
-                Text("LeanKeys đã tự tối ưu cho hầu hết ứng dụng.")
-                    .font(.system(size: 11.5))
-                    .foregroundColor(Color(NSColor.secondaryLabelColor))
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-
-            ForEach(sortedProfiles, id: \.key) { entry in
-                Divider().padding(.leading, 12)
-                LeanPerAppProfileRow(
-                    bundleId: entry.key,
-                    config: entry.value,
-                    onChange: { appState.perAppProfiles[entry.key] = $0 },
-                    onRemove: { appState.perAppProfiles.removeValue(forKey: entry.key) }
-                )
-            }
-        }
-        .cardBackground()
-        .sheet(isPresented: $showAddApp) {
-            AppPickerSheet(existingBundleIds: Set(appState.perAppProfiles.keys)) { bundleId in
-                appState.perAppProfiles[bundleId] = PerAppConfig.fromDetected(bundleId: bundleId)
-            }
-        }
+        .padding(.horizontal, LeanMetrics.pageHorizontalPadding)
+        .padding(.vertical, LeanMetrics.pageVerticalPadding)
     }
 
     private var sortedProfiles: [(key: String, value: PerAppConfig)] {
@@ -379,7 +369,7 @@ private struct LeanPerAppProfileRow: View {
     @State private var removeHovered = false
 
     var body: some View {
-        HStack(spacing: 8) {
+        LeanRow {
             AppIconView(bundleId: bundleId)
             Text(appName)
                 .font(.system(size: 12.5, weight: .medium))
@@ -394,21 +384,21 @@ private struct LeanPerAppProfileRow: View {
             }
             .labelsHidden()
             .controlSize(.small)
-            .frame(width: 88)
+            .frame(width: 86)
 
             Picker("Cách gửi phím", selection: injectionBinding) {
                 ForEach(InjectionOverride.allCases, id: \.rawValue) { Text($0.name).tag($0.rawValue) }
             }
             .labelsHidden()
             .controlSize(.small)
-            .frame(width: 100)
+            .frame(width: 98)
 
             Picker("Độ trễ", selection: delayBinding) {
                 ForEach(DelayPreset.allCases, id: \.rawValue) { Text($0.name).tag($0.rawValue) }
             }
             .labelsHidden()
             .controlSize(.small)
-            .frame(width: 82)
+            .frame(width: 78)
 
             Button(action: onRemove) {
                 Image(systemName: "xmark.circle.fill")
@@ -420,8 +410,6 @@ private struct LeanPerAppProfileRow: View {
             .help("Bỏ tuỳ chỉnh cho \(appName)")
             .accessibilityLabel(Text("Bỏ tuỳ chỉnh cho \(appName)"))
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
         .contextMenu {
             Button("Đặt lại mặc định") { onChange(PerAppConfig.fromDetected(bundleId: bundleId)) }
             Button("Bỏ tuỳ chỉnh", role: .destructive, action: onRemove)
@@ -465,41 +453,42 @@ struct LeanAdvancedSettingsView: View {
                 Text("Nâng cao").font(.system(size: 14, weight: .semibold))
                 Spacer()
                 Button("Xong") { dismiss() }
+                    .controlSize(.small)
                     .keyboardShortcut(.cancelAction)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            Divider()
+            .padding(.horizontal, LeanMetrics.pageHorizontalPadding)
+            .frame(height: 48)
+            Divider().opacity(0.75)
 
             ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: LeanMetrics.sectionSpacing) {
                     EngineSettingsSection(onEngineChanged: { RustBridge.clearBuffer() })
                     if SettingsLayout.showsGoNhanhOnlySettings(active: EngineRouter.shared.active) {
                         goNhanhOptionsSection
                     }
-                    VStack(spacing: 0) {
-                        SettingsToggleRow("Âm thanh khi chuyển Việt / Anh", isOn: $appState.soundEnabled)
+                    LeanCard {
+                        LeanToggleRow("Âm thanh khi chuyển Việt / Anh", isOn: $appState.soundEnabled)
                     }
-                    .cardBackground()
                     UndoLearningSection(model: .shared, autoFixOff: !appState.autoFix)
                     technicalSection
                     logSection
                 }
-                .padding(16)
+                .padding(.horizontal, LeanMetrics.pageHorizontalPadding)
+                .padding(.vertical, LeanMetrics.pageVerticalPadding)
             }
         }
     }
 
     private var goNhanhOptionsSection: some View {
-        VStack(spacing: 0) {
-            SettingsToggleRow(
+        LeanCard {
+            LeanToggleRow(
                 "Cho phép phụ âm ngoại",
                 subtitle: "z, w, j, f làm phụ âm đầu (Gõ Nhanh)",
                 isOn: $appState.allowForeignConsonants
             )
             if appState.currentMethod == .telex {
-                Divider().padding(.leading, 12)
-                SettingsToggleRow(
+                LeanDivider()
+                LeanToggleRow(
                     "Tự khôi phục tiếng Anh",
                     subtitle: appState.autoFix ? "Khôi phục từ tiếng Anh khi nhấn Space (Gõ Nhanh)" : "Đang tắt bởi Tự sửa khi gõ",
                     isOn: $appState.englishAutoRestore
@@ -507,29 +496,27 @@ struct LeanAdvancedSettingsView: View {
                 .disabled(!appState.autoFix)
             }
         }
-        .cardBackground()
     }
 
     private var technicalSection: some View {
-        VStack(spacing: 0) {
-            SettingsToggleRow(
+        LeanCard {
+            LeanToggleRow(
                 "Không theo dõi ô tìm kiếm Spotlight/Raycast",
                 subtitle: "Tiết kiệm CPU và bộ nhớ; gõ trong các ô đó có thể kém ổn định hơn",
                 isOn: $appState.disablePanelDetection
             )
-            Divider().padding(.horizontal, 14)
-            SettingsToggleRow(
+            LeanDivider()
+            LeanToggleRow(
                 "Mở lại LeanKeys khi đóng Cài đặt",
                 subtitle: "Giải phóng bộ nhớ mà cửa sổ Cài đặt đã dùng",
                 isOn: $appState.restartOnClose
             )
         }
-        .cardBackground()
     }
 
     private var logSection: some View {
-        VStack(spacing: 0) {
-            SettingsRow {
+        LeanCard {
+            LeanRow {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Nhật ký gỡ lỗi").font(.system(size: 13, weight: .medium))
                     Text(DebugLog.settingsSubtitle)
@@ -542,11 +529,10 @@ struct LeanAdvancedSettingsView: View {
                 LogToggleButton(isEnabled: $logEnabled)
             }
             if logEnabled {
-                Divider().padding(.leading, 12)
+                LeanDivider()
                 LogViewerSection()
             }
         }
-        .cardBackground()
     }
 }
 // LEANKEYS-HOOK-END

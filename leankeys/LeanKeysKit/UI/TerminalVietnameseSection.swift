@@ -98,7 +98,7 @@ struct VietnameseAppsCard: View {
             VStack(alignment: .leading, spacing: 0) {
                 Text(title)
                     .font(.system(size: 13, weight: .medium))
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, LeanMetrics.rowHorizontalPadding)
                     .padding(.top, 10)
                     .padding(.bottom, 4)
                 // The warning first: it is read before an app is switched on.
@@ -106,15 +106,21 @@ struct VietnameseAppsCard: View {
                     .font(.system(size: 11))
                     .foregroundColor(Color(NSColor.secondaryLabelColor))
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, LeanMetrics.rowHorizontalPadding)
                     .padding(.bottom, 6)
                 ForEach(Array(apps.enumerated()), id: \.element.bundleID) { index, app in
-                    if index > 0 { Divider().padding(.leading, 12) }
+                    if index > 0 { LeanDivider() }
                     row(app)
                 }
             }
-            .background(RoundedRectangle(cornerRadius: 10).fill(Color(NSColor.controlBackgroundColor).opacity(0.5)))
-            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(NSColor.separatorColor).opacity(0.5), lineWidth: 0.5))
+            .background(
+                RoundedRectangle(cornerRadius: LeanMetrics.cardRadius, style: .continuous)
+                    .fill(Color(NSColor.controlBackgroundColor).opacity(0.75))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: LeanMetrics.cardRadius, style: .continuous)
+                    .stroke(Color.primary.opacity(0.085), lineWidth: 0.5)
+            )
         }
     }
 
@@ -130,11 +136,11 @@ struct VietnameseAppsCard: View {
                     onChange()
                 }))
                 .toggleStyle(.switch)
-                .controlSize(.mini)
+                .controlSize(.small)
                 .labelsHidden()
                 .accessibilityLabel(Text("\(title): \(app.name)"))
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
+        .padding(.horizontal, LeanMetrics.rowHorizontalPadding)
+        .padding(.vertical, 7)
     }
 }

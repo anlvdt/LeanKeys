@@ -17,16 +17,18 @@ public struct PinnedWordsSection: View {
     }
 
     public var body: some View {
-        VStack(spacing: 0) {
+        LeanCard {
             HStack(spacing: 8) {
                 TextField(Self.placeholder, text: $inputText)
                     .textFieldStyle(.roundedBorder)
                     .font(.system(size: 12.5))
                     .onSubmit(addWords)
                 Button(Self.addButtonTitle, action: addWords)
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
                     .disabled(inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, LeanMetrics.rowHorizontalPadding)
             .padding(.vertical, 10)
 
             if let feedback {
@@ -36,11 +38,11 @@ public struct PinnedWordsSection: View {
                         .foregroundColor(Color(NSColor.secondaryLabelColor))
                     Spacer()
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, LeanMetrics.rowHorizontalPadding)
                 .padding(.bottom, 8)
             }
 
-            Divider()
+            Divider().opacity(0.65)
 
             if model.pinnedWords.isEmpty {
                 VStack(spacing: 6) {
@@ -69,7 +71,7 @@ public struct PinnedWordsSection: View {
                                 feedback = nil
                             } label: {
                                 Image(systemName: "xmark.circle.fill")
-                                    .font(.system(size: 12))
+                                    .font(.system(size: 12.5))
                                     .foregroundColor(Color(NSColor.tertiaryLabelColor))
                             }
                             .buttonStyle(.borderless)

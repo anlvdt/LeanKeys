@@ -315,7 +315,7 @@ class MenuBarController: NSObject, NSWindowDelegate {
             let isSecureInputBlocked = appState.shouldShowSecureInputWarning
             if isSecureInputBlocked {
                 MenuBarIconAnimator.prepare(button) // LEANKEYS-HOOK: menubar-popover
-                button.image = secureInputIcon
+                button.image = cachedSecureStatusIcon() // LEANKEYS-HOOK: menubar-popover
                 button.setAccessibilityLabel(StatusItemAccessibility.label(blocked: true, iconText: "")) // LEANKEYS-HOOK: copy
             } else {
                 let observer = InputSourceObserver.shared
@@ -326,8 +326,9 @@ class MenuBarController: NSObject, NSWindowDelegate {
                     // Non-ABC keyboard: show input source character
                     observer.currentDisplayChar
                 }
+                let active = observer.isAllowedInputSource && appState.isEnabled // LEANKEYS-HOOK: menubar-popover
                 MenuBarIconAnimator.prepare(button) // LEANKEYS-HOOK: menubar-popover
-                button.image = cachedStatusIcon(text: text) // LEANKEYS-HOOK: menubar-popover
+                button.image = cachedStatusIcon(text: text, active: active) // LEANKEYS-HOOK: menubar-popover
                 button.setAccessibilityLabel(StatusItemAccessibility.label(blocked: false, iconText: text)) // LEANKEYS-HOOK: copy
             }
             // LEANKEYS-HOOK: menubar-popover (native NSMenu rebuilds live on open)
@@ -417,11 +418,20 @@ class MenuBarController: NSObject, NSWindowDelegate {
     }
     // LEANKEYS-HOOK-END
     // LEANKEYS-HOOK-BEGIN: menubar-popover
-    /// Reuses rendered template NSImages for "V", "E", and other status glyphs instead of redrawing on every toggle.
-    private func cachedStatusIcon(text: String) -> NSImage {
-        if let cached = cachedStatusIcons[text] { return cached }
-        let image = createStatusIcon(text: text)
-        if cachedStatusIcons.count < 16 { cachedStatusIcons[text] = image }
+    /// Reuses rendered template NSImages for active "V", passive "E", non-ABC layouts, and Secure Input lock.
+    private func cachedStatusIcon(text: String, active: Bool) -> NSImage {
+        let key = "\(active ? "1" : "0"):\(text)"
+        if let cached = cachedStatusIcons[key] { return cached }
+        let image = MenuBarStatusIcon.image(text: text, active: active)
+        if cachedStatusIcons.count < 24 { cachedStatusIcons[key] = image }
+        return image
+    }
+
+    private func cachedSecureStatusIcon() -> NSImage {
+        let key = "__lock__"
+        if let cached = cachedStatusIcons[key] { return cached }
+        let image = MenuBarStatusIcon.secureInputImage()
+        cachedStatusIcons[key] = image
         return image
     }
 
@@ -614,18 +624,18 @@ class MenuBarController: NSObject, NSWindowDelegate {
             controller.view.layer?.backgroundColor = .clear
             let window = NSWindow(contentViewController: controller)
             window.title = "Cài đặt \(AppMetadata.name)" // LEANKEYS-HOOK: copy
-            window.styleMask = NSWindow.StyleMask([.titled, .closable, .miniaturizable, .resizable]) // LEANKEYS-HOOK: settings-engine
+            window.styleMask = NSWindow.StyleMask([.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]) // LEANKEYS-HOOK: settings-engine
             window.standardWindowButton(.zoomButton)?.isHidden = true
-            window.minSize = NSSize(width: 500, height: 420) // LEANKEYS-HOOK: settings-engine
-            window.setContentSize(NSSize(width: 520, height: 460)) // LEANKEYS-HOOK: settings-engine
+            window.minSize = NSSize(width: 520, height: 450) // LEANKEYS-HOOK: settings-engine
+            window.setContentSize(NSSize(width: 540, height: 500)) // LEANKEYS-HOOK: settings-engine
             window.center()
             window.isReleasedWhenClosed = false
-            window.titlebarAppearsTransparent = false // LEANKEYS-HOOK: settings-engine
-            window.titleVisibility = .visible // LEANKEYS-HOOK: settings-engine
+            window.titlebarAppearsTransparent = true // LEANKEYS-HOOK: settings-engine
+            window.titleVisibility = .hidden // LEANKEYS-HOOK: settings-engine
             window.backgroundColor = .windowBackgroundColor // LEANKEYS-HOOK: settings-engine
             window.isOpaque = true // LEANKEYS-HOOK: settings-engine
             window.hasShadow = true
-            window.isMovableByWindowBackground = false // LEANKEYS-HOOK: settings-engine
+            window.isMovableByWindowBackground = true // LEANKEYS-HOOK: settings-engine
             window.delegate = self
             settingsWindow = window
         }

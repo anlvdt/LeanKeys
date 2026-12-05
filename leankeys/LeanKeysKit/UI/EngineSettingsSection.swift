@@ -130,9 +130,9 @@ public struct EngineSettingsSection: View {
                         }
                     }
                     .toggleStyle(.switch)
-                    .controlSize(.mini)
+                    .controlSize(.small)
                 }
-                Divider().padding(.vertical, 4)
+                LeanDivider()
                 Toggle(isOn: $model.advancedTelex) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Telex nâng cao (kiểu Laban Key)").font(.system(size: 13))
@@ -143,7 +143,7 @@ public struct EngineSettingsSection: View {
                     }
                 }
                 .toggleStyle(.switch)
-                .controlSize(.mini)
+                .controlSize(.small)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, 8)
@@ -151,10 +151,16 @@ public struct EngineSettingsSection: View {
             Text(Self.title).font(.system(size: 13, weight: .medium))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 12)
+        .padding(.horizontal, LeanMetrics.rowHorizontalPadding)
         .padding(.vertical, 10)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color(NSColor.controlBackgroundColor).opacity(0.5)))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(NSColor.separatorColor).opacity(0.5), lineWidth: 0.5))
+        .background(
+            RoundedRectangle(cornerRadius: LeanMetrics.cardRadius, style: .continuous)
+                .fill(Color(NSColor.controlBackgroundColor).opacity(0.75))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: LeanMetrics.cardRadius, style: .continuous)
+                .stroke(Color.primary.opacity(0.085), lineWidth: 0.5)
+        )
         .onAppear { model.refresh() }
     }
 }

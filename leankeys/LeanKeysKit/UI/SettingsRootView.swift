@@ -38,8 +38,8 @@ public enum SettingsSecondaryAction: Equatable {
     case openAbout
 }
 
-/// Compact 3-tab macOS Preferences window: top icon+label tab bar, native content area, and a quiet footer
-/// holding version/update status, `Nâng cao…` sheet trigger, and `ⓘ` About popover.
+/// Compact 3-tab macOS Preferences window: unified transparent-titlebar tab strip, native content surface,
+/// and a quiet 40pt footer holding app badge/version, `Nâng cao…` sheet trigger, and `ⓘ` About popover.
 public struct SettingsRootView: View {
     private let logo: NSImage
     private let name: String
@@ -53,6 +53,7 @@ public struct SettingsRootView: View {
     @State private var selected: SettingsPage = .typing
     @State private var showAdvanced = false
     @State private var showAbout = false
+    @State private var aboutHovered = false
 
     public init(
         logo: NSImage,
@@ -83,18 +84,18 @@ public struct SettingsRootView: View {
     public var body: some View {
         VStack(spacing: 0) {
             topTabBar
-            Divider()
+            Divider().opacity(0.75)
 
             Group {
                 if selected == .snippets {
                     pageViews[.snippets, default: AnyView(EmptyView())]
                 } else {
                     ScrollView(showsIndicators: false) {
-                        VStack(alignment: .leading, spacing: 12) {
+                        VStack(alignment: .leading, spacing: LeanMetrics.sectionSpacing) {
                             if selected == .typing {
                                 SystemConflictBannerView(style: .banner)
-                                    .padding(.horizontal, 16)
-                                    .padding(.top, 12)
+                                    .padding(.horizontal, LeanMetrics.pageHorizontalPadding)
+                                    .padding(.top, 14)
                             }
                             pageViews[selected, default: AnyView(EmptyView())]
                         }
@@ -105,13 +106,18 @@ public struct SettingsRootView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color(NSColor.windowBackgroundColor))
 
-            Divider()
+            Divider().opacity(0.75)
             footerBar
         }
-        .frame(minWidth: 500, idealWidth: 520, minHeight: 420, idealHeight: 460)
+        .frame(
+            minWidth: LeanMetrics.windowMinWidth,
+            idealWidth: LeanMetrics.windowWidth,
+            minHeight: LeanMetrics.windowMinHeight,
+            idealHeight: LeanMetrics.windowHeight
+        )
         .sheet(isPresented: $showAdvanced) {
             advanced
-                .frame(width: 480, height: 460)
+                .frame(width: LeanMetrics.advancedSheetWidth, height: LeanMetrics.advancedSheetHeight)
         }
         .onReceive(requests) { action in
             switch action {
@@ -126,7 +132,7 @@ public struct SettingsRootView: View {
     }
 
     private var topTabBar: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 8) {
             ForEach(SettingsPage.allCases, id: \.self) { page in
                 TopTabButton(
                     title: page.title,
@@ -137,9 +143,8 @@ public struct SettingsRootView: View {
                 }
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
         .frame(maxWidth: .infinity)
+        .frame(height: 56)
         .background(Color(NSColor.windowBackgroundColor))
     }
 
@@ -147,11 +152,13 @@ public struct SettingsRootView: View {
         HStack(spacing: 8) {
             Image(nsImage: logo)
                 .resizable()
-                .frame(width: 16, height: 16)
+                .interpolation(.high)
+                .frame(width: 18, height: 18)
+                .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
                 .accessibilityHidden(true)
             Text(name)
-                .font(.system(size: 11.5, weight: .medium))
-                .foregroundColor(Color(NSColor.secondaryLabelColor))
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundColor(Color(NSColor.labelColor).opacity(0.85))
             badge
             Spacer()
             Button("Nâng cao…") { showAdvanced = true }
@@ -160,18 +167,23 @@ public struct SettingsRootView: View {
                 showAbout.toggle()
             } label: {
                 Image(systemName: "info.circle")
-                    .font(.system(size: 13))
+                    .font(.system(size: 13.5))
                     .foregroundColor(Color(NSColor.secondaryLabelColor))
+                    .frame(width: 24, height: 24)
+                    .background(
+                        Circle().fill(aboutHovered ? Color.primary.opacity(0.06) : Color.clear)
+                    )
             }
             .buttonStyle(.borderless)
+            .onHover { aboutHovered = $0 }
             .help("Giới thiệu \(name)")
             .accessibilityLabel(Text("Giới thiệu \(name)"))
             .popover(isPresented: $showAbout, arrowEdge: .top) {
                 about
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 9)
+        .padding(.horizontal, LeanMetrics.pageHorizontalPadding)
+        .frame(height: 40)
         .background(Color(NSColor.windowBackgroundColor))
     }
 }
@@ -187,21 +199,24 @@ private struct TopTabButton: View {
         Button(action: action) {
             VStack(spacing: 3) {
                 Image(systemName: symbol)
-                    .font(.system(size: 15, weight: isSelected ? .semibold : .regular))
+                    .font(.system(size: 15.5, weight: isSelected ? .semibold : .regular))
                 Text(title)
                     .font(.system(size: 11, weight: isSelected ? .medium : .regular))
             }
             .foregroundColor(isSelected ? .accentColor : Color(NSColor.secondaryLabelColor))
-            .frame(minWidth: 74)
-            .padding(.horizontal, 10)
+            .frame(width: 76)
             .padding(.vertical, 6)
             .background(
-                RoundedRectangle(cornerRadius: 8)
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .fill(isSelected
-                        ? Color.accentColor.opacity(0.13)
-                        : (hovered ? Color(NSColor.controlBackgroundColor).opacity(0.6) : Color.clear))
+                        ? Color.primary.opacity(0.075)
+                        : (hovered ? Color.primary.opacity(0.04) : Color.clear))
             )
-            .contentShape(RoundedRectangle(cornerRadius: 8))
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .stroke(isSelected ? Color.primary.opacity(0.08) : Color.clear, lineWidth: 0.5)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
         .buttonStyle(.plain)
         .onHover { hovered = $0 }

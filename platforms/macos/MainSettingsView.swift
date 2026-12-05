@@ -1958,39 +1958,58 @@ struct LeanTypingSettingsView: View {
     @State private var isRecordingRestoreShortcut = false
 
     var body: some View {
-        Form {
+        VStack(alignment: .leading, spacing: LeanMetrics.sectionSpacing) {
             if appState.shouldShowSecureInputWarning {
-                Section {
-                    StatusCard(snapshot: appState.leanStatusSnapshot)
-                }
+                StatusCard(snapshot: appState.leanStatusSnapshot)
             }
 
-            Section("Gõ tiếng Việt") {
-                Picker("Kiểu gõ", selection: $appState.currentMethod) {
-                    ForEach(InputMode.allCases, id: \.self) { Text($0.name).tag($0) }
+            LeanSection("Gõ tiếng Việt") {
+                LeanRow {
+                    Text("Kiểu gõ")
+                        .font(.system(size: 13))
+                    Spacer()
+                    Picker("Kiểu gõ", selection: $appState.currentMethod) {
+                        ForEach(InputMode.allCases, id: \.self) { Text($0.name).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
                 }
-                .pickerStyle(.segmented)
 
-                Picker("Đặt dấu", selection: $appState.modernTone) {
-                    Text("Kiểu mới (oà)").tag(true)
-                    Text("Kiểu cũ (òa)").tag(false)
+                LeanDivider()
+
+                LeanRow {
+                    Text("Đặt dấu")
+                        .font(.system(size: 13))
+                    Spacer()
+                    Picker("Đặt dấu", selection: $appState.modernTone) {
+                        Text("Mới (oà)").tag(true)
+                        Text("Cũ (òa)").tag(false)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
                 }
-                .pickerStyle(.segmented)
 
                 if appState.currentMethod == .telex {
-                    Toggle("Gõ W thành Ư", isOn: $appState.autoWShortcut)
-                    Toggle("Gõ [ ] thành Ơ Ư", isOn: $appState.bracketShortcut)
+                    LeanDivider()
+                    LeanToggleRow("Gõ W thành Ư", isOn: $appState.autoWShortcut)
+                    LeanDivider()
+                    LeanToggleRow("Gõ [ ] thành Ơ Ư", isOn: $appState.bracketShortcut)
                 }
             }
 
-            Section("Phím tắt") {
-                ShortcutRecorderRow(
+            LeanSection("Phím tắt") {
+                LeanShortcutRecorderRow(
                     shortcut: $appState.toggleShortcut,
                     isRecording: $isRecordingShortcut,
                     title: "Chuyển Việt / Anh",
                     subtitle: "Bấm để đổi phím tắt"
                 )
-                ShortcutRecorderRow(
+
+                LeanDivider()
+
+                LeanShortcutRecorderRow(
                     shortcut: $appState.secondaryToggleShortcut,
                     isRecording: $isRecordingSecondaryShortcut,
                     title: "Phím tắt phụ",
@@ -1998,25 +2017,163 @@ struct LeanTypingSettingsView: View {
                     isEnabled: $appState.secondaryToggleShortcutEnabled,
                     duplicateOf: appState.toggleShortcut
                 )
+
                 if SettingsLayout.showsRestoreShortcut(active: EngineRouter.shared.active) {
-                    RestoreShortcutRecorderRow(
+                    LeanDivider()
+                    LeanShortcutRecorderRow(
                         shortcut: $appState.restoreShortcut,
+                        isRecording: $isRecordingRestoreShortcut,
+                        title: SettingsLayout.restoreRowTitle(active: EngineRouter.shared.active),
+                        subtitle: SettingsLayout.restoreRowSubtitle(active: EngineRouter.shared.active),
                         isEnabled: $appState.restoreShortcutEnabled,
-                        isRecording: $isRecordingRestoreShortcut
+                        restoreMode: true
                     )
                 }
             }
 
-            Section("Hệ thống") {
-                Toggle("Nhớ Việt / Anh theo từng ứng dụng", isOn: $appState.perAppModeEnabled)
-                Toggle("Mở LeanKeys khi đăng nhập", isOn: Binding(
-                    get: { appState.isLaunchAtLoginEnabled },
-                    set: { appState.toggleLaunchAtLogin($0) }
-                ))
+            LeanSection("Hệ thống") {
+                LeanToggleRow("Nhớ Việt / Anh theo từng ứng dụng", isOn: $appState.perAppModeEnabled)
+                LeanDivider()
+                LeanToggleRow(
+                    "Mở LeanKeys khi đăng nhập",
+                    isOn: Binding(
+                        get: { appState.isLaunchAtLoginEnabled },
+                        set: { appState.toggleLaunchAtLogin($0) }
+                    )
+                )
             }
         }
-        .formStyle(.grouped)
-        .scrollDisabled(true)
+        .padding(.horizontal, LeanMetrics.pageHorizontalPadding)
+        .padding(.vertical, LeanMetrics.pageVerticalPadding)
+    }
+}
+
+private struct LeanShortcutRecorderRow: View {
+    @Binding var shortcut: KeyboardShortcut
+    @Binding var isRecording: Bool
+    let title: String
+    let subtitle: String
+    var isEnabled: Binding<Bool>?
+    var duplicateOf: KeyboardShortcut?
+    var restoreMode = false
+
+    @State private var hovered = false
+    @State private var recordedObserver: NSObjectProtocol?
+    @State private var cancelledObserver: NSObjectProtocol?
+    @State private var windowObserver: NSObjectProtocol?
+
+    private var enabled: Bool { isEnabled?.wrappedValue ?? true }
+
+    private var conflictMessage: String? {
+        guard !restoreMode else { return nil }
+        if let other = duplicateOf, other == shortcut {
+            return "Trùng với phím tắt chuyển Việt / Anh chính"
+        }
+        if systemShortcuts.contains(shortcut.displayParts.joined()) {
+            return "Phím tắt này có thể xung đột với hệ thống"
+        }
+        return nil
+    }
+
+    var body: some View {
+        LeanRow {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.system(size: 13))
+                Text(subtitle)
+                    .font(.system(size: 11))
+                    .foregroundColor(Color(NSColor.secondaryLabelColor))
+                if let conflictMessage {
+                    Text(conflictMessage)
+                        .font(.system(size: 11))
+                        .foregroundColor(.orange)
+                }
+            }
+            Spacer()
+            HStack(spacing: 8) {
+                shortcutDisplay
+                if let isEnabled {
+                    Toggle(title, isOn: isEnabled)
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                        .labelsHidden()
+                }
+            }
+        }
+        .background((hovered || isRecording) ? Color.primary.opacity(0.04) : .clear)
+        .contentShape(Rectangle())
+        .onHover { hovered = enabled && $0 }
+        .onTapGesture {
+            guard enabled else { return }
+            isRecording ? stopRecording() : startRecording()
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityAction(named: Text("Đổi phím tắt")) {
+            guard enabled else { return }
+            isRecording ? stopRecording() : startRecording()
+        }
+        .onDisappear { stopRecording() }
+        .onChange(of: enabled) { _ in
+            if isRecording { stopRecording() }
+        }
+    }
+
+    private var shortcutDisplay: some View {
+        HStack(spacing: 4) {
+            if isRecording {
+                Text(restoreMode ? "Bấm phím mới…" : "Bấm phím mới… (Esc: huỷ)")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor(.accentColor)
+                    .padding(.horizontal, 7)
+                    .frame(height: 22)
+                    .background(
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .stroke(Color.accentColor, lineWidth: 1)
+                    )
+            } else {
+                ForEach(shortcut.displayParts, id: \.self) { LeanKeyCap(text: $0) }
+                if let conflictMessage {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 12))
+                        .foregroundColor(.orange)
+                        .help(conflictMessage)
+                        .accessibilityLabel(Text(conflictMessage))
+                }
+            }
+        }
+        .opacity(enabled ? 1.0 : 0.45)
+    }
+
+    private func startRecording() {
+        isRecording = true
+        recordedObserver = NotificationCenter.default.addObserver(forName: .shortcutRecorded, object: nil, queue: .main) { notification in
+            if let captured = notification.object as? KeyboardShortcut {
+                shortcut = captured
+            }
+            stopRecording()
+        }
+        cancelledObserver = NotificationCenter.default.addObserver(forName: .shortcutRecordingCancelled, object: nil, queue: .main) { _ in
+            stopRecording()
+        }
+        windowObserver = NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: nil, queue: .main) { _ in
+            stopRecording()
+        }
+        if restoreMode {
+            startRestoreShortcutRecording()
+        } else {
+            startShortcutRecording()
+        }
+    }
+
+    private func stopRecording() {
+        stopShortcutRecording()
+        [recordedObserver, cancelledObserver, windowObserver].compactMap { $0 }.forEach {
+            NotificationCenter.default.removeObserver($0)
+        }
+        recordedObserver = nil
+        cancelledObserver = nil
+        windowObserver = nil
+        isRecording = false
     }
 }
 
@@ -2037,17 +2194,14 @@ struct InlineSnippetsView: View {
     private var canSave: Bool { !formKey.isEmpty && !formValue.isEmpty }
 
     var body: some View {
-        VStack(spacing: 0) {
+        VStack(spacing: 12) {
             Picker("", selection: $segment) {
                 Text("Bảng gõ tắt (\(appState.shortcuts.count))").tag(Segment.shortcuts)
                 Text("Từ giữ nguyên (\(undoLearning.pinnedWords.count))").tag(Segment.pinned)
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-
-            Divider()
+            .monospacedDigit()
 
             if segment == .shortcuts {
                 shortcutsWorkspace
@@ -2055,30 +2209,37 @@ struct InlineSnippetsView: View {
                 PinnedWordsSection(model: undoLearning)
             }
         }
+        .padding(.horizontal, LeanMetrics.pageHorizontalPadding)
+        .padding(.vertical, LeanMetrics.pageVerticalPadding)
     }
 
     private var shortcutsWorkspace: some View {
-        VStack(spacing: 0) {
+        LeanCard {
             HStack(spacing: 8) {
                 TextField("Viết tắt (vd: vn)", text: $formKey)
                     .textFieldStyle(.roundedBorder)
+                    .font(.system(size: 12.5))
                     .frame(width: 112)
                 Image(systemName: "arrow.right")
                     .font(.system(size: 11))
                     .foregroundColor(Color(NSColor.tertiaryLabelColor))
                 TextField("Nội dung thay thế (vd: Việt Nam)", text: $formValue)
                     .textFieldStyle(.roundedBorder)
+                    .font(.system(size: 12.5))
                     .onSubmit { if canSave { saveForm() } }
                 if isEditing {
                     Button("Huỷ") { clearForm() }
+                        .controlSize(.small)
                 }
                 Button(isEditing ? "Lưu" : "Thêm") { saveForm() }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
                     .disabled(!canSave)
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, LeanMetrics.rowHorizontalPadding)
             .padding(.vertical, 10)
 
-            Divider()
+            Divider().opacity(0.65)
 
             if appState.shortcuts.isEmpty {
                 VStack(spacing: 6) {
@@ -2140,9 +2301,9 @@ struct InlineSnippetsView: View {
                 }
             }
 
-            Divider()
+            Divider().opacity(0.65)
 
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
                 Button("Nhập…") { importShortcuts() }
                     .controlSize(.small)
                 Button("Xuất…") { exportShortcuts() }
@@ -2152,8 +2313,9 @@ struct InlineSnippetsView: View {
                 Text("\(appState.shortcuts.filter(\.isEnabled).count)/\(appState.shortcuts.count) đang bật")
                     .font(.system(size: 11))
                     .foregroundColor(Color(NSColor.secondaryLabelColor))
+                    .monospacedDigit()
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, LeanMetrics.rowHorizontalPadding)
             .padding(.vertical, 8)
         }
     }
@@ -2223,18 +2385,80 @@ struct InlineSnippetsView: View {
     }
 }
 
+private struct LeanFooterUpdateBadge: View {
+    @ObservedObject private var updateManager = UpdateManager.shared
+    @State private var hovered = false
+
+    private var helpText: String {
+        if updateManager.isReadyToInstall { return "Cài bản mới và mở lại" }
+        if updateManager.isChecking { return "Đang kiểm tra cập nhật…" }
+        if case .downloading = updateManager.state { return "Đang tải bản cập nhật…" }
+        return "Bấm để kiểm tra cập nhật"
+    }
+
+    var body: some View {
+        Button {
+            if updateManager.isReadyToInstall {
+                updateManager.restartToUpdate()
+            } else {
+                updateManager.checkForUpdatesManually()
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Text("v\(AppMetadata.version)")
+                    .monospacedDigit()
+                if updateManager.isChecking {
+                    Image(systemName: "arrow.triangle.2.circlepath")
+                        .font(.system(size: 10))
+                } else if updateManager.isReadyToInstall {
+                    Image(systemName: "arrow.uturn.forward.circle.fill")
+                        .font(.system(size: 11))
+                        .foregroundColor(.orange)
+                    Text("Cài bản mới")
+                        .fontWeight(.medium)
+                } else if updateManager.updateAvailable {
+                    Image(systemName: "arrow.down.circle.fill")
+                        .font(.system(size: 11))
+                        .foregroundColor(.blue)
+                    Text("Có bản mới")
+                } else if case .upToDate = updateManager.state {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 10.5))
+                        .foregroundColor(.green)
+                    Text("Mới nhất")
+                }
+            }
+            .font(.system(size: 11))
+            .foregroundColor(Color(NSColor.secondaryLabelColor))
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
+            .background(Capsule().fill(hovered ? Color.primary.opacity(0.06) : Color.primary.opacity(0.03)))
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
+        .help(helpText)
+    }
+}
+
 struct LeanAboutPopoverView: View {
     var body: some View {
         VStack(spacing: 12) {
-            VStack(spacing: 5) {
-                Image(nsImage: AppMetadata.logo).resizable().frame(width: 48, height: 48)
-                Text(AppMetadata.name).font(.system(size: 16, weight: .bold))
+            VStack(spacing: 6) {
+                Image(nsImage: AppMetadata.logo)
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: 56, height: 56)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .shadow(color: .black.opacity(0.18), radius: 6, x: 0, y: 2)
+                Text(AppMetadata.name)
+                    .font(.system(size: 16, weight: .bold))
                 Text(AppMetadata.tagline)
                     .font(.system(size: 12))
                     .foregroundColor(Color(NSColor.secondaryLabelColor))
                 Text("Phiên bản \(AppMetadata.version)")
                     .font(.system(size: 11))
                     .foregroundColor(Color(NSColor.secondaryLabelColor))
+                    .monospacedDigit()
             }
             HStack(spacing: 10) {
                 AboutLink(icon: "ant", title: "Báo lỗi", url: AppMetadata.issuesURL)
@@ -2253,7 +2477,7 @@ enum LeanSettingsWindow {
             logo: AppMetadata.logo,
             name: AppMetadata.name,
             version: AppMetadata.version,
-            badge: AnyView(UpdateBadgeView()),
+            badge: AnyView(LeanFooterUpdateBadge()),
             typing: AnyView(LeanTypingSettingsView(appState: .shared)),
             snippets: AnyView(InlineSnippetsView(appState: .shared)),
             apps: AnyView(LeanAppsSettingsView(appState: .shared)),
