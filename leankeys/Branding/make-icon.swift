@@ -1,7 +1,8 @@
-// Draws LeanKeys' app icon (an anodized squircle keycap housing with a pearl "L" + teal circumflex "ˆ")
-// and writes AppIcon.icns next to this file.
+// Draws LeanKeys' app icon (a light squircle key with a deep blue "ê") and writes AppIcon.icns next to this file,
+// plus assets/leankeys-logo.png (256 px) for the README.
 // Run from anywhere: swift leankeys/Branding/make-icon.swift
 import AppKit
+import CoreText
 import Foundation
 
 let here = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
@@ -43,48 +44,6 @@ func squirclePath(in rect: NSRect, exponent: CGFloat = 5.0) -> NSBezierPath {
     return path
 }
 
-func strokeGradientRim(_ path: NSBezierPath, lineWidth: CGFloat, topAlpha: CGFloat, bottomAlpha: CGFloat) {
-    NSGraphicsContext.saveGraphicsState()
-    let stroked = path.copy() as! NSBezierPath
-    stroked.lineWidth = lineWidth
-    let cgPath = stroked.cgPath.copy(
-        strokingWithWidth: lineWidth,
-        lineCap: .round,
-        lineJoin: .round,
-        miterLimit: 4
-    )
-    let rimPath = NSBezierPath()
-    rimPath.appendRect(NSRect(x: -2000, y: -2000, width: 4000, height: 4000))
-    let ctx = NSGraphicsContext.current!.cgContext
-    ctx.addPath(cgPath)
-    ctx.clip()
-    let grad = NSGradient(
-        starting: NSColor(white: 1, alpha: topAlpha),
-        ending: NSColor(white: 1, alpha: bottomAlpha)
-    )!
-    grad.draw(in: path.bounds.insetBy(dx: -lineWidth, dy: -lineWidth), angle: -90)
-    NSGraphicsContext.restoreGraphicsState()
-}
-
-private extension NSBezierPath {
-    var cgPath: CGPath {
-        let path = CGMutablePath()
-        var points = [NSPoint](repeating: .zero, count: 3)
-        for i in 0..<elementCount {
-            switch element(at: i, associatedPoints: &points) {
-            case .moveTo: path.move(to: points[0])
-            case .lineTo: path.addLine(to: points[0])
-            case .curveTo: path.addCurve(to: points[2], control1: points[0], control2: points[1])
-            case .cubicCurveTo: path.addCurve(to: points[2], control1: points[0], control2: points[1])
-            case .quadraticCurveTo: path.addQuadCurve(to: points[1], control: points[0])
-            case .closePath: path.closeSubpath()
-            @unknown default: break
-            }
-        }
-        return path
-    }
-}
-
 /// Draws at an exact pixel size; lockFocus on an NSImage would render at the screen's scale instead.
 func render(_ px: Int) throws -> Data {
     guard let rep = NSBitmapImageRep(
@@ -106,154 +65,53 @@ func render(_ px: Int) throws -> Data {
     NSGraphicsContext.current = ctx
     let s = CGFloat(px) / 1024.0
 
-    // 1. Standard macOS 824x824 squircle body with soft grounded drop shadow.
+    // 1. Standard macOS 824x824 squircle body with a soft grounded shadow.
     let bodyRect = NSRect(x: 100 * s, y: 100 * s, width: 824 * s, height: 824 * s)
     let bodyPath = squirclePath(in: bodyRect, exponent: 5.0)
 
     NSGraphicsContext.saveGraphicsState()
     let dropShadow = NSShadow()
-    dropShadow.shadowColor = color(0x000000, alpha: 0.30)
-    dropShadow.shadowOffset = NSSize(width: 0, height: -14 * s)
-    dropShadow.shadowBlurRadius = 24 * s
+    dropShadow.shadowColor = color(0x000000, alpha: 0.22)
+    dropShadow.shadowOffset = NSSize(width: 0, height: -12 * s)
+    dropShadow.shadowBlurRadius = 22 * s
     dropShadow.set()
-    color(0x0D1119).setFill()
+    color(0xFFFFFF).setFill()
     bodyPath.fill()
     NSGraphicsContext.restoreGraphicsState()
 
-    // 2. Anodized slate housing gradient + subtle overhead radial studio light.
-    NSGradient(
-        colorsAndLocations:
-        (color(0x252D3E), 0.0),
-        (color(0x161C28), 0.52),
-        (color(0x0D1119), 1.0)
-    )!.draw(in: bodyPath, angle: -90)
+    // 2. Light key face: white to a faint cool grey, with a hairline edge so it holds on white backgrounds.
+    NSGradient(starting: color(0xFFFFFF), ending: color(0xE9EEF5))!.draw(in: bodyPath, angle: -90)
+    let edge = squirclePath(in: bodyRect.insetBy(dx: 2 * s, dy: 2 * s), exponent: 5.0)
+    edge.lineWidth = max(0.6, 4 * s)
+    color(0x000000, alpha: 0.08).setStroke()
+    edge.stroke()
 
-    NSGraphicsContext.saveGraphicsState()
-    bodyPath.addClip()
-    if let topGlow = NSGradient(starting: NSColor(white: 1, alpha: 0.11), ending: NSColor(white: 1, alpha: 0.0)) {
-        topGlow.draw(
-            fromCenter: NSPoint(x: 512 * s, y: 860 * s),
-            radius: 0,
-            toCenter: NSPoint(x: 512 * s, y: 860 * s),
-            radius: 520 * s,
-            options: []
-        )
+    // 3. The letter "ê" in deep blue, SF Rounded semibold, its ink centred optically on the key.
+    var font = NSFont.systemFont(ofSize: 600 * s, weight: .semibold)
+    if let rounded = font.fontDescriptor.withDesign(.rounded), let f = NSFont(descriptor: rounded, size: 600 * s) {
+        font = f
     }
-    NSGraphicsContext.restoreGraphicsState()
-
-    strokeGradientRim(
-        squirclePath(in: bodyRect.insetBy(dx: 1.5 * s, dy: 1.5 * s), exponent: 5.0),
-        lineWidth: max(1.0, 2.5 * s),
-        topAlpha: 0.22,
-        bottomAlpha: 0.04
-    )
-
-    // 3. Recessed keycap well + sculpted raised matte graphite keycap top.
-    let wellRect = NSRect(x: 182 * s, y: 170 * s, width: 660 * s, height: 660 * s)
-    let wellPath = squirclePath(in: wellRect, exponent: 4.8)
-    NSGradient(
-        starting: color(0x070A10),
-        ending: color(0x111722)
-    )!.draw(in: wellPath, angle: -90)
-
-    let capRect = NSRect(x: 214 * s, y: 216 * s, width: 596 * s, height: 596 * s)
-    let capPath = squirclePath(in: capRect, exponent: 4.8)
-
-    NSGraphicsContext.saveGraphicsState()
-    let capShadow = NSShadow()
-    capShadow.shadowColor = color(0x000000, alpha: 0.55)
-    capShadow.shadowOffset = NSSize(width: 0, height: -18 * s)
-    capShadow.shadowBlurRadius = 22 * s
-    capShadow.set()
-    color(0x1E2432).setFill()
-    capPath.fill()
-    NSGraphicsContext.restoreGraphicsState()
-
-    NSGradient(
-        colorsAndLocations:
-        (color(0x323C50), 0.0),
-        (color(0x252C3C), 0.55),
-        (color(0x1C2230), 1.0)
-    )!.draw(in: capPath, angle: -90)
-
-    // Soft concave highlight inside the keycap dish.
-    NSGraphicsContext.saveGraphicsState()
-    capPath.addClip()
-    if let dishSheen = NSGradient(starting: NSColor(white: 1, alpha: 0.065), ending: NSColor(white: 1, alpha: 0.0)) {
-        dishSheen.draw(
-            fromCenter: NSPoint(x: 512 * s, y: 690 * s),
-            radius: 0,
-            toCenter: NSPoint(x: 512 * s, y: 690 * s),
-            radius: 360 * s,
-            options: []
-        )
+    let line = CTLineCreateWithAttributedString(NSAttributedString(string: "ê", attributes: [.font: font]))
+    let ink = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
+    let cg = NSGraphicsContext.current!.cgContext
+    cg.saveGState()
+    cg.setFillColor(color(0x1D4ED8).cgColor)
+    for run in CTLineGetGlyphRuns(line) as! [CTRun] {
+        let runFont = (CTRunGetAttributes(run) as NSDictionary)[kCTFontAttributeName] as! CTFont
+        let count = CTRunGetGlyphCount(run)
+        var glyphs = [CGGlyph](repeating: 0, count: count)
+        var positions = [CGPoint](repeating: .zero, count: count)
+        CTRunGetGlyphs(run, CFRange(), &glyphs)
+        CTRunGetPositions(run, CFRange(), &positions)
+        for i in 0 ..< count {
+            guard let glyph = CTFontCreatePathForGlyph(runFont, glyphs[i], nil) else { continue }
+            var move = CGAffineTransform(translationX: 512 * s - ink.midX + positions[i].x,
+                                         y: 500 * s - ink.midY + positions[i].y)
+            if let placed = glyph.copy(using: &move) { cg.addPath(placed) }
+        }
     }
-    NSGraphicsContext.restoreGraphicsState()
-
-    strokeGradientRim(
-        squirclePath(in: capRect.insetBy(dx: 1.5 * s, dy: 1.5 * s), exponent: 4.8),
-        lineWidth: max(0.8, 2.2 * s),
-        topAlpha: 0.24,
-        bottomAlpha: 0.04
-    )
-
-    // 4. Precision "L" monogram in pearl-white + Vietnamese circumflex "ˆ" in luminous cyan-teal.
-    let lStroke = NSBezierPath()
-    lStroke.move(to: NSPoint(x: 376 * s, y: 656 * s))
-    lStroke.line(to: NSPoint(x: 376 * s, y: 374 * s))
-    lStroke.line(to: NSPoint(x: 644 * s, y: 374 * s))
-    lStroke.lineCapStyle = .round
-    lStroke.lineJoinStyle = .round
-    let lWidth = max(1.6, 74 * s)
-
-    NSGraphicsContext.saveGraphicsState()
-    let glyphShadow = NSShadow()
-    glyphShadow.shadowColor = color(0x000000, alpha: 0.36)
-    glyphShadow.shadowOffset = NSSize(width: 0, height: -8 * s)
-    glyphShadow.shadowBlurRadius = 14 * s
-    glyphShadow.set()
-    color(0xF8FAFC).setStroke()
-    lStroke.lineWidth = lWidth
-    lStroke.stroke()
-    NSGraphicsContext.restoreGraphicsState()
-
-    // Vietnamese circumflex accent nestled cleanly in L's upper-right quadrant.
-    let chevron = NSBezierPath()
-    chevron.move(to: NSPoint(x: 492 * s, y: 536 * s))
-    chevron.line(to: NSPoint(x: 571 * s, y: 622 * s))
-    chevron.line(to: NSPoint(x: 650 * s, y: 536 * s))
-    chevron.lineCapStyle = .round
-    chevron.lineJoinStyle = .round
-    let chevronWidth = max(1.3, 56 * s)
-
-    // Subtle luminous teal glow under chevron.
-    NSGraphicsContext.saveGraphicsState()
-    let glow = NSShadow()
-    glow.shadowColor = color(0x2DD4BF, alpha: 0.32)
-    glow.shadowOffset = NSSize(width: 0, height: 0)
-    glow.shadowBlurRadius = 18 * s
-    glow.set()
-    color(0x2DD4BF).setStroke()
-    chevron.lineWidth = chevronWidth
-    chevron.stroke()
-    NSGraphicsContext.restoreGraphicsState()
-
-    // Gradient fill inside stroked chevron path.
-    NSGraphicsContext.saveGraphicsState()
-    let chevronCG = chevron.cgPath.copy(
-        strokingWithWidth: chevronWidth,
-        lineCap: .round,
-        lineJoin: .round,
-        miterLimit: 4
-    )
-    let cgCtx = NSGraphicsContext.current!.cgContext
-    cgCtx.addPath(chevronCG)
-    cgCtx.clip()
-    NSGradient(
-        starting: color(0x38BDF8),
-        ending: color(0x2DD4BF)
-    )!.draw(in: NSRect(x: 440 * s, y: 490 * s, width: 270 * s, height: 200 * s), angle: -90)
-    NSGraphicsContext.restoreGraphicsState()
+    cg.fillPath()
+    cg.restoreGState()
 
     NSGraphicsContext.restoreGraphicsState()
     guard let png = rep.representation(using: .png, properties: [:]) else {
@@ -278,3 +136,7 @@ guard iconutil.terminationStatus == 0 else {
     exit(1)
 }
 print("wrote \(out.path)")
+
+let logo = here.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("assets/leankeys-logo.png")
+try render(256).write(to: logo)
+print("wrote \(logo.path)")

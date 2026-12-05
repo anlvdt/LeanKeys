@@ -15,20 +15,21 @@ final class MenuBarStatusIconTests: XCTestCase {
         }
     }
 
-    func testActiveSolidKeycapHasHigherInkRatioThanPassiveOutline() throws {
-        let activeBitmap = try render2x(MenuBarStatusIcon.image(text: "V", active: true))
-        let passiveBitmap = try render2x(MenuBarStatusIcon.image(text: "E", active: false))
-        let lockBitmap = try render2x(MenuBarStatusIcon.secureInputImage())
+    /// Every state draws the same thin frame with a letter: similar, light ink, and V and E still differ.
+    func testAllStatesShareOneLightFrame() throws {
+        let v = alphaCoverage(try render2x(MenuBarStatusIcon.image(text: "V", active: true)))
+        let e = alphaCoverage(try render2x(MenuBarStatusIcon.image(text: "E", active: false)))
+        let lock = alphaCoverage(try render2x(MenuBarStatusIcon.secureInputImage()))
 
-        let activeFill = alphaCoverage(activeBitmap)
-        let passiveFill = alphaCoverage(passiveBitmap)
-        let lockFill = alphaCoverage(lockBitmap)
-
-        XCTAssertGreaterThan(activeFill, 0.55)
-        XCTAssertLessThan(passiveFill, 0.45)
-        XCTAssertGreaterThan(passiveFill, 0.15)
-        XCTAssertGreaterThan(lockFill, 0.15)
-        XCTAssertGreaterThan(activeFill, passiveFill)
+        for fill in [v, e, lock] {
+            XCTAssertGreaterThan(fill, 0.15)
+            XCTAssertLessThan(fill, 0.45)
+        }
+        XCTAssertLessThan(abs(v - e), 0.08)
+        XCTAssertNotEqual(
+            try render2x(MenuBarStatusIcon.image(text: "V", active: true)).tiffRepresentation,
+            try render2x(MenuBarStatusIcon.image(text: "E", active: true)).tiffRepresentation
+        )
     }
 
     private func render2x(_ image: NSImage) throws -> NSBitmapImageRep {

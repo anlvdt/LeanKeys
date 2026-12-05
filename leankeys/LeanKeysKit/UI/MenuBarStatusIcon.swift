@@ -2,34 +2,22 @@ import AppKit
 import CoreText
 import Foundation
 
-/// Precision template NSImages for LeanKeys' macOS menu bar icon (`V`, `E`, non-ABC layouts, and Secure Input lock).
-/// Uses CoreText ink-path bounds for true optical centering and distinct silhouettes:
-/// - Active (`V`): solid keycap with cleanly knocked-out rounded glyph.
-/// - Passive (`E` or secondary input source): clean 1.35pt outlined keycap with solid rounded glyph.
-/// - Secure Input (`lock.fill`): matching outlined keycap so menu bar width never shifts.
+/// Template NSImages for LeanKeys' menu bar icon (`V`, `E`, a non-ABC layout's letter, and the Secure Input lock).
+/// One calm shape for every state: the same thin rounded frame, so the icon never changes weight or width; the
+/// letter alone says which language types now. Letters are optically centred with CoreText ink bounds.
 public enum MenuBarStatusIcon {
+    /// The image size, kept so the status item's width never shifts.
     public static let size = NSSize(width: 20, height: 15)
+    /// The frame drawn inside `size`: about the height of the system's own menu bar glyphs.
+    static let frameRect = NSRect(x: 1.5, y: 1, width: 17, height: 13)
+    static let strokeWidth: CGFloat = 1.2
+    static let cornerRadius: CGFloat = 3.2
 
-    public static func image(text: String, active: Bool) -> NSImage {
-        let image = NSImage(size: size, flipped: false) { rect in
-            if active {
-                let bg = NSBezierPath(roundedRect: rect, xRadius: 4.0, yRadius: 4.0)
-                NSColor.black.setFill()
-                bg.fill()
-            } else {
-                let strokeWidth: CGFloat = 1.35
-                let inset = strokeWidth / 2
-                let outline = NSBezierPath(
-                    roundedRect: rect.insetBy(dx: inset, dy: inset),
-                    xRadius: 4.0 - inset,
-                    yRadius: 4.0 - inset
-                )
-                outline.lineWidth = strokeWidth
-                NSColor.black.setStroke()
-                outline.stroke()
-            }
-
-            drawCenteredGlyph(text, in: rect, active: active)
+    /// `active` is kept for callers; the drawing is the same for every state.
+    public static func image(text: String, active _: Bool) -> NSImage {
+        let image = NSImage(size: size, flipped: false) { _ in
+            drawFrame()
+            drawCenteredGlyph(text)
             return true
         }
         image.isTemplate = true
@@ -37,29 +25,15 @@ public enum MenuBarStatusIcon {
     }
 
     public static func secureInputImage() -> NSImage {
-        let image = NSImage(size: size, flipped: false) { rect in
-            let strokeWidth: CGFloat = 1.35
-            let inset = strokeWidth / 2
-            let outline = NSBezierPath(
-                roundedRect: rect.insetBy(dx: inset, dy: inset),
-                xRadius: 4.0 - inset,
-                yRadius: 4.0 - inset
-            )
-            outline.lineWidth = strokeWidth
-            NSColor.black.setStroke()
-            outline.stroke()
-
+        let image = NSImage(size: size, flipped: false) { _ in
+            drawFrame()
             if let symbol = NSImage(
                 systemSymbolName: "lock.fill",
                 accessibilityDescription: "Tạm dừng gõ tiếng Việt"
-            )?.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 8.8, weight: .semibold)) {
+            )?.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 7.5, weight: .semibold)) {
                 let sz = symbol.size
-                let sRect = NSRect(
-                    x: (rect.width - sz.width) / 2,
-                    y: (rect.height - sz.height) / 2,
-                    width: sz.width,
-                    height: sz.height
-                )
+                let sRect = NSRect(x: frameRect.midX - sz.width / 2, y: frameRect.midY - sz.height / 2,
+                                   width: sz.width, height: sz.height)
                 if let cg = NSGraphicsContext.current?.cgContext {
                     cg.saveGState()
                     cg.beginTransparencyLayer(auxiliaryInfo: nil)
@@ -77,34 +51,30 @@ public enum MenuBarStatusIcon {
         return image
     }
 
-    private static func drawCenteredGlyph(_ text: String, in rect: NSRect, active: Bool) {
-        let baseFont = NSFont.systemFont(
-            ofSize: active ? 10.6 : 10.2,
-            weight: active ? .bold : .semibold
-        )
-        let font: NSFont = if let rounded = baseFont.fontDescriptor.withDesign(.rounded),
-                              let derived = NSFont(descriptor: rounded, size: baseFont.pointSize) {
+    private static func drawFrame() {
+        let inset = strokeWidth / 2
+        let outline = NSBezierPath(roundedRect: frameRect.insetBy(dx: inset, dy: inset),
+                                   xRadius: cornerRadius, yRadius: cornerRadius)
+        outline.lineWidth = strokeWidth
+        NSColor.black.setStroke()
+        outline.stroke()
+    }
+
+    private static func drawCenteredGlyph(_ text: String) {
+        let base = NSFont.systemFont(ofSize: 9.5, weight: .bold)
+        let font: NSFont = if let rounded = base.fontDescriptor.withDesign(.rounded),
+                              let derived = NSFont(descriptor: rounded, size: base.pointSize) {
             derived
         } else {
-            baseFont
+            base
         }
-
-        let attr = NSAttributedString(string: text, attributes: [
-            .font: font,
-            .foregroundColor: NSColor.black,
-        ])
+        let attr = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: NSColor.black])
         let line = CTLineCreateWithAttributedString(attr)
         let ink = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
-
         guard let cg = NSGraphicsContext.current?.cgContext else { return }
         cg.saveGState()
-        if active {
-            cg.setBlendMode(.destinationOut)
-        }
-        let tx = rect.midX - ink.midX
-        let ty = rect.midY - ink.midY
         cg.textMatrix = .identity
-        cg.textPosition = CGPoint(x: tx, y: ty)
+        cg.textPosition = CGPoint(x: frameRect.midX - ink.midX, y: frameRect.midY - ink.midY)
         CTLineDraw(line, cg)
         cg.restoreGState()
     }
