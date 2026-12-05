@@ -78,24 +78,24 @@ public struct UndoLearningSection: View {
                 LeanToggle(Self.doubleKeyFixTitle, subtitle: Self.doubleKeyFixSubtitle, isOn: $model.doubleKeyFix)
                 LeanToggle(Self.learningTitle, subtitle: Self.learningSubtitle,
                            isOn: Binding(get: { model.learning }, set: { model.setLearning($0) }))
+                    // On this one row, not the Section: in a Form a Section's modifiers reach every row.
+                    .alert(Self.consentTitle, isPresented: Binding(get: { model.learningConsentPending },
+                                                                   set: { if !$0 { model.cancelLearningConsent() } })) {
+                        Button(Self.consentConfirm) { model.confirmLearningConsent() }
+                        Button(Self.consentCancel, role: .cancel) { model.cancelLearningConsent() }
+                    } message: {
+                        Text(Self.consentText)
+                    }
                 LeanToggle(Self.autoCapitalizeTitle, subtitle: Self.autoCapitalizeSubtitle, isOn: $model.autoCapitalize)
                 LeanToggle(Self.strayEnterTitle, subtitle: Self.strayEnterSubtitle, isOn: $model.strayEnter)
             }
             .disabled(autoFixOff)
-            .sheet(isPresented: $showPinSheet) { pinSheet }
         } header: {
             Text(Self.title)
         } footer: {
             if autoFixOff {
                 Text(Self.autoFixOffNote).leanSecondary()
             }
-        }
-        .alert(Self.consentTitle, isPresented: Binding(get: { model.learningConsentPending },
-                                                       set: { if !$0 { model.cancelLearningConsent() } })) {
-            Button(Self.consentConfirm) { model.confirmLearningConsent() }
-            Button(Self.consentCancel, role: .cancel) { model.cancelLearningConsent() }
-        } message: {
-            Text(Self.consentText)
         }
 
         if model.learning || !model.rules.isEmpty {

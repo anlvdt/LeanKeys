@@ -306,11 +306,6 @@ struct LeanAppsSettingsView: View {
                     .controlSize(.small)
                 }
             }
-            .sheet(isPresented: $showAddApp) {
-                AppPickerSheet(existingBundleIds: Set(appState.perAppProfiles.keys)) { bundleId in
-                    appState.perAppProfiles[bundleId] = PerAppConfig.fromDetected(bundleId: bundleId)
-                }
-            }
 
             TerminalVietnameseSection(onChange: { clearDetectionCache() })
             RemoteVietnameseSection(onChange: { clearDetectionCache() })
@@ -324,6 +319,12 @@ struct LeanAppsSettingsView: View {
             }
         }
         .formStyle(.grouped)
+        // On the Form, not a Section: in a Form a Section's modifiers reach every row.
+        .sheet(isPresented: $showAddApp) {
+            AppPickerSheet(existingBundleIds: Set(appState.perAppProfiles.keys)) { bundleId in
+                appState.perAppProfiles[bundleId] = PerAppConfig.fromDetected(bundleId: bundleId)
+            }
+        }
     }
 
     private var sortedProfiles: [(key: String, value: PerAppConfig)] {
