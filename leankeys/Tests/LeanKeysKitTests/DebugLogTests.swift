@@ -77,7 +77,52 @@ final class DebugLogTests: XCTestCase {
         FileManager.default.createFile(atPath: file, contents: Data(repeating: 0x41, count: 100))
 
         DebugLog.appendLine("line\n", path: file, maxBytes: 100)
+        DebugLog.flush()
         let data = try Data(contentsOf: URL(fileURLWithPath: file))
         XCTAssertEqual(String(data: data, encoding: .utf8), "line\n")
+    }
+
+    func testAppendLineNeverCreatesDisabledLogFile() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("debug.log").path
+
+        DebugLog.appendLine("ignored\n", path: file)
+        DebugLog.flush()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file))
+    }
+
+    func testConcurrentAppendLinesHaveZeroCorruption() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("debug.log").path
+        FileManager.default.createFile(atPath: file, contents: Data())
+
+        let threads = 8
+        let perThread = 50
+        let group = DispatchGroup()
+        for t in 0 ..< threads {
+            group.enter()
+            DispatchQueue.global(qos: .userInitiated).async {
+                for i in 0 ..< perThread {
+                    DebugLog.appendLine("T\(t)-LINE-\(i)\n", path: file, maxBytes: 1024 * 1024)
+                }
+                group.leave()
+            }
+        }
+        XCTAssertEqual(group.wait(timeout: .now() + 5), .success)
+        DebugLog.flush()
+
+        let content = try String(contentsOfFile: file, encoding: .utf8)
+        let lines = content.split(separator: "\n", omittingEmptySubsequences: true)
+        XCTAssertEqual(lines.count, threads * perThread)
+        let regex = try NSRegularExpression(pattern: #"^T\d+-LINE-\d+$"#)
+        for line in lines {
+            let s = String(line)
+            let range = NSRange(s.startIndex ..< s.endIndex, in: s)
+            XCTAssertNotNil(regex.firstMatch(in: s, range: range), "corrupted line: \(s)")
+        }
     }
 }

@@ -76,6 +76,7 @@ enum InjectionOverride: Int, CaseIterable {
     case charByChar = 2
     case selection = 3
     case emptyCharPrefix = 4
+    case clipboard = 5 // LEANKEYS-HOOK: engine-dispatch
 
     var name: String {
         switch self {
@@ -85,6 +86,7 @@ enum InjectionOverride: Int, CaseIterable {
         case .charByChar: "Từng ký tự" // LEANKEYS-HOOK: copy
         case .selection: "Chọn rồi thay" // LEANKEYS-HOOK: copy
         case .emptyCharPrefix: "Ký tự rỗng" // LEANKEYS-HOOK: copy
+        case .clipboard: "Dán (Clipboard)" // LEANKEYS-HOOK: copy
         }
     }
 
@@ -96,6 +98,7 @@ enum InjectionOverride: Int, CaseIterable {
         case .charByChar: "Gõ từng ký tự (Safari, Google Docs)" // LEANKEYS-HOOK: copy
         case .selection: "Chọn chữ rồi thay (ô có danh sách gợi ý)" // LEANKEYS-HOOK: copy
         case .emptyCharPrefix: "Chặn tự hoàn thành của trình duyệt" // LEANKEYS-HOOK: copy
+        case .clipboard: "Dán tạm qua bộ nhớ đệm rồi khôi phục (app khó tính)" // LEANKEYS-HOOK: copy
         }
     }
 
@@ -113,6 +116,7 @@ enum InjectionOverride: Int, CaseIterable {
         case .charByChar: "charByChar"
         case .selection: "selection"
         case .emptyCharPrefix: "emptyCharPrefix"
+        case .clipboard: "clipboard" // LEANKEYS-HOOK: engine-dispatch
         }
     }
 }

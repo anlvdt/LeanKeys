@@ -30,6 +30,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         menuBar?.cancelPendingRestart()
         KeyboardHookManager.shared.stop()
         InputSourceObserver.shared.stop()
+        DebugLog.flush() // LEANKEYS-HOOK: settings-engine
     }
 
     private func registerDefaultSettings() {

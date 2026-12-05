@@ -32,6 +32,7 @@ final class ElongationTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
 
         let router = EngineRouter(defaults: defaults)
+        router.autoSwitchEnabled = true
         router.setEnabled(true, explicit: true)
         router.resetWordAfterPrediction(deleteCount: 0, inserted: [])
 
@@ -62,6 +63,7 @@ final class ElongationTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
 
         let router = EngineRouter(defaults: defaults)
+        router.autoSwitchEnabled = true
         router.setEnabled(true, explicit: true)
 
         XCTAssertEqual(type("see ", using: router), "see ")

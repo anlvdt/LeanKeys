@@ -239,7 +239,10 @@ final class StrayEnterFilterTests: XCTestCase {
         engine.resetContext()
     }
 
-    private func makeRouter() -> EngineRouter {
+    private func makeRouter(strayEnterExplicitlyOn: Bool = true) -> EngineRouter {
+        if strayEnterExplicitlyOn {
+            defaults.set(true, forKey: UndoLearning.strayEnterKey)
+        }
         let made = UndoLearning(book: UndoRuleBook(store: nil), defaults: defaults,
                                 context: { LearnContext(bundleID: "com.apple.Notes", secureInput: false,
                                                         secureField: false, now: Date()) })
@@ -401,17 +404,18 @@ final class StrayEnterFilterTests: XCTestCase {
 
     func testRouterSwitchAndExcludedApp() {
         defaults.removeObject(forKey: UndoLearning.strayEnterKey)
-        let router = makeRouter()
+        let router = makeRouter(strayEnterExplicitlyOn: false)
         XCTAssertNil(defaults.object(forKey: UndoLearning.strayEnterKey))
         XCTAssertEqual(learning?.strayEnter, false)
-        learning?.strayEnter = false
-        XCTAssertEqual(defaults.object(forKey: UndoLearning.strayEnterKey) as? Bool, false)
+        // Default OFF until explicitly opted in.
         var field = freshLine(router)
         field.type("xong")
         field.press(backslash)
         clock += 0.040
         field.press(enter)
-        XCTAssertEqual(String(field.text), "xong\\\n", "off")
+        XCTAssertEqual(String(field.text), "xong\\\n", "off by default until explicitly enabled")
+        learning?.strayEnter = false
+        XCTAssertEqual(defaults.object(forKey: UndoLearning.strayEnterKey) as? Bool, false)
         learning?.strayEnter = true
         bundle = "com.apple.Terminal"
         field = freshLine(router)
