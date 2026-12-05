@@ -2,14 +2,15 @@ import AppKit
 import Combine
 import SwiftUI
 
-/// The four pages of the LeanKeys settings window (spec §14.3).
+/// The pages of the LeanKeys settings window.
 public enum SettingsPage: CaseIterable {
-    case general, shortcuts, advanced, about
+    case general, shortcuts, apps, advanced, about
 
     public var title: String {
         switch self {
         case .general: return "Chung"
-        case .shortcuts: return "Phím tắt"
+        case .shortcuts: return "Phím tắt & Gõ tắt"
+        case .apps: return "Ứng dụng"
         case .advanced: return "Nâng cao"
         case .about: return "Giới thiệu"
         }
@@ -24,6 +25,7 @@ public enum SettingsPage: CaseIterable {
         switch self {
         case .general: return "gearshape"
         case .shortcuts: return "keyboard"
+        case .apps: return "app.badge.checkmark"
         case .advanced: return "wrench.and.screwdriver"
         case .about: return "info.circle"
         }
@@ -60,6 +62,7 @@ public struct SettingsRootView: View {
         badge: AnyView,
         general: AnyView,
         shortcuts: AnyView,
+        apps: AnyView = AnyView(EmptyView()),
         advanced: AnyView,
         about: AnyView,
         pageRequests: AnyPublisher<SettingsPage, Never>
@@ -68,7 +71,13 @@ public struct SettingsRootView: View {
         self.name = name
         self.version = version
         self.badge = badge
-        self.pageViews = [.general: general, .shortcuts: shortcuts, .advanced: advanced, .about: about]
+        self.pageViews = [
+            .general: general,
+            .shortcuts: shortcuts,
+            .apps: apps,
+            .advanced: advanced,
+            .about: about,
+        ]
         self.pageRequests = pageRequests
     }
 
@@ -88,12 +97,12 @@ public struct SettingsRootView: View {
                             }
                             pageViews[selected, default: AnyView(EmptyView())]
                         }
-                        .padding(28)
+                        .padding(24)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 } else {
                     pageViews[selected, default: AnyView(EmptyView())]
-                        .padding(28)
+                        .padding(24)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 }
             }
@@ -101,7 +110,7 @@ public struct SettingsRootView: View {
             .background(contentBackground)
         }
         .ignoresSafeArea()
-        .frame(width: 700, height: 480)
+        .frame(minWidth: 680, idealWidth: 720, minHeight: 460, idealHeight: 520)
         .onReceive(pageRequests) { selected = $0 }
     }
 

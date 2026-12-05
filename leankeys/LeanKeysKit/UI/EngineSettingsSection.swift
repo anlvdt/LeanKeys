@@ -27,6 +27,13 @@ public final class EngineSettingsModel: ObservableObject {
         }
     }
 
+    @Published public var autoSwitchEnabled: Bool {
+        didSet {
+            guard autoSwitchEnabled != oldValue else { return }
+            router.autoSwitchEnabled = autoSwitchEnabled
+        }
+    }
+
     /// The Vikey-only note shows under "Tự động" only: with "Chỉ dùng Gõ Nhanh" every Gõ Nhanh setting works.
     public var showsVikeyNote: Bool { selected == .vikey }
 
@@ -44,6 +51,7 @@ public final class EngineSettingsModel: ObservableObject {
         self.onEngineChanged = onEngineChanged
         selected = router.selected
         advancedTelex = router.advancedTelex
+        autoSwitchEnabled = router.autoSwitchEnabled
         // Gõ Nhanh's method picker calls RustBridge.setMethod (and so the router) before it writes UserDefaults,
         // so a defaults change is the cue to re-render with the router's current fallback.
         defaultsObserver = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
@@ -72,7 +80,7 @@ public struct EngineSettingsSection: View {
     /// Spec §3.5: one line on screen; the list of hidden Gõ Nhanh-only settings is in `vikeyNoteDetail`.
     static let vikeyNote = "Ở chế độ Tự động, các mục chỉ dành cho Gõ Nhanh được ẩn."
     /// Tooltip (ⓘ) for `vikeyNote`.
-    static let vikeyNoteDetail = "Ẩn ở chế độ Tự động vì chỉ Gõ Nhanh có: Gõ W thành Ư, Gõ [ ] thành Ơ Ư, Tự khôi phục tiếng Anh, Tự viết hoa đầu câu, Trả từ đang gõ về phím gốc. Chọn kiểu gõ VNI thì LeanKeys tự dùng Gõ Nhanh."
+    static let vikeyNoteDetail = "Ẩn ở chế độ Tự động vì chỉ Gõ Nhanh có: Cho phép phụ âm ngoại, Tự khôi phục tiếng Anh, Tự viết hoa đầu câu. Chọn kiểu gõ VNI thì LeanKeys tự dùng Gõ Nhanh."
 
     @StateObject private var model: EngineSettingsModel
     @State private var isExpanded = false
@@ -110,6 +118,20 @@ public struct EngineSettingsSection: View {
                     WarningLine(reason)
                         .padding(.leading, 20)
                 }
+                if model.selected == .vikey {
+                    Divider().padding(.vertical, 4)
+                    Toggle(isOn: $model.autoSwitchEnabled) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Tự chuyển Việt/Anh theo từ đang gõ").font(.system(size: 13))
+                            Text("Mặc định tắt để gõ ổn định; chỉ bật nếu muốn tự chuyển khi gõ song ngữ")
+                                .font(.system(size: 11))
+                                .foregroundColor(Color(NSColor.secondaryLabelColor))
+                                .lineLimit(1)
+                        }
+                    }
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+                }
                 Divider().padding(.vertical, 4)
                 Toggle(isOn: $model.advancedTelex) {
                     VStack(alignment: .leading, spacing: 2) {
@@ -122,8 +144,6 @@ public struct EngineSettingsSection: View {
                 }
                 .toggleStyle(.switch)
                 .controlSize(.mini)
-                Divider().padding(.vertical, 4)
-                SystemConflictBannerView(style: .checklist)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, 8)

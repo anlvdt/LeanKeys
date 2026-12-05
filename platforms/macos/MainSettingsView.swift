@@ -1046,34 +1046,37 @@ struct SettingsPageView: View {
     @State private var showShortcutsSheet = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            if part == .general { // LEANKEYS-HOOK: settings-engine
-                StatusCard(snapshot: appState.leanStatusSnapshot) // LEANKEYS-HOOK: settings-engine (replaces Gõ Nhanh's Secure Input banner; keep it out on upstream sync)
+        VStack(alignment: .leading, spacing: 16) { // LEANKEYS-HOOK: settings-engine
+            if part == .general, appState.shouldShowSecureInputWarning { // LEANKEYS-HOOK: settings-engine (show only when Secure Input blocks typing)
+                StatusCard(snapshot: appState.leanStatusSnapshot) // LEANKEYS-HOOK: settings-engine
             } // LEANKEYS-HOOK: settings-engine
 
-            // Bộ gõ
+            // Bộ gõ & Quy tắc gõ // LEANKEYS-HOOK: settings-engine
             if part == .general { // LEANKEYS-HOOK: settings-engine
             VStack(spacing: 0) {
-                SettingsToggleRow("Gõ tiếng Việt", subtitle: "Tắt là gõ English, như chọn English trên thanh menu", weight: .semibold, isOn: $appState.isEnabled) // LEANKEYS-HOOK: settings-engine (copy audit H4)
-                Divider().padding(.leading, 12) // LEANKEYS-HOOK: auto-fix
-                SettingsToggleRow("Tự sửa khi gõ", subtitle: "Tắt: phím ra đúng Telex, LeanKeys không tự đổi chữ hay Việt/Anh", isOn: $appState.autoFix) // LEANKEYS-HOOK: auto-fix
-                Divider().padding(.leading, 12)
+                // LEANKEYS-HOOK: settings-engine (language toggle lives on menu bar & shortcut)
                 inputMethodRow
+                Divider().padding(.leading, 12) // LEANKEYS-HOOK: settings-engine
+                SettingsToggleRow("Đặt dấu kiểu mới", subtitle: "oà thay vì òa, uý thay vì úy", isOn: $appState.modernTone) // LEANKEYS-HOOK: settings-engine
                 if appState.currentMethod == .telex {
-                    if SettingsLayout.showsGoNhanhOnlySettings(active: EngineRouter.shared.active) { // LEANKEYS-HOOK: settings-engine
-                    Divider().padding(.leading, 12)
-                    SettingsToggleRow("Gõ W thành Ư", indented: true, isOn: $appState.autoWShortcut)
-                    Divider().padding(.leading, 12)
-                    SettingsToggleRow("Gõ [ ] thành Ơ Ư", indented: true, isOn: $appState.bracketShortcut)
-                    Divider().padding(.leading, 12)
-                    englishAutoRestoreRow
+                    Divider().padding(.leading, 12) // LEANKEYS-HOOK: settings-engine
+                    SettingsToggleRow("Gõ W thành Ư", indented: true, isOn: $appState.autoWShortcut) // LEANKEYS-HOOK: settings-engine
+                    Divider().padding(.leading, 12) // LEANKEYS-HOOK: settings-engine
+                    SettingsToggleRow("Gõ [ ] thành Ơ Ư", indented: true, isOn: $appState.bracketShortcut) // LEANKEYS-HOOK: settings-engine
+                } // LEANKEYS-HOOK: settings-engine
+                if SettingsLayout.showsGoNhanhOnlySettings(active: EngineRouter.shared.active) { // LEANKEYS-HOOK: settings-engine
+                    Divider().padding(.leading, 12) // LEANKEYS-HOOK: settings-engine
+                    SettingsToggleRow("Cho phép phụ âm ngoại", subtitle: "z, w, j, f làm phụ âm đầu", isOn: $appState.allowForeignConsonants) // LEANKEYS-HOOK: settings-engine
+                    if appState.currentMethod == .telex { // LEANKEYS-HOOK: settings-engine
+                        Divider().padding(.leading, 12) // LEANKEYS-HOOK: settings-engine
+                        englishAutoRestoreRow // LEANKEYS-HOOK: settings-engine
                     } // LEANKEYS-HOOK: settings-engine
-                }
+                } // LEANKEYS-HOOK: settings-engine
             }
             .cardBackground()
             } // LEANKEYS-HOOK: settings-engine
 
-            // Phím tắt
+            // Phím tắt & Gõ tắt // LEANKEYS-HOOK: settings-engine
             if part == .shortcuts { // LEANKEYS-HOOK: settings-engine
             VStack(spacing: 0) {
                 ShortcutRecorderRow(shortcut: $appState.toggleShortcut,
@@ -1095,34 +1098,23 @@ struct SettingsPageView: View {
                 } // LEANKEYS-HOOK: copy
             }
             .cardBackground()
+
+            VStack(spacing: 0) { // LEANKEYS-HOOK: settings-engine
+                shortcutsRow // LEANKEYS-HOOK: settings-engine
+                Divider().padding(.leading, 12) // LEANKEYS-HOOK: settings-engine
+                PinnedWordsSection(model: .shared) // LEANKEYS-HOOK: settings-engine
+            } // LEANKEYS-HOOK: settings-engine
+            .cardBackground() // LEANKEYS-HOOK: settings-engine
             } // LEANKEYS-HOOK: settings-engine
 
-            // Quy tắc gõ
+            // Mở rộng & Hệ thống // LEANKEYS-HOOK: settings-engine
             if part == .general { // LEANKEYS-HOOK: settings-engine
             VStack(spacing: 0) {
-                SettingsToggleRow("Đặt dấu kiểu mới", subtitle: "oà thay vì òa, uý thay vì úy", isOn: $appState.modernTone)
-                Divider().padding(.leading, 12)
-                SettingsToggleRow("Cho phép phụ âm ngoại", subtitle: "z, w, j, f làm phụ âm đầu", isOn: $appState.allowForeignConsonants)
-                if SettingsLayout.showsGoNhanhOnlySettings(active: EngineRouter.shared.active) { // LEANKEYS-HOOK: settings-engine
-                Divider().padding(.leading, 12)
-                AutoCapitalizeRow(appState: appState)
-                } // LEANKEYS-HOOK: settings-engine
-            }
-            .cardBackground()
-
-            // Mở rộng
-            VStack(spacing: 0) {
-                shortcutsRow
-                Divider().padding(.leading, 12)
                 SettingsToggleRow("Nhớ Việt/Anh theo từng ứng dụng", subtitle: "Quay lại ứng dụng nào thì dùng lại ngôn ngữ đã chọn ở đó", isOn: $appState.perAppModeEnabled) // LEANKEYS-HOOK: copy
                 Divider().padding(.leading, 12)
                 SettingsToggleRow("Âm thanh khi chuyển Việt/Anh", isOn: $appState.soundEnabled) // LEANKEYS-HOOK: copy
-            }
-            .cardBackground()
-
-            // Hệ thống
-            VStack(spacing: 0) {
-                LaunchAtLoginToggleRow(appState: appState)
+                Divider().padding(.leading, 12) // LEANKEYS-HOOK: settings-engine
+                LaunchAtLoginToggleRow(appState: appState) // LEANKEYS-HOOK: settings-engine
                 if SettingsLayout.showsAdvancedModeToggle { // LEANKEYS-HOOK: settings-engine
                 Divider().padding(.leading, 12)
                 SettingsToggleRow("Hiển thị cài đặt nâng cao", isOn: $appState.advancedMode)
@@ -1407,7 +1399,7 @@ struct AboutPageView: View {
                 Text(AppMetadata.name).font(.system(size: 20, weight: .bold))
                 Text(AppMetadata.tagline).font(.system(size: 13)).foregroundColor(Color(NSColor.secondaryLabelColor)) // LEANKEYS-HOOK: copy
                 Text("Phiên bản \(AppMetadata.version)").font(.system(size: 12)).foregroundColor(Color(NSColor.secondaryLabelColor)) // LEANKEYS-HOOK: copy
-                if let repo = URL(string: AppMetadata.repository) { Link(LeanBranding.repositoryLabel, destination: repo).font(.system(size: 12)).help(AppMetadata.repository) } // LEANKEYS-HOOK: about (the repository's address, shown and clickable)
+                // LEANKEYS-HOOK: about (single GitHub link lives in the tile below)
             }
             HStack(spacing: 12) {
                 // LEANKEYS-HOOK: about (Gõ Nhanh's sponsor link removed; Gõ Nhanh is credited in AcknowledgementsSection)
@@ -1938,11 +1930,11 @@ struct LaunchAtLoginToggleRow: View {
 #Preview { MainSettingsView() }
 // LEANKEYS-HOOK-BEGIN: settings-engine
 extension AppState {
-    /// What the status card shows: the language typing now, the auto-switch state, and any Secure Input block.
+    /// What the status card shows: the language typing now, the auto-switch state (only when opt-in autoSwitch is enabled), and any Secure Input block.
     var leanStatusSnapshot: StatusSnapshot {
         StatusSnapshot(
             vietnamese: isEnabled,
-            autoSwitchApplies: EngineRouter.shared.active == .vikey,
+            autoSwitchApplies: EngineRouter.shared.active == .vikey && EngineRouter.shared.autoSwitchEnabled,
             autoSwitchOn: EngineRouter.shared.autoSwitchOn,
             blocked: shouldShowSecureInputWarning,
             blockingApp: secureInputHolderName.flatMap { $0.isEmpty ? nil : $0 },
@@ -1960,6 +1952,7 @@ enum LeanSettingsWindow {
             badge: AnyView(UpdateBadgeView()),
             general: AnyView(SettingsPageView(appState: .shared, part: .general)),
             shortcuts: AnyView(SettingsPageView(appState: .shared, part: .shortcuts)),
+            apps: AnyView(AppsSettingsView(appState: .shared)),
             advanced: AnyView(AdvancedSettingsView(appState: .shared)),
             about: AnyView(AboutPageView()),
             pageRequests: NotificationCenter.default.publisher(for: .showSettingsPage)

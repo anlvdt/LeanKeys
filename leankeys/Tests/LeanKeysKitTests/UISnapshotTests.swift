@@ -67,13 +67,14 @@ final class UISnapshotTests: XCTestCase {
                 version: "1.0",
                 badge: AnyView(Text("Vikey")),
                 general: AnyView(Text("Chung")),
-                shortcuts: AnyView(Text("Phím tắt")),
+                shortcuts: AnyView(Text("Phím tắt & Gõ tắt")),
+                apps: AnyView(Text("Ứng dụng")),
                 advanced: AnyView(Text("Nâng cao")),
                 about: AnyView(Text("Giới thiệu")),
                 pageRequests: Empty<SettingsPage, Never>().eraseToAnyPublisher()
             )
             try Self.render(
-                settings, width: 700, height: 480, appearance: appearance,
+                settings, width: 720, height: 520, appearance: appearance,
                 to: outDir.appendingPathComponent("settings-root-\(label).png")
             )
         }

@@ -6,19 +6,14 @@ import SwiftUI
 
 struct AdvancedSettingsView: View {
     @ObservedObject var appState: AppState
-    @State private var showAddApp = false
     @State private var logEnabled = DebugLog.isOnAfterExpiry() // LEANKEYS-HOOK: debug-log
 
     var body: some View {
         ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 16) { // LEANKEYS-HOOK: settings-engine
                 EngineSettingsSection(onEngineChanged: { RustBridge.clearBuffer() }) // LEANKEYS-HOOK: settings-engine (first, spec §14.3)
                 UndoLearningSection(model: .shared, autoFixOff: !appState.autoFix) // LEANKEYS-HOOK: auto-fix
-                TerminalVietnameseSection(onChange: { clearDetectionCache() }) // LEANKEYS-HOOK: settings-engine (terminal Vietnamese card)
-                RemoteVietnameseSection(onChange: { clearDetectionCache() }) // LEANKEYS-HOOK: settings-engine (remote Vietnamese card)
-                perAppSection // LEANKEYS-HOOK: copy (rare and technical sections last)
-                performanceSection // LEANKEYS-HOOK: copy
-                compatibilitySection // LEANKEYS-HOOK: copy
+                performanceSection // LEANKEYS-HOOK: copy (technical toggles)
                 logSection // LEANKEYS-HOOK: copy
                 Spacer()
             }
@@ -44,19 +39,7 @@ struct AdvancedSettingsView: View {
         .cardBackground()
     }
 
-    // MARK: - Compatibility
-
-    private var compatibilitySection: some View {
-        VStack(spacing: 0) {
-            SettingsToggleRow(
-                "Chế độ điều khiển từ xa", // LEANKEYS-HOOK: copy
-                subtitle: "Khi điều khiển máy Mac này từ máy khác (RustDesk, AnyDesk…)", // LEANKEYS-HOOK: copy
-                isOn: $appState.sessionTapMode
-            )
-            .help("Dùng khi điều khiển từ xa bằng RustDesk, AnyDesk, TeamViewer. Nhận phím ở tầng phiên (session) thay vì tầng thiết bị (HID). Bàn phím Trợ năng đã được hỗ trợ sẵn.") // LEANKEYS-HOOK: copy
-        }
-        .cardBackground()
-    }
+    // LEANKEYS-HOOK: settings-engine (remoteHostSection moved to AppsSettingsView)
 
     // MARK: - Log
 
@@ -80,6 +63,36 @@ struct AdvancedSettingsView: View {
         }
         .cardBackground()
     }
+// LEANKEYS-HOOK-BEGIN: settings-engine
+}
+
+// MARK: - Apps Compatibility View
+
+struct AppsSettingsView: View {
+    @ObservedObject var appState: AppState
+    @State private var showAddApp = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            perAppSection
+            TerminalVietnameseSection(onChange: { clearDetectionCache() })
+            RemoteVietnameseSection(onChange: { clearDetectionCache() })
+            remoteHostSection
+        }
+    }
+
+    private var remoteHostSection: some View {
+        VStack(spacing: 0) {
+            SettingsToggleRow(
+                "Nhận phím khi máy khác điều khiển Mac này",
+                subtitle: "Dùng Session Tap cho RustDesk, AnyDesk, TeamViewer điều khiển vào máy Mac này",
+                isOn: $appState.sessionTapMode
+            )
+            .help("Nhận phím ở tầng phiên (session) thay vì tầng thiết bị (HID). Bàn phím Trợ năng đã được hỗ trợ sẵn.")
+        }
+        .cardBackground()
+    }
+// LEANKEYS-HOOK-END
 
     // MARK: - Per-App Profiles
 
@@ -200,28 +213,34 @@ struct PerAppProfileRow: View {
             .padding(.horizontal, 14)
 
             // GN · Inject
-            HStack(spacing: 8) {
-                profilePicker("Tiếng Việt", selection: enabledBinding, width: 140) { // LEANKEYS-HOOK: copy
-                    Text("Mặc định").tag(0) // LEANKEYS-HOOK: copy
-                    Text("Luôn bật").tag(1) // LEANKEYS-HOOK: copy
-                    Text("Luôn tắt").tag(-1) // LEANKEYS-HOOK: copy
-                }
-                profilePicker("Cách gửi phím", selection: injectionBinding, width: 120) { // LEANKEYS-HOOK: copy
-                    ForEach(InjectionOverride.allCases, id: \.rawValue) { Text($0.name).tag($0.rawValue) }
-                }
-                Spacer()
-            }
+            // LEANKEYS-HOOK-BEGIN: settings-engine
+            HStack(spacing: 12) {
+                profilePicker("Tiếng Việt", selection: enabledBinding, width: 112)
+                profilePicker("Cách gửi phím", selection: injectionBinding, width: 130)
+                Spacer(minLength: 0)
+            } // LEANKEYS-HOOK: settings-engine
+            // LEANKEYS-HOOK-END
             .padding(.horizontal, 14)
         }
         .padding(.bottom, 12)
     }
 
-    private func profilePicker(_ label: String, selection: Binding<some Hashable>, width: CGFloat, @ViewBuilder content: () -> some View) -> some View {
+    private func profilePicker(_ label: String, selection: Binding<Int>, width: CGFloat) -> some View { // LEANKEYS-HOOK: settings-engine
         HStack(spacing: 4) {
             Text(label).font(labelFont).foregroundColor(labelColor)
                 .lineLimit(1).fixedSize()
-            Picker(label, selection: selection, content: content) // LEANKEYS-HOOK: copy (VoiceOver name)
-                .labelsHidden().frame(width: width)
+            Picker(label, selection: selection) { // LEANKEYS-HOOK: copy (VoiceOver name)
+                // LEANKEYS-HOOK-BEGIN: settings-engine
+                if label == "Tiếng Việt" {
+                    Text("Mặc định").tag(0)
+                    Text("Luôn bật").tag(1)
+                    Text("Luôn tắt").tag(-1)
+                } else {
+                    ForEach(InjectionOverride.allCases, id: \.rawValue) { Text($0.name).tag($0.rawValue) }
+                }
+                // LEANKEYS-HOOK-END
+            } // LEANKEYS-HOOK: settings-engine
+            .labelsHidden().frame(width: width) // LEANKEYS-HOOK: settings-engine
         }
     }
 

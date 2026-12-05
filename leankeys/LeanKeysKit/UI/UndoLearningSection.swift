@@ -5,7 +5,7 @@ import SwiftUI
 /// typed (capitalisation undos shown as the phrase + " (giữ chữ thường)") and the learned names. Copies the look of
 /// `LearnSettingsSection`'s advanced card.
 public struct UndoLearningSection: View {
-    static let title = "Tự sửa và tự học"
+    static let title = "Tự động hoá tuỳ chọn"
     static let doubleKeyFixTitle = "Sửa lỗi bấm đúp phím dấu"
     static let doubleKeyFixSubtitle = "Bấm ⌫ ngay sau khi lỡ bấm đúp: hocjj⌫ → học"
     static let learningTitle = "Nhớ từ bạn sửa"
@@ -44,6 +44,7 @@ public struct UndoLearningSection: View {
     private static let maxListHeight: CGFloat = 240
 
     @ObservedObject private var model: UndoLearning
+    @State private var isExpanded = false
     @State private var confirmRemoveAll = false
     /// True while the master switch is off: the four switches are greyed out; their stored values stay.
     private let autoFixOff: Bool
@@ -57,51 +58,43 @@ public struct UndoLearningSection: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        DisclosureGroup(isExpanded: $isExpanded) {
+            VStack(alignment: .leading, spacing: 0) {
+                toggleRow(Self.doubleKeyFixTitle, subtitle: Self.doubleKeyFixSubtitle, isOn: $model.doubleKeyFix)
+                Divider().padding(.leading, 12)
+                toggleRow(Self.learningTitle, subtitle: Self.learningSubtitle,
+                          isOn: Binding(get: { model.learning }, set: { model.setLearning($0) }))
+                Divider().padding(.leading, 12)
+                toggleRow(Self.autoCapitalizeTitle, subtitle: Self.autoCapitalizeSubtitle, isOn: $model.autoCapitalize)
+                Divider().padding(.leading, 12)
+                toggleRow(Self.strayEnterTitle, subtitle: Self.strayEnterSubtitle, isOn: $model.strayEnter)
+
+                if model.learning || !model.rules.isEmpty {
+                    Divider().padding(.leading, 12)
+                    list(Self.listTitle, empty: Self.emptyText, items: model.rules.map(ListItem.rule), row: listRow)
+                }
+                if model.autoCapitalize || !model.names.isEmpty {
+                    Divider().padding(.leading, 12)
+                    list(Self.namesTitle, empty: Self.namesEmptyText, items: model.names, row: nameRow)
+                }
+                if Self.canRemoveAll(model) {
+                    Divider().padding(.leading, 12)
+                    HStack {
+                        Button(Self.removeAllLabel) { confirmRemoveAll = true }
+                            .controlSize(.small)
+                        Spacer()
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+                }
+            }
+            .padding(.top, 6)
+        } label: {
             Text(Self.title)
                 .font(.system(size: 13, weight: .medium))
-                .padding(.horizontal, 12)
-                .padding(.top, 10)
-                .padding(.bottom, 4)
-
-            toggleRow(Self.doubleKeyFixTitle, subtitle: Self.doubleKeyFixSubtitle, isOn: $model.doubleKeyFix)
-            Divider().padding(.leading, 12)
-            toggleRow(Self.learningTitle, subtitle: Self.learningSubtitle,
-                      isOn: Binding(get: { model.learning }, set: { model.setLearning($0) }))
-            Divider().padding(.leading, 12)
-            toggleRow(Self.autoCapitalizeTitle, subtitle: Self.autoCapitalizeSubtitle, isOn: $model.autoCapitalize)
-            Divider().padding(.leading, 12)
-            toggleRow(Self.strayEnterTitle, subtitle: Self.strayEnterSubtitle, isOn: $model.strayEnter)
-            Divider().padding(.leading, 12)
-
-            list(Self.listTitle, empty: Self.emptyText, items: listItems, row: listRow)
-            HStack(spacing: 8) {
-                Button(Self.pinButtonTitle) { pinText = ""; showPinSheet = true }
-                    .controlSize(.small)
-                if let pinResult {
-                    Text(pinResult)
-                        .font(.system(size: 11))
-                        .foregroundColor(Color(NSColor.secondaryLabelColor))
-                        .lineLimit(1)
-                        .help(pinResult)
-                }
-                Spacer()
-            }
-            .padding(.horizontal, 12)
-            .padding(.bottom, 10)
-            Divider().padding(.leading, 12)
-            list(Self.namesTitle, empty: Self.namesEmptyText, items: model.names, row: nameRow)
-            Divider().padding(.leading, 12)
-
-            HStack {
-                Button(Self.removeAllLabel) { confirmRemoveAll = true }
-                    .controlSize(.small)
-                    .disabled(!Self.canRemoveAll(model))
-                Spacer()
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
         }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 10).fill(Color(NSColor.controlBackgroundColor).opacity(0.5)))
         .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(NSColor.separatorColor).opacity(0.5), lineWidth: 0.5))

@@ -3,12 +3,12 @@ import XCTest
 
 final class SettingsRootTests: XCTestCase {
     func testPagesInOrder() {
-        XCTAssertEqual(SettingsPage.allCases.map(\.title), ["Chung", "Phím tắt", "Nâng cao", "Giới thiệu"])
+        XCTAssertEqual(SettingsPage.allCases.map(\.title), ["Chung", "Phím tắt & Gõ tắt", "Ứng dụng", "Nâng cao", "Giới thiệu"])
     }
 
     func testSymbols() {
         XCTAssertEqual(SettingsPage.allCases.map(\.symbol),
-                       ["gearshape", "keyboard", "wrench.and.screwdriver", "info.circle"])
+                       ["gearshape", "keyboard", "app.badge.checkmark", "wrench.and.screwdriver", "info.circle"])
     }
 
     func testLegacyMapping() {

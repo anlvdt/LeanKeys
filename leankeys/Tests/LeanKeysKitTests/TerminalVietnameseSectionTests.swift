@@ -17,9 +17,9 @@ final class TerminalVietnameseSectionTests: XCTestCase {
     }
 
     func testCopy() {
-        XCTAssertEqual(TerminalVietnameseSection.title, "Gõ tiếng Việt trong terminal")
+        XCTAssertEqual(TerminalVietnameseSection.title, "Gõ tiếng Việt trong Terminal")
         XCTAssertEqual(TerminalVietnameseSection.note,
-                       "Chuyển sang English trước khi gõ mật khẩu (sudo, ssh): LeanKeys không biết lúc nào terminal hỏi mật khẩu. Thứ gõ trong terminal không bao giờ được học.")
+                       "Tắt tiếng Việt trước khi gõ mật khẩu (sudo, ssh).")
     }
 }
 
@@ -35,9 +35,8 @@ final class RemoteVietnameseSectionTests: XCTestCase {
     }
 
     func testCopyWarnsAboutPasswordsAndDoubleComposing() {
-        XCTAssertEqual(RemoteVietnameseSection.title, "Gõ tiếng Việt khi điều khiển từ xa")
+        XCTAssertEqual(RemoteVietnameseSection.title, "Gõ tiếng Việt trong app điều khiển máy khác")
         XCTAssertTrue(RemoteVietnameseSection.note.contains("mật khẩu"))
-        XCTAssertTrue(RemoteVietnameseSection.note.contains("hai lần"))
-        XCTAssertTrue(RemoteVietnameseSection.note.contains("không bao giờ được học"))
+        XCTAssertTrue(RemoteVietnameseSection.note.contains("lặp dấu"))
     }
 }

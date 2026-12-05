@@ -1,4 +1,5 @@
 import AppKit
+import LeanKeysKit // LEANKEYS-HOOK: settings-engine
 import SwiftUI
 
 // MARK: - App Icon
@@ -31,31 +32,19 @@ struct AppPickerSheet: View {
     @State private var searchText = ""
     @State private var selectedBundleId: String?
 
-    private var runningApps: [(name: String, bundleId: String)] {
-        var seen = Set<String>()
-        return NSWorkspace.shared.runningApplications
-            .filter { $0.activationPolicy == .regular && $0.bundleIdentifier != nil }
-            .compactMap { app -> (name: String, bundleId: String)? in
-                guard let bid = app.bundleIdentifier,
-                      !existingBundleIds.contains(bid), seen.insert(bid).inserted
-                else { return nil }
-                let name = app.localizedName
-                    ?? bid.components(separatedBy: ".").last
-                    ?? bid
-                return (name, bid)
-            }
-            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    private var availableApps: [InstalledAppEntry] { // LEANKEYS-HOOK: settings-engine
+        InstalledAppsScanner.collect(excluding: existingBundleIds) // LEANKEYS-HOOK: settings-engine
     }
 
-    private var filtered: [(name: String, bundleId: String)] {
-        if searchText.isEmpty {
-            return runningApps
-        }
-        return runningApps.filter {
-            $0.name.localizedCaseInsensitiveContains(searchText)
-                || $0.bundleId.localizedCaseInsensitiveContains(searchText)
-        }
-    }
+    private var filtered: [InstalledAppEntry] { // LEANKEYS-HOOK: settings-engine
+        if searchText.isEmpty { // LEANKEYS-HOOK: settings-engine
+            return availableApps // LEANKEYS-HOOK: settings-engine
+        } // LEANKEYS-HOOK: settings-engine
+        return availableApps.filter { // LEANKEYS-HOOK: settings-engine
+            $0.name.localizedCaseInsensitiveContains(searchText) // LEANKEYS-HOOK: settings-engine
+                || $0.bundleID.localizedCaseInsensitiveContains(searchText) // LEANKEYS-HOOK: settings-engine
+        } // LEANKEYS-HOOK: settings-engine
+    } // LEANKEYS-HOOK: settings-engine
 
     var body: some View {
         VStack(spacing: 0) {
@@ -83,13 +72,13 @@ struct AppPickerSheet: View {
             } else {
                 ScrollView {
                     LazyVStack(spacing: 0) {
-                        ForEach(filtered, id: \.bundleId) { app in
-                            AppPickerRow(name: app.name, bundleId: app.bundleId,
-                                         isSelected: selectedBundleId == app.bundleId) { selectedBundleId = app.bundleId }
-                            if app.bundleId != filtered.last?.bundleId {
+                        ForEach(filtered) { app in // LEANKEYS-HOOK: settings-engine
+                            AppPickerRow(name: app.name, bundleId: app.bundleID, isRunning: app.isRunning, // LEANKEYS-HOOK: settings-engine
+                                         isSelected: selectedBundleId == app.bundleID) { selectedBundleId = app.bundleID } // LEANKEYS-HOOK: settings-engine
+                            if app.bundleID != filtered.last?.bundleID { // LEANKEYS-HOOK: settings-engine
                                 Divider().padding(.leading, 40)
                             }
-                        }
+                        } // LEANKEYS-HOOK: settings-engine
                     }
                 }
             }
@@ -121,6 +110,7 @@ struct AppPickerSheet: View {
 struct AppPickerRow: View {
     let name: String
     let bundleId: String
+    let isRunning: Bool // LEANKEYS-HOOK: settings-engine
     let isSelected: Bool
     let action: () -> Void
     @State private var hovered = false
@@ -129,7 +119,20 @@ struct AppPickerRow: View {
         HStack(spacing: 8) {
             AppIconView(bundleId: bundleId)
             VStack(alignment: .leading, spacing: 1) {
-                Text(name).font(.system(size: 12))
+                // LEANKEYS-HOOK-BEGIN: settings-engine
+                HStack(spacing: 5) {
+                    Text(name).font(.system(size: 12))
+                    if isRunning {
+                        Text("Đang chạy")
+                            .font(.system(size: 9.5, weight: .medium))
+                            .foregroundColor(.accentColor)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(Color.accentColor.opacity(0.12))
+                            .clipShape(Capsule())
+                    }
+                }
+                // LEANKEYS-HOOK-END
                 Text(bundleId).font(.system(size: 9, design: .monospaced)).foregroundColor(.secondary).lineLimit(1)
             }
             Spacer()

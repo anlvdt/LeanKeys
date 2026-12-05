@@ -262,12 +262,12 @@ public struct StatusPopoverView: View {
 
     static let settingsHelp = "Cài đặt"
     static let autoFixTitle = "Tự sửa khi gõ"
-    static let width: CGFloat = 300
+    static let width: CGFloat = 272
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
-                .padding(.bottom, 12)
+                .padding(.bottom, 10)
 
             LanguageSwitch(vietnamese: model.snapshot.vietnamese) { model.choose(vietnamese: $0) }
 
@@ -285,26 +285,9 @@ public struct StatusPopoverView: View {
             }
             .padding(.top, 6)
 
-            if model.privacyNotice {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(StatusPopoverModel.privacyNoticeText)
-                        .font(.system(size: 11))
-                        .fixedSize(horizontal: false, vertical: true)
-                    HStack(spacing: 8) {
-                        Button(StatusPopoverModel.privacyNoticeEnable) { model.enableLearning() }
-                        Button(StatusPopoverModel.privacyNoticeKeepOff) { model.dismissPrivacyNotice() }
-                        Spacer()
-                    }
-                    .controlSize(.small)
-                }
-                .padding(8)
-                .background(RoundedRectangle(cornerRadius: 8).fill(Color(NSColor.quaternaryLabelColor).opacity(0.3)))
-                .padding(.top, 8)
-            }
-
             Divider().padding(.vertical, 10)
 
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 9) {
                 row(StatusPopoverView.methodPickerTitle) {
                     Picker(StatusPopoverView.methodPickerTitle, selection: Binding(
                         get: { model.method },
@@ -313,22 +296,13 @@ public struct StatusPopoverView: View {
                         Text("Telex").tag(0)
                         Text("VNI").tag(1)
                     }
-                    .pickerStyle(.menu)
+                    .pickerStyle(.segmented)
                     .labelsHidden()
-                    .fixedSize()
-                }
-                row(StatusPopoverView.autoFixTitle) {
-                    Toggle(StatusPopoverView.autoFixTitle, isOn: Binding(
-                        get: { model.autoFix },
-                        set: { model.choose(autoFix: $0) }
-                    ))
-                    .toggleStyle(.switch)
-                    .controlSize(.mini)
-                    .labelsHidden()
+                    .frame(width: 108)
                 }
                 if let app = model.frontApp {
-                    row("Tắt cho \(app.name)") {
-                        Toggle("Tắt cho \(app.name)", isOn: Binding(
+                    row("Tắt trong \(app.name)") {
+                        Toggle("Tắt trong \(app.name)", isOn: Binding(
                             get: { app.disabled },
                             set: { newValue in
                                 if newValue != app.disabled { model.toggleFrontApp() }
@@ -339,8 +313,9 @@ public struct StatusPopoverView: View {
                         .labelsHidden()
                     }
                 }
-
-                UpdateRowView(phase: model.updatePhase, newVersion: model.newVersion, tap: { model.tapUpdateRow() })
+                if model.updatePhase != .idle {
+                    UpdateRowView(phase: model.updatePhase, newVersion: model.newVersion, tap: { model.tapUpdateRow() })
+                }
             }
 
             Divider().padding(.vertical, 10)
@@ -361,32 +336,24 @@ public struct StatusPopoverView: View {
             .font(.system(size: 12))
             .foregroundColor(Color(NSColor.secondaryLabelColor))
         }
-        .padding(14)
+        .padding(12)
         .frame(width: StatusPopoverView.width, alignment: .leading)
     }
 
-    /// App icon, name and version; the gear opens Settings.
+    /// App icon, name and version.
     private var header: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             Image(nsImage: model.appIcon)
                 .resizable()
-                .frame(width: 18, height: 18)
+                .frame(width: 16, height: 16)
                 .accessibilityHidden(true)
             Text("LeanKeys").font(.system(size: 13, weight: .semibold))
+            Spacer()
             if !model.version.isEmpty {
-                Text(model.version)
+                Text("v\(model.version)")
                     .font(.system(size: 11))
                     .foregroundColor(Color(NSColor.secondaryLabelColor))
             }
-            Spacer()
-            Button { model.openSettings() } label: {
-                Image(systemName: "gearshape")
-                    .font(.system(size: 13))
-                    .foregroundColor(Color(NSColor.secondaryLabelColor))
-            }
-            .buttonStyle(.borderless)
-            .help(StatusPopoverView.settingsHelp)
-            .accessibilityLabel(Text(StatusPopoverView.settingsHelp))
         }
     }
 

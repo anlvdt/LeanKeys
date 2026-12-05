@@ -5,8 +5,8 @@ import SwiftUI
 /// passes keys straight through by default (ruling R22); a terminal switched on here types like any app, but stays in
 /// `CodeApps`, so nothing typed there is learned or capitalised. Looks like `UndoLearningSection`'s card.
 public struct TerminalVietnameseSection: View {
-    static let title = "Gõ tiếng Việt trong terminal"
-    static let note = "Chuyển sang English trước khi gõ mật khẩu (sudo, ssh): LeanKeys không biết lúc nào terminal hỏi mật khẩu. Thứ gõ trong terminal không bao giờ được học."
+    static let title = "Gõ tiếng Việt trong Terminal"
+    static let note = "Tắt tiếng Việt trước khi gõ mật khẩu (sudo, ssh)."
 
     /// The terminals in `CodeApps.terminals` that `appURL` finds installed, with their names, sorted by name.
     static func installedTerminals(appURL: (String) -> URL?) -> [(bundleID: String, name: String)] {
@@ -35,8 +35,8 @@ public struct TerminalVietnameseSection: View {
 /// here composes on this Mac instead, for a computer with no Vietnamese input method. It stays in `CodeApps.contains`,
 /// so nothing typed there is learned or capitalised.
 public struct RemoteVietnameseSection: View {
-    static let title = "Gõ tiếng Việt khi điều khiển từ xa"
-    static let note = "Bật khi máy bên kia không có bộ gõ tiếng Việt, và tắt bộ gõ bên đó để không bị bỏ dấu hai lần. Chuyển sang English trước khi gõ mật khẩu: LeanKeys không thấy ô mật khẩu ở máy bên kia. Có app chỉ chuyển phím thật, không chuyển chữ có dấu: nếu chữ ra sai, tắt app đó ở đây. Thứ gõ ở đây không bao giờ được học."
+    static let title = "Gõ tiếng Việt trong app điều khiển máy khác"
+    static let note = "Bật khi máy đích chưa có bộ gõ tiếng Việt (tắt bộ gõ ở máy đích để tránh lặp dấu, và chuyển sang English trước khi nhập mật khẩu)."
 
     /// The apps in `KeyPassthrough.remoteBundleIDs` that `appURL` finds installed, with their names, sorted by name.
     static func installedRemotes(appURL: (String) -> URL?) -> [(bundleID: String, name: String)] {

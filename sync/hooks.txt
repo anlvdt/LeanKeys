@@ -26,6 +26,7 @@ copy	platforms/macos/RustBridge.swift
 copy	platforms/macos/MenuBar.swift
 copy	platforms/macos/PerAppConfigModels.swift
 copy	platforms/macos/AppPickerSheet.swift
+settings-engine	platforms/macos/AppPickerSheet.swift
 copy	platforms/macos/UpdateManager.swift
 copy	platforms/macos/UpdateChecker.swift
 # The Sponsor button pointed at Gõ Nhanh's author (khaphanspace); LeanKeys has none, so the file is deleted.

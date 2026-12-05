@@ -631,9 +631,10 @@ class MenuBarController: NSObject, NSWindowDelegate {
             controller.view.layer?.backgroundColor = .clear
             let window = NSWindow(contentViewController: controller)
             window.title = "Cài đặt \(AppMetadata.name)" // LEANKEYS-HOOK: copy
-            window.styleMask = NSWindow.StyleMask([.titled, .closable, .miniaturizable, .fullSizeContentView])
+            window.styleMask = NSWindow.StyleMask([.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]) // LEANKEYS-HOOK: settings-engine
             window.standardWindowButton(.zoomButton)?.isHidden = true
-            window.setContentSize(NSSize(width: 700, height: 480))
+            window.minSize = NSSize(width: 680, height: 460) // LEANKEYS-HOOK: settings-engine
+            window.setContentSize(NSSize(width: 720, height: 520)) // LEANKEYS-HOOK: settings-engine
             window.center()
             window.isReleasedWhenClosed = false
             window.titlebarAppearsTransparent = true
