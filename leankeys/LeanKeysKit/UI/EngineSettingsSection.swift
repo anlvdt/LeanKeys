@@ -70,9 +70,8 @@ public final class EngineSettingsModel: ObservableObject {
     }
 }
 
-/// The "Lõi gõ" card on the Advanced page, collapsed by default: LeanKeys picks the engine itself ("Tự động" is
-/// Vikey, falling back to Gõ Nhanh for VNI or when Vikey cannot start), so most users never open it.
-/// Mirrors Gõ Nhanh's CardBackground, which lives in the app target.
+/// The "Lõi gõ" section of the Advanced sheet, drawn as rows of a grouped `Form`. LeanKeys picks the engine itself
+/// ("Tự động" is Vikey, falling back to Gõ Nhanh for VNI or when Vikey cannot start), so most users never change it.
 public struct EngineSettingsSection: View {
     static let title = "Lõi gõ"
     static let automaticLabel = "Tự động (khuyên dùng)"
@@ -83,7 +82,6 @@ public struct EngineSettingsSection: View {
     static let vikeyNoteDetail = "Ẩn ở chế độ Tự động vì chỉ Gõ Nhanh có: Cho phép phụ âm ngoại, Tự khôi phục tiếng Anh, Tự viết hoa đầu câu. Chọn kiểu gõ VNI thì LeanKeys tự dùng Gõ Nhanh."
 
     @StateObject private var model: EngineSettingsModel
-    @State private var isExpanded = false
 
     /// `onEngineChanged` runs after each switch; the app passes a closure that clears Gõ Nhanh's word buffer.
     public init(onEngineChanged: @escaping () -> Void = {}) {
@@ -91,76 +89,34 @@ public struct EngineSettingsSection: View {
     }
 
     public var body: some View {
-        DisclosureGroup(isExpanded: $isExpanded) {
-            VStack(alignment: .leading, spacing: 8) {
-                Picker(Self.title, selection: $model.selected) {
-                    Text(Self.automaticLabel).font(.system(size: 13)).tag(EngineKind.vikey)
-                    Text(Self.goNhanhOnlyLabel).font(.system(size: 13)).tag(EngineKind.gonhanh)
-                }
-                .pickerStyle(.radioGroup)
-                .labelsHidden()
-                if model.showsVikeyNote {
-                    HStack(spacing: 4) {
-                        Text(Self.vikeyNote)
-                            .font(.system(size: 11))
-                            .foregroundColor(Color(NSColor.secondaryLabelColor))
-                            .lineLimit(1)
-                        Image(systemName: "info.circle")
-                            .font(.system(size: 11))
-                            .foregroundColor(Color(NSColor.secondaryLabelColor))
-                            .help(Self.vikeyNoteDetail)
-                            .accessibilityElement()
-                            .accessibilityLabel(Text(Self.vikeyNoteDetail))
-                    }
-                    .padding(.leading, 20)
-                }
-                if let reason = model.vikeyDisabledReason {
-                    WarningLine(reason)
-                        .padding(.leading, 20)
-                }
-                if model.selected == .vikey {
-                    Divider().padding(.vertical, 4)
-                    Toggle(isOn: $model.autoSwitchEnabled) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Tự chuyển Việt/Anh theo từ đang gõ").font(.system(size: 13))
-                            Text("Mặc định tắt để gõ ổn định; chỉ bật nếu muốn tự chuyển khi gõ song ngữ")
-                                .font(.system(size: 11))
-                                .foregroundColor(Color(NSColor.secondaryLabelColor))
-                                .lineLimit(1)
-                        }
-                    }
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-                }
-                LeanDivider()
-                Toggle(isOn: $model.advancedTelex) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Telex nâng cao (kiểu Laban Key)").font(.system(size: 13))
-                        Text("cc→ch, gg→gi, kk→kh, nn→ng, pp→ph, qq→qu, tt→th ở đầu từ")
-                            .font(.system(size: 11))
-                            .foregroundColor(Color(NSColor.secondaryLabelColor))
-                            .lineLimit(1)
-                    }
-                }
-                .toggleStyle(.switch)
-                .controlSize(.small)
+        Section {
+            Picker(Self.title, selection: $model.selected) {
+                Text(Self.automaticLabel).tag(EngineKind.vikey)
+                Text(Self.goNhanhOnlyLabel).tag(EngineKind.gonhanh)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.top, 8)
-        } label: {
-            Text(Self.title).font(.system(size: 13, weight: .medium))
+            .help(model.showsVikeyNote ? Self.vikeyNoteDetail : "")
+            if let reason = model.vikeyDisabledReason {
+                WarningLine(reason)
+            }
+            if model.selected == .vikey {
+                LeanToggle(
+                    "Tự chuyển Việt/Anh theo từ đang gõ",
+                    subtitle: "Tắt để mỗi phím ra đúng như gõ",
+                    isOn: $model.autoSwitchEnabled
+                )
+            }
+            LeanToggle(
+                "Telex nâng cao (kiểu Laban Key)",
+                subtitle: "cc→ch, gg→gi, kk→kh, nn→ng, pp→ph, qq→qu, tt→th ở đầu từ",
+                isOn: $model.advancedTelex
+            )
+        } header: {
+            Text(Self.title)
+        } footer: {
+            if model.showsVikeyNote {
+                Text(Self.vikeyNote).leanSecondary()
+            }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, LeanMetrics.rowHorizontalPadding)
-        .padding(.vertical, 10)
-        .background(
-            RoundedRectangle(cornerRadius: LeanMetrics.cardRadius, style: .continuous)
-                .fill(Color(NSColor.controlBackgroundColor).opacity(0.75))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: LeanMetrics.cardRadius, style: .continuous)
-                .stroke(Color.primary.opacity(0.085), lineWidth: 0.5)
-        )
         .onAppear { model.refresh() }
     }
 }

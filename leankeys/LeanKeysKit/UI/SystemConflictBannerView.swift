@@ -8,6 +8,8 @@ public struct SystemConflictBannerView: View {
         case banner
         /// Always shown as a compact checklist (Engine Settings).
         case checklist
+        /// Like `banner`, but without its own box: for a row of a grouped `Form`.
+        case formRow
     }
 
     public static let bannerTitle = "Phát hiện cài đặt macOS có thể xung đột"
@@ -46,26 +48,22 @@ public struct SystemConflictBannerView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.system(size: 12))
-                    .foregroundColor(.orange)
+                    .foregroundStyle(.orange)
                 Text(Self.bannerTitle)
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.headline)
                 Spacer()
                 Button(Self.recheckLabel) { report = detect() }
                     .buttonStyle(.borderless)
-                    .font(.system(size: 11))
-                    .foregroundColor(Color(NSColor.secondaryLabelColor))
+                    .font(.subheadline)
             }
 
             VStack(alignment: .leading, spacing: 5) {
                 ForEach(report.conflicts) { conflict in
                     VStack(alignment: .leading, spacing: 1) {
                         Text("• \(conflict.title)")
-                            .font(.system(size: 11.5, weight: .medium))
                             .fixedSize(horizontal: false, vertical: true)
                         Text(conflict.detail)
-                            .font(.system(size: 11))
-                            .foregroundColor(Color(NSColor.secondaryLabelColor))
+                            .leanSecondary()
                             .fixedSize(horizontal: false, vertical: true)
                             .padding(.leading, 9)
                     }
@@ -78,25 +76,22 @@ public struct SystemConflictBannerView: View {
                 Spacer()
             }
         }
-        .padding(10)
+        .padding(style == .formRow ? 0 : 10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Color.orange.opacity(0.08)))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.orange.opacity(0.3), lineWidth: 0.5))
+        .background(style == .formRow ? nil : RoundedRectangle(cornerRadius: 8).fill(Color.orange.opacity(0.08)))
+        .overlay(style == .formRow ? nil : RoundedRectangle(cornerRadius: 8).stroke(Color.orange.opacity(0.3), lineWidth: 0.5))
     }
 
     private var cleanCard: some View {
         HStack(spacing: 6) {
             Image(systemName: "checkmark.circle.fill")
-                .font(.system(size: 12))
-                .foregroundColor(.green)
+                .foregroundStyle(.green)
             Text(Self.cleanTitle)
-                .font(.system(size: 11.5))
-                .foregroundColor(Color(NSColor.secondaryLabelColor))
+                .leanSecondary()
             Spacer()
             Button(Self.recheckLabel) { report = detect() }
                 .buttonStyle(.borderless)
-                .font(.system(size: 11))
-                .foregroundColor(Color(NSColor.secondaryLabelColor))
+                .font(.subheadline)
         }
         .padding(.vertical, 4)
     }

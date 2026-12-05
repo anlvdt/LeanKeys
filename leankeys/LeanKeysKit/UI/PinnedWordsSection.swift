@@ -1,12 +1,12 @@
 import AppKit
 import SwiftUI
 
-/// Inline deterministic "Từ giữ nguyên" workspace inside the `Gõ tắt` tab — zero nested sheets.
+/// "Từ giữ nguyên" inside the `Gõ tắt` tab: one field to add words, then the list. A grouped `Form`, no sheet.
 public struct PinnedWordsSection: View {
     static let title = "Từ giữ nguyên"
-    static let placeholder = "Nhập từ muốn giữ nguyên (vd: mix, beer, react)…"
+    static let placeholder = "vd: mix, beer, react"
     static let addButtonTitle = "Thêm"
-    static let emptyText = "Chưa có từ nào. Các từ thêm ở đây sẽ không bị đổi dấu hay tự sửa."
+    static let emptyText = "Từ thêm ở đây luôn ra đúng như gõ, không bị đổi dấu hay tự sửa."
 
     @ObservedObject private var model: UndoLearning
     @State private var inputText = ""
@@ -17,73 +17,41 @@ public struct PinnedWordsSection: View {
     }
 
     public var body: some View {
-        LeanCard {
-            HStack(spacing: 8) {
-                TextField(Self.placeholder, text: $inputText)
-                    .textFieldStyle(.roundedBorder)
-                    .font(.system(size: 12.5))
-                    .onSubmit(addWords)
-                Button(Self.addButtonTitle, action: addWords)
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-                    .disabled(inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
-            .padding(.horizontal, LeanMetrics.rowHorizontalPadding)
-            .padding(.vertical, 10)
-
-            if let feedback {
-                HStack {
-                    Text(feedback)
-                        .font(.system(size: 11))
-                        .foregroundColor(Color(NSColor.secondaryLabelColor))
-                    Spacer()
+        Form {
+            Section {
+                HStack(spacing: 8) {
+                    TextField(Self.title, text: $inputText, prompt: Text(Self.placeholder))
+                        .labelsHidden()
+                        .onSubmit(addWords)
+                    Button(Self.addButtonTitle, action: addWords)
+                        .disabled(inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
-                .padding(.horizontal, LeanMetrics.rowHorizontalPadding)
-                .padding(.bottom, 8)
+            } footer: {
+                Text(feedback ?? Self.emptyText).leanSecondary()
             }
 
-            Divider().opacity(0.65)
-
-            if model.pinnedWords.isEmpty {
-                VStack(spacing: 6) {
-                    Image(systemName: "pin")
-                        .font(.system(size: 24))
-                        .foregroundColor(Color(NSColor.tertiaryLabelColor))
-                    Text(Self.emptyText)
-                        .font(.system(size: 12))
-                        .foregroundColor(Color(NSColor.secondaryLabelColor))
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 28)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                List {
+            if !model.pinnedWords.isEmpty {
+                Section {
                     ForEach(model.pinnedWords, id: \.self) { word in
-                        HStack(spacing: 8) {
-                            Image(systemName: "pin.fill")
-                                .font(.system(size: 10))
-                                .foregroundColor(Color(NSColor.secondaryLabelColor))
+                        HStack {
                             Text(word)
-                                .font(.system(size: 12.5))
                             Spacer()
                             Button {
                                 model.unpin(word)
                                 feedback = nil
                             } label: {
-                                Image(systemName: "xmark.circle.fill")
-                                    .font(.system(size: 12.5))
-                                    .foregroundColor(Color(NSColor.tertiaryLabelColor))
+                                Image(systemName: "minus.circle")
                             }
                             .buttonStyle(.borderless)
+                            .foregroundStyle(.secondary)
                             .help(UndoLearningSection.unpinHelp)
                             .accessibilityLabel(Text("\(UndoLearningSection.unpinHelp) \(word)"))
                         }
-                        .padding(.vertical, 2)
                     }
                 }
-                .listStyle(.inset(alternatesRowBackgrounds: true))
             }
         }
+        .formStyle(.grouped)
     }
 
     private func addWords() {

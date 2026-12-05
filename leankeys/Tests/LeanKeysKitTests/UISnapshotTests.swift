@@ -18,87 +18,8 @@ final class UISnapshotTests: XCTestCase {
             "Set LEANKEYS_SNAPSHOTS=1 to write review images to docs/ui/"
         )
 
-        let outDir = Self.outDir()
-        try FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
-
-        let appearances: [(label: String, appearance: NSAppearance.Name)] = [
-            ("light", .aqua),
-            ("dark", .darkAqua),
-        ]
-        for (label, name) in appearances {
-            let appearance = try XCTUnwrap(NSAppearance(named: name))
-
-            let typingPreview = VStack(alignment: .leading, spacing: LeanMetrics.sectionSpacing) {
-                LeanSection("Gõ tiếng Việt") {
-                    LeanRow {
-                        Text("Kiểu gõ").font(.system(size: 13))
-                        Spacer()
-                        Picker("Kiểu gõ", selection: .constant(0)) {
-                            Text("Telex").tag(0)
-                            Text("VNI").tag(1)
-                        }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
-                        .fixedSize()
-                    }
-                    LeanDivider()
-                    LeanToggleRow("Gõ W thành Ư", isOn: .constant(true))
-                }
-                LeanSection("Phím tắt") {
-                    LeanRow {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Chuyển Việt / Anh").font(.system(size: 13))
-                            Text("Bấm để đổi phím tắt")
-                                .font(.system(size: 11))
-                                .foregroundColor(Color(NSColor.secondaryLabelColor))
-                        }
-                        Spacer()
-                        HStack(spacing: 4) {
-                            LeanKeyCap(text: "⌃")
-                            LeanKeyCap(text: "Space")
-                        }
-                    }
-                }
-                LeanSection("Hệ thống") {
-                    LeanToggleRow("Nhớ Việt / Anh theo từng ứng dụng", isOn: .constant(true))
-                    LeanDivider()
-                    LeanToggleRow("Mở LeanKeys khi đăng nhập", isOn: .constant(true))
-                }
-            }
-            .padding(.horizontal, LeanMetrics.pageHorizontalPadding)
-            .padding(.vertical, LeanMetrics.pageVerticalPadding)
-
-            let badgePreview = HStack(spacing: 4) {
-                Text("v1.17")
-                Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: 10.5))
-                    .foregroundColor(.green)
-                Text("Mới nhất")
-            }
-            .font(.system(size: 11))
-            .foregroundColor(Color(NSColor.secondaryLabelColor))
-            .padding(.horizontal, 7)
-            .padding(.vertical, 3)
-            .background(Capsule().fill(Color.primary.opacity(0.03)))
-
-            let settings = SettingsRootView(
-                logo: Self.logo(),
-                name: "LeanKeys",
-                version: "1.17",
-                badge: AnyView(badgePreview),
-                typing: AnyView(typingPreview),
-                snippets: AnyView(Text("Gõ tắt")),
-                apps: AnyView(Text("Ứng dụng")),
-                advanced: AnyView(Text("Nâng cao")),
-                about: AnyView(Text("Giới thiệu")),
-                requests: Empty<SettingsSecondaryAction, Never>().eraseToAnyPublisher()
-            )
-            try Self.render(
-                settings, width: LeanMetrics.windowWidth, height: LeanMetrics.windowHeight, appearance: appearance,
-                to: outDir.appendingPathComponent("settings-root-\(label).png")
-            )
-        }
-
+        // The Settings pages themselves are drawn from the real app: launch the built binary with
+        // LEANKEYS_SNAPSHOT_DIR (see SettingsSnapshot). Only the menu bar icon is drawn here.
         if let previewPath = ProcessInfo.processInfo.environment["LEANKEYS_MENUBAR_PREVIEW"] {
             try Self.renderMenuBarPreview(to: URL(fileURLWithPath: previewPath))
         }
@@ -124,12 +45,12 @@ final class UISnapshotTests: XCTestCase {
         XCTAssertTrue(model.rules.contains { $0.text == "cap:hà nội" })
         for (label, name) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
             let appearance = try XCTUnwrap(NSAppearance(named: name))
-            let card = UndoLearningSection(model: model)
-                .padding(20)
-                .background(Color(NSColor.windowBackgroundColor))
+            let card = Form { UndoLearningSection(model: model, autoFix: .constant(true)) }
+                .formStyle(.grouped)
+                .frame(height: 520)
             let url = outDir.appendingPathComponent("settings-undo-learning-\(label).png")
             try? FileManager.default.removeItem(at: url)
-            try Self.render(card, width: 520, height: nil, appearance: appearance, to: url)
+            try Self.render(card, width: 500, height: 520, appearance: appearance, to: url)
             XCTAssertTrue(FileManager.default.fileExists(atPath: url.path), "\(url.lastPathComponent) was not written")
         }
     }
@@ -142,23 +63,6 @@ final class UISnapshotTests: XCTestCase {
             .deletingLastPathComponent()
             .deletingLastPathComponent()
             .appendingPathComponent("docs/ui", isDirectory: true)
-    }
-
-    /// A real app icon when available in the repo, with a crisp fallback for isolated test runs.
-    private static func logo() -> NSImage {
-        let iconURL = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .appendingPathComponent("Branding/AppIcon.icns")
-        if let image = NSImage(contentsOf: iconURL) {
-            return image
-        }
-        return NSImage(size: NSSize(width: 48, height: 48), flipped: false) { rect in
-            NSColor.systemBlue.setFill()
-            NSBezierPath(roundedRect: rect, xRadius: 10, yRadius: 10).fill()
-            return true
-        }
     }
 
     @MainActor

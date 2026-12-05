@@ -2,7 +2,7 @@ import AppKit
 import Combine
 import SwiftUI
 
-/// The three top-level tabs of LeanKeys' compact Preferences window (no sidebar).
+/// The three top-level tabs of LeanKeys' Preferences window.
 public enum SettingsPage: CaseIterable {
     case typing, snippets, apps
 
@@ -22,6 +22,16 @@ public enum SettingsPage: CaseIterable {
         }
     }
 
+    /// Content height of the tab, footer included. The window keeps one width and takes this height on each tab,
+    /// as macOS Preferences windows do, so no tab shows a large empty area.
+    public var height: CGFloat {
+        switch self {
+        case .typing: return 680
+        case .snippets: return 470
+        case .apps: return 500
+        }
+    }
+
     /// Maps legacy `NavigationPage` raw strings so existing callers land on a valid tab.
     public init?(legacyRawValue: String) {
         switch legacyRawValue {
@@ -31,195 +41,198 @@ public enum SettingsPage: CaseIterable {
     }
 }
 
-/// Optional secondary requests sent to `SettingsRootView` (opening the Advanced sheet or About popover).
+/// Optional secondary requests sent to the Settings window (opening a tab, the Advanced sheet or About).
 public enum SettingsSecondaryAction: Equatable {
     case page(SettingsPage)
     case openAdvanced
     case openAbout
 }
 
-/// Compact 3-tab macOS Preferences window: unified transparent-titlebar tab strip, native content surface,
-/// and a quiet 40pt footer holding app badge/version, `Nâng cao…` sheet trigger, and `ⓘ` About popover.
-public struct SettingsRootView: View {
-    private let logo: NSImage
-    private let name: String
-    private let version: String
-    private let badge: AnyView
-    private let pageViews: [SettingsPage: AnyView]
-    private let advanced: AnyView
-    private let about: AnyView
-    private let requests: AnyPublisher<SettingsSecondaryAction, Never>
+/// The Preferences window: native toolbar tabs (as in Finder, Safari, Maccy or Rectangle), one width, each tab its
+/// own height, and a quiet footer with the version and "Nâng cao…". The Advanced page and About open as sheets.
+public final class SettingsTabController: NSTabViewController {
+    public struct Content {
+        public let typing: AnyView
+        public let snippets: AnyView
+        public let apps: AnyView
+        /// Builds the Advanced page; call the closure it is given to close the sheet.
+        public let advanced: (_ close: @escaping () -> Void) -> AnyView
+        public let about: AnyView
+        public let versionBadge: AnyView
 
-    @State private var selected: SettingsPage = .typing
-    @State private var showAdvanced = false
-    @State private var showAbout = false
-    @State private var aboutHovered = false
-
-    public init(
-        logo: NSImage,
-        name: String,
-        version: String,
-        badge: AnyView,
-        typing: AnyView,
-        snippets: AnyView,
-        apps: AnyView,
-        advanced: AnyView,
-        about: AnyView,
-        requests: AnyPublisher<SettingsSecondaryAction, Never> = Empty().eraseToAnyPublisher()
-    ) {
-        self.logo = logo
-        self.name = name
-        self.version = version
-        self.badge = badge
-        self.pageViews = [
-            .typing: typing,
-            .snippets: snippets,
-            .apps: apps,
-        ]
-        self.advanced = advanced
-        self.about = about
-        self.requests = requests
+        public init(typing: AnyView, snippets: AnyView, apps: AnyView,
+                    advanced: @escaping (_ close: @escaping () -> Void) -> AnyView,
+                    about: AnyView, versionBadge: AnyView) {
+            self.typing = typing
+            self.snippets = snippets
+            self.apps = apps
+            self.advanced = advanced
+            self.about = about
+            self.versionBadge = versionBadge
+        }
     }
 
-    public var body: some View {
-        VStack(spacing: 0) {
-            topTabBar
-            Divider().opacity(0.75)
+    private let content: Content
+    private var requestSubscription: AnyCancellable?
 
-            Group {
-                if selected == .snippets {
-                    pageViews[.snippets, default: AnyView(EmptyView())]
-                } else {
-                    ScrollView(showsIndicators: false) {
-                        VStack(alignment: .leading, spacing: LeanMetrics.sectionSpacing) {
-                            if selected == .typing {
-                                SystemConflictBannerView(style: .banner)
-                                    .padding(.horizontal, LeanMetrics.pageHorizontalPadding)
-                                    .padding(.top, 14)
-                            }
-                            pageViews[selected, default: AnyView(EmptyView())]
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(NSColor.windowBackgroundColor))
-
-            Divider().opacity(0.75)
-            footerBar
+    public init(content: Content, requests: AnyPublisher<SettingsSecondaryAction, Never>) {
+        self.content = content
+        super.init(nibName: nil, bundle: nil)
+        tabStyle = .toolbar
+        canPropagateSelectedChildViewControllerTitle = true
+        transitionOptions = [.allowUserInteraction]
+        for page in SettingsPage.allCases {
+            addTabViewItem(makeItem(page))
         }
-        .frame(
-            minWidth: LeanMetrics.windowMinWidth,
-            idealWidth: LeanMetrics.windowWidth,
-            minHeight: LeanMetrics.windowMinHeight,
-            idealHeight: LeanMetrics.windowHeight
-        )
-        .sheet(isPresented: $showAdvanced) {
-            advanced
+        requestSubscription = requests
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] in self?.handle($0) }
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) { fatalError("init(coder:) is not used") }
+
+    /// A titled, closable window holding the controller, sized to the first tab. Its title is the selected tab's name;
+    /// `title` names the window in the Window menu and Mission Control until a tab is chosen.
+    public func makeWindow(title: String) -> NSWindow {
+        let window = NSWindow(contentViewController: self)
+        window.styleMask = [.titled, .closable, .miniaturizable]
+        window.toolbarStyle = .preference
+        window.title = SettingsPage.allCases[max(selectedTabViewItemIndex, 0)].title
+        window.miniwindowTitle = title
+        window.setContentSize(NSSize(width: LeanMetrics.windowWidth, height: SettingsPage.typing.height))
+        window.isReleasedWhenClosed = false
+        window.center()
+        return window
+    }
+
+    /// One tab's content (page and footer) outside a window, for review images.
+    public static func pagePreview(_ page: AnyView, content: Content) -> some View {
+        SettingsPageContainer(page: page, versionBadge: content.versionBadge, about: content.about, openAdvanced: {})
+    }
+
+    public func select(_ page: SettingsPage) {
+        guard let index = SettingsPage.allCases.firstIndex(of: page) else { return }
+        selectedTabViewItemIndex = index
+    }
+
+    public func presentAdvanced() {
+        presentSheet { [content] close in
+            content.advanced(close)
                 .frame(width: LeanMetrics.advancedSheetWidth, height: LeanMetrics.advancedSheetHeight)
         }
-        .onReceive(requests) { action in
-            switch action {
-            case let .page(page):
-                selected = page
-            case .openAdvanced:
-                showAdvanced = true
-            case .openAbout:
-                showAbout = true
+    }
+
+    public func presentAbout() {
+        presentSheet { [content] close in
+            VStack(spacing: 0) {
+                content.about
+                Button("Đóng", action: close)
+                    .keyboardShortcut(.cancelAction)
+                    .padding(.bottom, 16)
             }
         }
     }
 
-    private var topTabBar: some View {
-        HStack(spacing: 8) {
-            ForEach(SettingsPage.allCases, id: \.self) { page in
-                TopTabButton(
-                    title: page.title,
-                    symbol: page.symbol,
-                    isSelected: selected == page
-                ) {
-                    selected = page
-                }
-            }
-        }
-        .frame(maxWidth: .infinity)
-        .frame(height: 56)
-        .background(Color(NSColor.windowBackgroundColor))
+    override public func tabView(_ tabView: NSTabView, didSelect item: NSTabViewItem?) {
+        super.tabView(tabView, didSelect: item)
+        guard let item, let index = tabView.tabViewItems.firstIndex(of: item) else { return }
+        resizeWindow(toContentHeight: SettingsPage.allCases[index].height)
     }
 
-    private var footerBar: some View {
-        HStack(spacing: 8) {
-            Image(nsImage: logo)
-                .resizable()
-                .interpolation(.high)
-                .frame(width: 18, height: 18)
-                .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
-                .accessibilityHidden(true)
-            Text(name)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundColor(Color(NSColor.labelColor).opacity(0.85))
-            badge
-            Spacer()
-            Button("Nâng cao…") { showAdvanced = true }
-                .controlSize(.small)
-            Button {
-                showAbout.toggle()
-            } label: {
-                Image(systemName: "info.circle")
-                    .font(.system(size: 13.5))
-                    .foregroundColor(Color(NSColor.secondaryLabelColor))
-                    .frame(width: 24, height: 24)
-                    .background(
-                        Circle().fill(aboutHovered ? Color.primary.opacity(0.06) : Color.clear)
-                    )
-            }
-            .buttonStyle(.borderless)
-            .onHover { aboutHovered = $0 }
-            .help("Giới thiệu \(name)")
-            .accessibilityLabel(Text("Giới thiệu \(name)"))
-            .popover(isPresented: $showAbout, arrowEdge: .top) {
-                about
-            }
+    private func makeItem(_ page: SettingsPage) -> NSTabViewItem {
+        let pageView: AnyView
+        switch page {
+        case .typing: pageView = content.typing
+        case .snippets: pageView = content.snippets
+        case .apps: pageView = content.apps
         }
-        .padding(.horizontal, LeanMetrics.pageHorizontalPadding)
-        .frame(height: 40)
+        let root = SettingsPageContainer(
+            page: pageView,
+            versionBadge: content.versionBadge,
+            about: content.about,
+            openAdvanced: { [weak self] in self?.presentAdvanced() }
+        )
+        let host = NSHostingController(rootView: root)
+        host.title = page.title // the window title follows the selected tab, as in macOS Preferences windows
+        host.preferredContentSize = NSSize(width: LeanMetrics.windowWidth, height: page.height)
+        let item = NSTabViewItem(viewController: host)
+        item.label = page.title
+        item.image = NSImage(systemSymbolName: page.symbol, accessibilityDescription: page.title)
+        return item
+    }
+
+    private func handle(_ action: SettingsSecondaryAction) {
+        switch action {
+        case let .page(page): select(page)
+        case .openAdvanced: presentAdvanced()
+        case .openAbout: presentAbout()
+        }
+    }
+
+    private func presentSheet<V: View>(_ build: (@escaping () -> Void) -> V) {
+        guard presentedViewControllers?.isEmpty ?? true else { return }
+        var sheet: NSViewController?
+        let host = NSHostingController(rootView: build { [weak self] in
+            if let sheet { self?.dismiss(sheet) }
+        })
+        sheet = host
+        presentAsSheet(host)
+    }
+
+    /// Keeps the window's top edge in place while its height follows the selected tab.
+    private func resizeWindow(toContentHeight height: CGFloat) {
+        guard let window = view.window else { return }
+        let content = NSRect(x: 0, y: 0, width: LeanMetrics.windowWidth, height: height)
+        var frame = window.frameRect(forContentRect: content)
+        frame.origin.x = window.frame.minX
+        frame.origin.y = window.frame.maxY - frame.height
+        window.setFrame(frame, display: true, animate: window.isVisible)
+    }
+}
+
+/// One tab: the page (a grouped `Form`), a hairline, and the footer.
+struct SettingsPageContainer: View {
+    let page: AnyView
+    let versionBadge: AnyView
+    let about: AnyView
+    let openAdvanced: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            page.frame(maxWidth: .infinity, maxHeight: .infinity)
+            Divider()
+            SettingsFooter(versionBadge: versionBadge, about: about, openAdvanced: openAdvanced)
+        }
         .background(Color(NSColor.windowBackgroundColor))
     }
 }
 
-private struct TopTabButton: View {
-    let title: String
-    let symbol: String
-    let isSelected: Bool
-    let action: () -> Void
-    @State private var hovered = false
+/// Version and update state on the left (with ⓘ for About), "Nâng cao…" on the right. Nothing else.
+struct SettingsFooter: View {
+    let versionBadge: AnyView
+    let about: AnyView
+    let openAdvanced: () -> Void
+    @State private var showAbout = false
 
     var body: some View {
-        Button(action: action) {
-            VStack(spacing: 3) {
-                Image(systemName: symbol)
-                    .font(.system(size: 15.5, weight: isSelected ? .semibold : .regular))
-                Text(title)
-                    .font(.system(size: 11, weight: isSelected ? .medium : .regular))
+        HStack(spacing: 6) {
+            versionBadge
+            Button {
+                showAbout.toggle()
+            } label: {
+                Image(systemName: "info.circle")
             }
-            .foregroundColor(isSelected ? .accentColor : Color(NSColor.secondaryLabelColor))
-            .frame(width: 76)
-            .padding(.vertical, 6)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(isSelected
-                        ? Color.primary.opacity(0.075)
-                        : (hovered ? Color.primary.opacity(0.04) : Color.clear))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .stroke(isSelected ? Color.primary.opacity(0.08) : Color.clear, lineWidth: 0.5)
-            )
-            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .buttonStyle(.borderless)
+            .foregroundStyle(.secondary)
+            .help("Giới thiệu")
+            .accessibilityLabel(Text("Giới thiệu"))
+            .popover(isPresented: $showAbout, arrowEdge: .top) { about }
+            Spacer()
+            Button("Nâng cao…", action: openAdvanced)
         }
-        .buttonStyle(.plain)
-        .onHover { hovered = $0 }
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .controlSize(.small)
+        .padding(.horizontal, 20)
+        .frame(height: 44)
     }
 }

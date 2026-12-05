@@ -15,6 +15,7 @@ struct GoNhanhApp: App {
 class AppDelegate: NSObject, NSApplicationDelegate {
     var menuBar: MenuBarController?
     func applicationDidFinishLaunching(_: Notification) {
+        if let dir = SettingsSnapshot.requestedDirectory { registerDefaultSettings(); try? SettingsSnapshot.render(LeanSettingsWindow.snapshotShots(), into: dir); try? LeanSettingsWindow.snapshotWindow(into: dir); exit(0) } // LEANKEYS-HOOK: settings-engine
         // Register default settings before anything else
         registerDefaultSettings()
 

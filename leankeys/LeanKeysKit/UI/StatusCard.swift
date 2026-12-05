@@ -65,10 +65,10 @@ public struct StatusCard: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(snapshot.languageTitle)
-                .font(.system(size: 15, weight: .semibold))
+                .font(.headline)
             if let autoSwitchLine = snapshot.autoSwitchLine {
                 Text(autoSwitchLine)
-                    .font(.system(size: 11))
+                    .font(.subheadline)
                     .foregroundStyle(Color(NSColor.secondaryLabelColor))
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -110,11 +110,11 @@ struct WarningLine: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 4) {
             Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 11))
+                .font(.subheadline)
                 .foregroundStyle(.orange)
                 .accessibilityHidden(true)
             Text(Self.displayText(for: line))
-                .font(.system(size: 11))
+                .font(.subheadline)
                 .foregroundStyle(Color(NSColor.labelColor))
                 .lineLimit(1)
                 .truncationMode(.tail)

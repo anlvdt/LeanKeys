@@ -60,7 +60,7 @@ public struct RemoteVietnameseSection: View {
     }
 }
 
-/// The card both sections draw: a title, the warning, then one switch per installed app. Hidden when none is installed.
+/// The Form section both draw: a header, one switch per installed app, the warning under them. Hidden when none is installed.
 struct VietnameseAppsCard: View {
     /// The apps of `ids` that `appURL` finds installed, with their names, sorted by name.
     static func installed(_ ids: Set<String>, appURL: (String) -> URL?) -> [(bundleID: String, name: String)] {
@@ -95,52 +95,25 @@ struct VietnameseAppsCard: View {
 
     var body: some View {
         if !apps.isEmpty {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(title)
-                    .font(.system(size: 13, weight: .medium))
-                    .padding(.horizontal, LeanMetrics.rowHorizontalPadding)
-                    .padding(.top, 10)
-                    .padding(.bottom, 4)
-                // The warning first: it is read before an app is switched on.
-                Text(note)
-                    .font(.system(size: 11))
-                    .foregroundColor(Color(NSColor.secondaryLabelColor))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, LeanMetrics.rowHorizontalPadding)
-                    .padding(.bottom, 6)
-                ForEach(Array(apps.enumerated()), id: \.element.bundleID) { index, app in
-                    if index > 0 { LeanDivider() }
-                    row(app)
+            Section {
+                ForEach(apps, id: \.bundleID) { app in
+                    Toggle(app.name, isOn: Binding(
+                        get: { chosen.contains(app.bundleID) },
+                        set: { on in
+                            set(on, app.bundleID)
+                            chosen = chosenNow()
+                            onChange()
+                        }))
+                        .toggleStyle(.switch)
+                        .controlSize(.mini)
+                        .accessibilityLabel(Text("\(title): \(app.name)"))
                 }
+            } header: {
+                Text(title)
+            } footer: {
+                // Read before an app is switched on.
+                Text(note).leanSecondary().fixedSize(horizontal: false, vertical: true)
             }
-            .background(
-                RoundedRectangle(cornerRadius: LeanMetrics.cardRadius, style: .continuous)
-                    .fill(Color(NSColor.controlBackgroundColor).opacity(0.75))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: LeanMetrics.cardRadius, style: .continuous)
-                    .stroke(Color.primary.opacity(0.085), lineWidth: 0.5)
-            )
         }
-    }
-
-    private func row(_ app: (bundleID: String, name: String)) -> some View {
-        HStack {
-            Text(app.name).font(.system(size: 13))
-            Spacer()
-            Toggle("", isOn: Binding(
-                get: { chosen.contains(app.bundleID) },
-                set: { on in
-                    set(on, app.bundleID)
-                    chosen = chosenNow()
-                    onChange()
-                }))
-                .toggleStyle(.switch)
-                .controlSize(.small)
-                .labelsHidden()
-                .accessibilityLabel(Text("\(title): \(app.name)"))
-        }
-        .padding(.horizontal, LeanMetrics.rowHorizontalPadding)
-        .padding(.vertical, 7)
     }
 }

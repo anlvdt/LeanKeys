@@ -619,23 +619,7 @@ class MenuBarController: NSObject, NSWindowDelegate {
 
     @objc private func showSettings() {
         if settingsWindow == nil {
-            let controller = NSHostingController(rootView: LeanSettingsWindow.root()) // LEANKEYS-HOOK: settings-engine
-            controller.view.wantsLayer = true
-            controller.view.layer?.backgroundColor = .clear
-            let window = NSWindow(contentViewController: controller)
-            window.title = "Cài đặt \(AppMetadata.name)" // LEANKEYS-HOOK: copy
-            window.styleMask = NSWindow.StyleMask([.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]) // LEANKEYS-HOOK: settings-engine
-            window.standardWindowButton(.zoomButton)?.isHidden = true
-            window.minSize = NSSize(width: 520, height: 450) // LEANKEYS-HOOK: settings-engine
-            window.setContentSize(NSSize(width: 540, height: 500)) // LEANKEYS-HOOK: settings-engine
-            window.center()
-            window.isReleasedWhenClosed = false
-            window.titlebarAppearsTransparent = true // LEANKEYS-HOOK: settings-engine
-            window.titleVisibility = .hidden // LEANKEYS-HOOK: settings-engine
-            window.backgroundColor = .windowBackgroundColor // LEANKEYS-HOOK: settings-engine
-            window.isOpaque = true // LEANKEYS-HOOK: settings-engine
-            window.hasShadow = true
-            window.isMovableByWindowBackground = true // LEANKEYS-HOOK: settings-engine
+            let window = LeanSettingsWindow.makeWindow() // LEANKEYS-HOOK: settings-engine (native Preferences tabs)
             window.delegate = self
             settingsWindow = window
         }

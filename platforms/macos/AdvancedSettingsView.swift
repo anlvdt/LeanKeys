@@ -271,40 +271,20 @@ struct PerAppProfileRow: View {
     }
 }
 // LEANKEYS-HOOK-BEGIN: settings-engine
+/// Tab "Ứng dụng": the apps the user tuned, then Terminal and remote-control apps. A grouped `Form`.
 struct LeanAppsSettingsView: View {
     @ObservedObject var appState: AppState
     @State private var showAddApp = false
-    @State private var showSpecialApps = false
-
-    private var specialEnabledCount: Int {
-        KeyPassthrough.vietnameseTerminals().count + KeyPassthrough.vietnameseRemotes().count
-    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: LeanMetrics.sectionSpacing) {
-            LeanSection("Tuỳ chỉnh theo ứng dụng", trailing: {
-                Button {
-                    showAddApp = true
-                } label: {
-                    Label("Thêm", systemImage: "plus")
-                }
-                .controlSize(.small)
-                .help("Thêm ứng dụng")
-                .accessibilityLabel(Text("Thêm ứng dụng"))
-            }) {
+        Form {
+            Section {
                 if sortedProfiles.isEmpty {
-                    LeanRow {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("LeanKeys đã tự tối ưu cho hầu hết ứng dụng.")
-                                .font(.system(size: 13))
-                            Text("Chỉ thêm khi một ứng dụng bị mất dấu hoặc chậm.")
-                                .font(.system(size: 11))
-                                .foregroundColor(Color(NSColor.secondaryLabelColor))
-                        }
-                    }
+                    Text("LeanKeys đã tự chỉnh cho hầu hết ứng dụng. Chỉ thêm khi một ứng dụng bị mất dấu hoặc chậm.")
+                        .leanSecondary()
+                        .fixedSize(horizontal: false, vertical: true)
                 } else {
-                    ForEach(Array(sortedProfiles.enumerated()), id: \.element.key) { index, entry in
-                        if index > 0 { LeanDivider() }
+                    ForEach(sortedProfiles, id: \.key) { entry in
                         LeanPerAppProfileRow(
                             bundleId: entry.key,
                             config: entry.value,
@@ -313,6 +293,18 @@ struct LeanAppsSettingsView: View {
                         )
                     }
                 }
+            } header: {
+                HStack {
+                    Text("Tuỳ chỉnh theo ứng dụng")
+                    Spacer()
+                    Button {
+                        showAddApp = true
+                    } label: {
+                        Label("Thêm ứng dụng", systemImage: "plus")
+                    }
+                    .buttonStyle(.borderless)
+                    .controlSize(.small)
+                }
             }
             .sheet(isPresented: $showAddApp) {
                 AppPickerSheet(existingBundleIds: Set(appState.perAppProfiles.keys)) { bundleId in
@@ -320,40 +312,18 @@ struct LeanAppsSettingsView: View {
                 }
             }
 
-            LeanSection("Đặc biệt") {
-                DisclosureGroup(isExpanded: $showSpecialApps) {
-                    VStack(alignment: .leading, spacing: 12) {
-                        TerminalVietnameseSection(onChange: { clearDetectionCache() })
-                        RemoteVietnameseSection(onChange: { clearDetectionCache() })
-                    }
-                    .padding(.top, 8)
-                } label: {
-                    HStack {
-                        Text("Terminal & Điều khiển máy khác")
-                            .font(.system(size: 13))
-                        Spacer()
-                        if specialEnabledCount > 0 {
-                            Text("\(specialEnabledCount) đang bật")
-                                .font(.system(size: 11))
-                                .foregroundColor(Color(NSColor.secondaryLabelColor))
-                                .monospacedDigit()
-                        }
-                    }
-                }
-                .padding(.horizontal, LeanMetrics.rowHorizontalPadding)
-                .padding(.vertical, LeanMetrics.rowVerticalPadding)
+            TerminalVietnameseSection(onChange: { clearDetectionCache() })
+            RemoteVietnameseSection(onChange: { clearDetectionCache() })
 
-                LeanDivider()
-
-                LeanToggleRow(
+            Section {
+                LeanToggle(
                     "Nhận phím khi máy khác điều khiển Mac này",
-                    subtitle: "Session Tap cho RustDesk, AnyDesk, TeamViewer",
+                    subtitle: "Cho RustDesk, AnyDesk, TeamViewer",
                     isOn: $appState.sessionTapMode
                 )
             }
         }
-        .padding(.horizontal, LeanMetrics.pageHorizontalPadding)
-        .padding(.vertical, LeanMetrics.pageVerticalPadding)
+        .formStyle(.grouped)
     }
 
     private var sortedProfiles: [(key: String, value: PerAppConfig)] {
@@ -361,59 +331,82 @@ struct LeanAppsSettingsView: View {
     }
 }
 
+/// One tuned app: icon, name and a one-line summary of what differs from the default; click it to edit.
 private struct LeanPerAppProfileRow: View {
     let bundleId: String
     let config: PerAppConfig
     let onChange: (PerAppConfig) -> Void
     let onRemove: () -> Void
-    @State private var removeHovered = false
+    @State private var editing = false
 
     var body: some View {
-        LeanRow {
-            AppIconView(bundleId: bundleId)
-            Text(appName)
-                .font(.system(size: 12.5, weight: .medium))
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .help(detectedHint.map { "\(bundleId) · Mặc định: \($0)" } ?? bundleId)
-            Spacer(minLength: 4)
+        Button { editing = true } label: {
+            HStack(spacing: 8) {
+                AppIconView(bundleId: bundleId)
+                Text(appName)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer(minLength: 8)
+                Text(summary)
+                    .leanSecondary()
+                    .lineLimit(1)
+                Image(systemName: "chevron.right")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(bundleId)
+        .popover(isPresented: $editing, arrowEdge: .trailing) { editor }
+        .contextMenu {
+            Button("Đặt lại mặc định") { onChange(PerAppConfig.fromDetected(bundleId: bundleId)) }
+            Button("Bỏ tuỳ chỉnh", role: .destructive, action: onRemove)
+        }
+    }
+
+    private var editor: some View {
+        Form {
             Picker("Tiếng Việt", selection: enabledBinding) {
                 Text("Mặc định").tag(0)
                 Text("Bật").tag(1)
                 Text("Tắt").tag(-1)
             }
-            .labelsHidden()
-            .controlSize(.small)
-            .frame(width: 86)
-
             Picker("Cách gửi phím", selection: injectionBinding) {
                 ForEach(InjectionOverride.allCases, id: \.rawValue) { Text($0.name).tag($0.rawValue) }
             }
-            .labelsHidden()
-            .controlSize(.small)
-            .frame(width: 98)
-
             Picker("Độ trễ", selection: delayBinding) {
                 ForEach(DelayPreset.allCases, id: \.rawValue) { Text($0.name).tag($0.rawValue) }
             }
-            .labelsHidden()
-            .controlSize(.small)
-            .frame(width: 78)
-
-            Button(action: onRemove) {
-                Image(systemName: "xmark.circle.fill")
-                    .font(.system(size: 13))
-                    .foregroundColor(removeHovered ? .red : Color(NSColor.quaternaryLabelColor))
+            if let detectedHint {
+                Text("Mặc định cho ứng dụng này: \(detectedHint)").leanSecondary()
             }
-            .buttonStyle(.plain)
-            .onHover { removeHovered = $0 }
-            .help("Bỏ tuỳ chỉnh cho \(appName)")
-            .accessibilityLabel(Text("Bỏ tuỳ chỉnh cho \(appName)"))
+            HStack {
+                Button("Bỏ tuỳ chỉnh", role: .destructive) {
+                    editing = false
+                    onRemove()
+                }
+                Spacer()
+                Button("Xong") { editing = false }
+                    .keyboardShortcut(.defaultAction)
+            }
         }
-        .contextMenu {
-            Button("Đặt lại mặc định") { onChange(PerAppConfig.fromDetected(bundleId: bundleId)) }
-            Button("Bỏ tuỳ chỉnh", role: .destructive, action: onRemove)
+        .padding(16)
+        .frame(width: 300)
+    }
+
+    /// What differs from the defaults, e.g. "Tắt · Dán (Clipboard)"; "Mặc định" when nothing does.
+    private var summary: String {
+        var parts: [String] = []
+        if config.enabledState == 1 { parts.append("Bật") }
+        if config.enabledState == -1 { parts.append("Tắt") }
+        if let injection = InjectionOverride(rawValue: config.injectionOverride), injection != .auto {
+            parts.append(injection.name)
         }
+        if let delay = DelayPreset(rawValue: config.delayPreset), delay != .none {
+            parts.append("Trễ " + delay.name.lowercased())
+        }
+        return parts.isEmpty ? "Mặc định" : parts.joined(separator: " · ")
     }
 
     private var enabledBinding: Binding<Int> {
@@ -442,55 +435,47 @@ private struct LeanPerAppProfileRow: View {
     }
 }
 
+/// The "Nâng cao…" sheet: engine, opt-in automation (with its master switch), Gõ Nhanh-only options, and the
+/// technical switches with the debug log. Each group is a titled section of one grouped `Form`.
 struct LeanAdvancedSettingsView: View {
     @ObservedObject var appState: AppState
-    @Environment(\.dismiss) private var dismiss
+    var close: () -> Void = {}
     @State private var logEnabled = DebugLog.isOnAfterExpiry()
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Text("Nâng cao").font(.system(size: 14, weight: .semibold))
-                Spacer()
-                Button("Xong") { dismiss() }
-                    .controlSize(.small)
-                    .keyboardShortcut(.cancelAction)
-            }
-            .padding(.horizontal, LeanMetrics.pageHorizontalPadding)
-            .frame(height: 48)
-            Divider().opacity(0.75)
-
-            ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: LeanMetrics.sectionSpacing) {
-                    EngineSettingsSection(onEngineChanged: { RustBridge.clearBuffer() })
-                    if SettingsLayout.showsGoNhanhOnlySettings(active: EngineRouter.shared.active) {
-                        goNhanhOptionsSection
-                    }
-                    LeanCard {
-                        LeanToggleRow("Âm thanh khi chuyển Việt / Anh", isOn: $appState.soundEnabled)
-                    }
-                    UndoLearningSection(model: .shared, autoFixOff: !appState.autoFix)
-                    technicalSection
-                    logSection
+            Form {
+                EngineSettingsSection(onEngineChanged: { RustBridge.clearBuffer() })
+                UndoLearningSection(model: .shared, autoFix: $appState.autoFix)
+                if SettingsLayout.showsGoNhanhOnlySettings(active: EngineRouter.shared.active) {
+                    goNhanhOptionsSection
                 }
-                .padding(.horizontal, LeanMetrics.pageHorizontalPadding)
-                .padding(.vertical, LeanMetrics.pageVerticalPadding)
+                technicalSection
             }
+            .formStyle(.grouped)
+            Divider()
+            HStack {
+                Spacer()
+                Button("Xong", action: close)
+                    .keyboardShortcut(.defaultAction)
+            }
+            .padding(.horizontal, 20)
+            .frame(height: 48)
         }
+        .background(Color(NSColor.windowBackgroundColor))
     }
 
     private var goNhanhOptionsSection: some View {
-        LeanCard {
-            LeanToggleRow(
+        Section("Gõ Nhanh") {
+            LeanToggle(
                 "Cho phép phụ âm ngoại",
-                subtitle: "z, w, j, f làm phụ âm đầu (Gõ Nhanh)",
+                subtitle: "z, w, j, f làm phụ âm đầu",
                 isOn: $appState.allowForeignConsonants
             )
             if appState.currentMethod == .telex {
-                LeanDivider()
-                LeanToggleRow(
+                LeanToggle(
                     "Tự khôi phục tiếng Anh",
-                    subtitle: appState.autoFix ? "Khôi phục từ tiếng Anh khi nhấn Space (Gõ Nhanh)" : "Đang tắt bởi Tự sửa khi gõ",
+                    subtitle: appState.autoFix ? "Khôi phục từ tiếng Anh khi nhấn Space" : "Cần bật Tự sửa khi gõ ở trên",
                     isOn: $appState.englishAutoRestore
                 )
                 .disabled(!appState.autoFix)
@@ -499,37 +484,28 @@ struct LeanAdvancedSettingsView: View {
     }
 
     private var technicalSection: some View {
-        LeanCard {
-            LeanToggleRow(
+        Section("Kỹ thuật") {
+            LeanToggle(
                 "Không theo dõi ô tìm kiếm Spotlight/Raycast",
-                subtitle: "Tiết kiệm CPU và bộ nhớ; gõ trong các ô đó có thể kém ổn định hơn",
+                subtitle: "Tiết kiệm CPU; gõ trong các ô đó có thể kém ổn định hơn",
                 isOn: $appState.disablePanelDetection
             )
-            LeanDivider()
-            LeanToggleRow(
+            LeanToggle(
                 "Mở lại LeanKeys khi đóng Cài đặt",
                 subtitle: "Giải phóng bộ nhớ mà cửa sổ Cài đặt đã dùng",
                 isOn: $appState.restartOnClose
             )
-        }
-    }
-
-    private var logSection: some View {
-        LeanCard {
-            LeanRow {
+            HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Nhật ký gỡ lỗi").font(.system(size: 13, weight: .medium))
-                    Text(DebugLog.settingsSubtitle)
-                        .font(.system(size: 11))
-                        .foregroundColor(Color(NSColor.secondaryLabelColor))
-                        .lineLimit(1)
-                        .help("Ghi cách xử lý phím vào ~/Library/Logs/LeanKeys/debug.log. " + DebugLog.settingsSubtitle + ".")
+                    Text("Nhật ký gỡ lỗi")
+                    Text(DebugLog.settingsSubtitle).leanSecondary()
                 }
+                .help("Ghi cách xử lý phím vào ~/Library/Logs/LeanKeys/debug.log. " + DebugLog.settingsSubtitle + ".")
                 Spacer()
                 LogToggleButton(isEnabled: $logEnabled)
+                    .controlSize(.mini)
             }
             if logEnabled {
-                LeanDivider()
                 LogViewerSection()
             }
         }
