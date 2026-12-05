@@ -2015,7 +2015,7 @@ private func isDiscordApp(_ app: NSRunningApplication?) -> Bool {
 }
 
 private func isDiscordFocusedContext() -> Bool {
-    return AppCompatibilityRegistry.isDiscord(bundleID: DetectionCache.bundleID ?? HotPathState.frontmostBundleID) || isDiscordApp(NSWorkspace.shared.frontmostApplication) // LEANKEYS-HOOK: engine-dispatch
+    return AppCompatibilityRegistry.isDiscord(bundleID: DetectionCache.bundleID ?? HotPathState.frontmostBundleID) // LEANKEYS-HOOK: engine-dispatch
 }
 
 private func detectMethod() -> (InjectionMethod, (UInt32, UInt32, UInt32)) {
