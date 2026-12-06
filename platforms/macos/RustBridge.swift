@@ -345,6 +345,7 @@ private class TextInjector {
                 up.setIntegerValueField(.eventSourceUserData, value: kEventMarker)
                 dn.keyboardSetUnicodeString(stringLength: 1, unicodeString: emptyChar)
                 up.keyboardSetUnicodeString(stringLength: 1, unicodeString: emptyChar)
+                dn.flags = []; up.flags = [] // LEANKEYS-HOOK: engine-dispatch
                 dn.post(tap: .cgSessionEventTap)
                 up.post(tap: .cgSessionEventTap)
             }
@@ -540,9 +541,9 @@ private class TextInjector {
               let up = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: false) else { return }
         dn.setIntegerValueField(.eventSourceUserData, value: kEventMarker)
         up.setIntegerValueField(.eventSourceUserData, value: kEventMarker)
-        if !flags.isEmpty {
-            dn.flags = flags; up.flags = flags
-        }
+        // Always set flags: an event from a reused source inherits its last modifiers (Shift+Fn after the selection's Shift+Left), // LEANKEYS-HOOK: engine-dispatch
+        // and a stray Fn turns Backspace into Forward Delete. // LEANKEYS-HOOK: engine-dispatch
+        dn.flags = flags; up.flags = flags // LEANKEYS-HOOK: engine-dispatch
 
         if let proxy {
             dn.tapPostEvent(proxy)
@@ -606,6 +607,8 @@ private class TextInjector {
             up.setIntegerValueField(.eventSourceUserData, value: kEventMarker)
             dn.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: chunk)
             up.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: chunk)
+            // Text rides on virtual key 0 (the A key): an inherited Fn makes it Fn+A, which opens Spotlight on macOS 26. // LEANKEYS-HOOK: engine-dispatch
+            dn.flags = []; up.flags = [] // LEANKEYS-HOOK: engine-dispatch
 
             if let proxy {
                 dn.tapPostEvent(proxy)
