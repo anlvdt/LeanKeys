@@ -41,6 +41,7 @@ class MenuBarController: NSObject, NSWindowDelegate {
         updateStatusButton()
         FirstRun.performIfNeeded(enableLaunchAtLogin: { try LaunchAtLoginManager.shared.enable() }) // LEANKEYS-HOOK: onboarding
         ReturningUser.record(isTrusted: AXIsProcessTrusted()) // LEANKEYS-HOOK: onboarding
+        LeftoverLearnedData.removeInBackground() // LEANKEYS-HOOK: onboarding (the removed name learner's file)
 
         if UserDefaults.standard.bool(forKey: SettingsKey.hasCompletedOnboarding), AXIsProcessTrusted() {
             startEngine()
