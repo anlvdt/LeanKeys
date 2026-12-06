@@ -8,12 +8,12 @@ import Foundation
 /// which. Letters are optically centred with CoreText ink bounds.
 public enum MenuBarStatusIcon {
     /// The image size, kept so the status item's width never shifts.
-    public static let size = NSSize(width: 20, height: 15)
-    /// The frame drawn inside `size`: 16 x 12 pt, the middle of the system's menu bar glyph heights (11 to 13 pt),
-    /// so the filled key does not outweigh the thin glyphs around it.
-    static let frameRect = NSRect(x: 2, y: 1.5, width: 16, height: 12)
-    static let strokeWidth: CGFloat = 1.2
-    static let cornerRadius: CGFloat = 3.2
+    public static let size = NSSize(width: 25, height: 18)
+    /// The frame drawn inside `size`: 21 x 16 pt, a little taller than the battery glyph, so the key is easy to find
+    /// and its letter reads at a glance (the menu bar is 24 pt tall).
+    static let frameRect = NSRect(x: 2, y: 1, width: 21, height: 16)
+    static let strokeWidth: CGFloat = 1.4
+    static let cornerRadius: CGFloat = 3.8
 
     /// `active`: Vietnamese typing is on, drawn filled with the letter cut out. Otherwise an outline with the letter.
     public static func image(text: String, active: Bool) -> NSImage {
@@ -36,7 +36,7 @@ public enum MenuBarStatusIcon {
             if let symbol = NSImage(
                 systemSymbolName: "lock.fill",
                 accessibilityDescription: "Tạm dừng gõ tiếng Việt"
-            )?.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 7.5, weight: .semibold)) {
+            )?.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 9, weight: .semibold)) {
                 let sz = symbol.size
                 let sRect = NSRect(x: frameRect.midX - sz.width / 2, y: frameRect.midY - sz.height / 2,
                                    width: sz.width, height: sz.height)
@@ -85,7 +85,7 @@ public enum MenuBarStatusIcon {
     static let outlineGlyphFont = roundedFont(weight: .bold)
 
     private static func roundedFont(weight: NSFont.Weight) -> NSFont {
-        let base = NSFont.systemFont(ofSize: 10.5, weight: weight)
+        let base = NSFont.systemFont(ofSize: 14, weight: weight)
         if let rounded = base.fontDescriptor.withDesign(.rounded),
            let derived = NSFont(descriptor: rounded, size: base.pointSize) {
             return derived

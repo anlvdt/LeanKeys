@@ -11,7 +11,7 @@ final class MenuBarStatusIconTests: XCTestCase {
         for image in [activeV, inactiveE, lock] {
             XCTAssertTrue(image.isTemplate)
             XCTAssertEqual(image.size, MenuBarStatusIcon.size)
-            XCTAssertEqual(image.size, NSSize(width: 20, height: 15))
+            XCTAssertEqual(image.size, NSSize(width: 25, height: 18))
         }
     }
 

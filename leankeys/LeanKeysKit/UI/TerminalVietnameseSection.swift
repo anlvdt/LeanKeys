@@ -113,7 +113,7 @@ struct VietnameseAppsCard: View {
                     row(app)
                 }
             } header: {
-                Text(title)
+                Text(title).leanHeader()
             } footer: {
                 footer
             }
@@ -133,8 +133,7 @@ struct VietnameseAppsCard: View {
                 chosen = chosenNow()
                 onChange()
             }))
-            .toggleStyle(.switch)
-            .controlSize(.mini)
+            .toggleStyle(.leanSwitch)
             .accessibilityLabel(Text("\(title): \(app.name)"))
     }
 }

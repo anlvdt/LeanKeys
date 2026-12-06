@@ -9,7 +9,7 @@ struct LogToggleButton: View {
 
     var body: some View {
         Toggle("Nhật ký gỡ lỗi", isOn: $isEnabled) // LEANKEYS-HOOK: copy
-            .toggleStyle(.switch)
+            .toggleStyle(.leanSwitchOnly) // LEANKEYS-HOOK: debug-log
             .labelsHidden()
             .onChange(of: isEnabled) { newValue in
                 if newValue {

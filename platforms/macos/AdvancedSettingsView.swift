@@ -295,7 +295,7 @@ struct LeanAppsSettingsView: View {
                 }
             } header: {
                 HStack {
-                    Text("Tuỳ chỉnh theo ứng dụng")
+                    Text("Tuỳ chỉnh theo ứng dụng").leanHeader()
                     Spacer()
                     Button {
                         showAddApp = true
@@ -459,6 +459,7 @@ struct LeanAdvancedSettingsView: View {
                 technicalSection
             }
             .formStyle(.grouped)
+            .leanPageFont()
             Divider()
             HStack {
                 Spacer()
@@ -472,7 +473,7 @@ struct LeanAdvancedSettingsView: View {
     }
 
     private var goNhanhOptionsSection: some View {
-        Section("Gõ Nhanh") {
+        Section(header: Text("Gõ Nhanh").leanHeader()) {
             LeanToggle(
                 "Cho phép phụ âm ngoại",
                 subtitle: "z, w, j, f làm phụ âm đầu",
@@ -490,7 +491,7 @@ struct LeanAdvancedSettingsView: View {
     }
 
     private var technicalSection: some View {
-        Section("Kỹ thuật") {
+        Section(header: Text("Kỹ thuật").leanHeader()) {
             LeanToggle(
                 "Không theo dõi ô tìm kiếm Spotlight/Raycast",
                 subtitle: "Tiết kiệm CPU; gõ trong các ô đó có thể kém ổn định hơn",

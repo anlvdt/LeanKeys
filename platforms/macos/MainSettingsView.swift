@@ -687,7 +687,7 @@ struct SettingsToggleRow: View {
                 }
             }
             Spacer()
-            Toggle(title, isOn: $isOn).toggleStyle(.switch).controlSize(.mini).labelsHidden() // LEANKEYS-HOOK: settings-engine (title: VoiceOver name)
+            Toggle(title, isOn: $isOn).toggleStyle(.leanSwitchOnly).controlSize(.mini).labelsHidden() // LEANKEYS-HOOK: settings-engine (title: VoiceOver name)
         }
     }
 }
@@ -1538,7 +1538,7 @@ struct ShortcutRecorderRow: View {
                 shortcutDisplay
                 if let isEnabled {
                     Toggle(title, isOn: isEnabled) // LEANKEYS-HOOK: copy
-                        .toggleStyle(.switch)
+                        .toggleStyle(.leanSwitchOnly) // LEANKEYS-HOOK: settings-engine
                         .controlSize(.mini) // LEANKEYS-HOOK: settings-engine
                         .labelsHidden()
                 }
@@ -1636,7 +1636,7 @@ struct RestoreShortcutRecorderRow: View {
             HStack(spacing: 8) {
                 shortcutDisplay
                 Toggle(Self.title, isOn: $isEnabled) // LEANKEYS-HOOK: settings-engine
-                    .toggleStyle(.switch)
+                    .toggleStyle(.leanSwitchOnly) // LEANKEYS-HOOK: settings-engine
                     .controlSize(.mini) // LEANKEYS-HOOK: settings-engine
                     .labelsHidden()
             }
@@ -1759,7 +1759,7 @@ struct AutoCapitalizeRow: View {
                 }
             }
             Spacer()
-            Toggle("Tự viết hoa đầu câu", isOn: $appState.autoCapitalize).toggleStyle(.switch).controlSize(.mini).labelsHidden() // LEANKEYS-HOOK: settings-engine (title: VoiceOver name)
+            Toggle("Tự viết hoa đầu câu", isOn: $appState.autoCapitalize).toggleStyle(.leanSwitchOnly).controlSize(.mini).labelsHidden() // LEANKEYS-HOOK: settings-engine (title: VoiceOver name)
                 .disabled(!appState.autoFix) // LEANKEYS-HOOK: auto-fix
         }
         .sheet(isPresented: $showSheet) {
@@ -1900,7 +1900,7 @@ struct AppToggleRow: View {
                 get: { isExcluded },
                 set: { onToggle($0) }
             ))
-            .toggleStyle(.switch)
+            .toggleStyle(.leanSwitchOnly) // LEANKEYS-HOOK: settings-engine
             .controlSize(.mini) // LEANKEYS-HOOK: settings-engine
             .labelsHidden()
         }
@@ -1921,7 +1921,7 @@ struct LaunchAtLoginToggleRow: View {
                 get: { appState.isLaunchAtLoginEnabled },
                 set: { appState.toggleLaunchAtLogin($0) }
             ))
-            .toggleStyle(.switch)
+            .toggleStyle(.leanSwitchOnly) // LEANKEYS-HOOK: settings-engine
             .controlSize(.mini) // LEANKEYS-HOOK: settings-engine
             .labelsHidden()
         }
@@ -1963,7 +1963,7 @@ struct LeanTypingSettingsView: View {
                 Section { SystemConflictBannerView(style: .formRow) }
             }
 
-            Section("Gõ tiếng Việt") {
+            Section(header: Text("Gõ tiếng Việt").leanHeader()) {
                 Picker("Kiểu gõ", selection: $appState.currentMethod) {
                     ForEach(InputMode.allCases, id: \.self) { Text($0.name).tag($0) }
                 }
@@ -2009,10 +2009,10 @@ struct LeanTypingSettingsView: View {
                     )
                 }
             } header: {
-                Text("Phím tắt")
+                Text("Phím tắt").leanHeader()
             }
 
-            Section("Hệ thống") {
+            Section(header: Text("Hệ thống").leanHeader()) {
                 LeanToggle("Nhớ Việt/Anh theo từng ứng dụng", isOn: $appState.perAppModeEnabled)
                 LeanToggle("Âm thanh khi chuyển Việt/Anh", isOn: $appState.soundEnabled)
                 LeanToggle(
@@ -2063,7 +2063,7 @@ private struct LeanShortcutRecorderRow: View {
                 }
                 if let conflictMessage {
                     Text(conflictMessage)
-                        .font(.subheadline)
+                        .font(LeanType.secondary)
                         .foregroundStyle(.orange)
                 }
             }
@@ -2079,7 +2079,7 @@ private struct LeanShortcutRecorderRow: View {
             .accessibilityLabel(Text("Đổi phím tắt \(title)"))
             if let isEnabled {
                 Toggle(title, isOn: isEnabled)
-                    .toggleStyle(.switch)
+                    .toggleStyle(.leanSwitchOnly) // LEANKEYS-HOOK: settings-engine
                     .controlSize(.mini)
                     .labelsHidden()
             }
@@ -2094,7 +2094,7 @@ private struct LeanShortcutRecorderRow: View {
         HStack(spacing: 4) {
             if isRecording {
                 Text(restoreMode ? "Bấm phím mới…" : "Bấm phím mới… (Esc: huỷ)")
-                    .font(.callout)
+                    .font(.system(size: 13))
                     .foregroundStyle(Color.accentColor)
                     .padding(.horizontal, 7)
                     .frame(height: 20)
@@ -2388,7 +2388,7 @@ private struct LeanFooterUpdateBadge: View {
                     Text("Mới nhất")
                 }
             }
-            .font(.subheadline)
+            .font(LeanType.secondary)
             .foregroundStyle(.secondary)
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
