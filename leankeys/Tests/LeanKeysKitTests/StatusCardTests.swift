@@ -26,7 +26,7 @@ final class StatusCardTests: XCTestCase {
     }
 
     func testSubSwitchNoteWhenAutoFixOff() {
-        XCTAssertEqual(UndoLearningSection.autoFixOffNote, "Đang tắt bởi Tự sửa khi gõ")
+        XCTAssertEqual(AutoFixSection.autoFixOffNote, "Đang tắt bởi Tự sửa khi gõ")
     }
 
     func testWarningLine() {

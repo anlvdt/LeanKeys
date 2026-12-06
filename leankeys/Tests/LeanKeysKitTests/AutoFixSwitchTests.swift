@@ -13,9 +13,7 @@ final class AutoFixSwitchTests: XCTestCase {
     private var engine: VikeyEngine!
     private var suiteName: String!
     private var defaults: UserDefaults!
-    private var learning: UndoLearning?
-    private var returnQueries = 0
-    private var clock: TimeInterval = 500.3
+    private var fixes: VikeyFixes?
 
     override func setUp() {
         super.setUp()
@@ -23,14 +21,12 @@ final class AutoFixSwitchTests: XCTestCase {
         XCTAssertNotNil(engine, "lk_vikey_init failed")
         suiteName = "AutoFixSwitchTests.\(UUID().uuidString)"
         defaults = UserDefaults(suiteName: suiteName)
-        defaults.set(true, forKey: UndoLearning.learningKey) // These tests describe learning the user agreed to (privacy opt-in): a stored "on" counts as consent.
-        returnQueries = 0
         cleanEngine()
     }
 
     override func tearDown() {
-        learning?.uninstall()
-        learning = nil
+        fixes?.uninstall()
+        fixes = nil
         cleanEngine()
         defaults.removePersistentDomain(forName: suiteName)
         super.tearDown()
@@ -48,15 +44,11 @@ final class AutoFixSwitchTests: XCTestCase {
     }
 
     private func makeRouter() -> EngineRouter {
-        let made = UndoLearning(book: UndoRuleBook(store: nil), defaults: defaults,
-                                context: { LearnContext(bundleID: "com.apple.TextEdit", secureInput: false,
-                                                        secureField: false, now: Date()) },
-                                names: UndoLearning.memoryNames(), onRecordQueue: { $0() })
-        learning = made
+        let made = VikeyFixes.inMemory(defaults: defaults)
+        fixes = made
         let engine = self.engine!
-        return EngineRouter(defaults: defaults, makeVikey: { engine }, undoLearning: { made },
-                            now: { [unowned self] in clock }, frontmostBundleID: { "com.apple.TextEdit" },
-                            fieldAllowsFixAtReturn: { [unowned self] in returnQueries += 1; return true })
+        return EngineRouter(defaults: defaults, makeVikey: { engine }, fixes: { made },
+                            frontmostBundleID: { "com.apple.TextEdit" })
     }
 
     /// Types `text` on a fresh line, applying results as the macOS key handler does.
@@ -99,26 +91,6 @@ final class AutoFixSwitchTests: XCTestCase {
         XCTAssertEqual(type(relaunched, "treen ", vietnamese: false), "trên ", "auto switch is back")
     }
 
-    func testAutoFixOffSkipsCapitalizeStrayEnterAndReturnFix() {
-        let router = makeRouter()
-        // Explicitly enable opt-in sub-switches to test that autoFix=false overrides them.
-        learning?.autoCapitalize = true
-        learning?.strayEnter = true
-        // Control: with the switch on, a name is capitalised, the stray key is deleted and Return is asked about.
-        XCTAssertEqual(type(router, "nguyeenx vawn an "), "Nguyễn Văn An ")
-        XCTAssertEqual(type(router, "xong.\\\n"), "xong.\n", "stray backslash dropped before Enter")
-        _ = type(router, "dduowcj\n")
-        XCTAssertEqual(returnQueries, 1)
-
-        router.autoFix = false
-        returnQueries = 0
-        XCTAssertEqual(type(router, "nguyeenx vawn an "), "nguyễn văn an ", "no capitals")
-        clock += 1
-        XCTAssertEqual(type(router, "xong.\\\n"), "xong.\\\n", "the backslash stays")
-        _ = type(router, "dduowcj\n")
-        XCTAssertEqual(returnQueries, 0, "the field is not even asked")
-    }
-
     func testAutoFixOffKeepsShortcuts() {
         let router = makeRouter()
         router.setShortcuts([("vn", "Việt Nam")])
@@ -128,20 +100,16 @@ final class AutoFixSwitchTests: XCTestCase {
 
     func testAutoFixBackOnKeepsSubSwitches() {
         let router = makeRouter()
-        let learning = self.learning!
-        learning.autoCapitalize = false
-        learning.strayEnter = false
-        learning.doubleKeyFix = false
+        let fixes = self.fixes!
+        fixes.doubleKeyFix = false
         router.autoFix = false
         router.autoFix = true
-        XCTAssertFalse(learning.autoCapitalize)
-        XCTAssertFalse(learning.strayEnter)
-        XCTAssertFalse(learning.doubleKeyFix)
+        XCTAssertFalse(fixes.doubleKeyFix)
         XCTAssertTrue(router.autoFix)
         XCTAssertFalse(router.autoSwitchOn, "autoSwitch defaults OFF unless opted in")
     }
 
-    /// The doubled-key ⌫ repair lives in VikeyEngine, not UndoLearning: it comes back with the master switch.
+    /// The doubled-key ⌫ repair lives in VikeyEngine, not VikeyFixes: it comes back with the master switch.
     func testAutoFixBackOnRestoresDoubleKeyRepair() {
         let router = makeRouter()
         router.autoSwitchEnabled = true

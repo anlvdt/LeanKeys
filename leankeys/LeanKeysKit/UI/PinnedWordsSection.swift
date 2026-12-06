@@ -8,11 +8,11 @@ public struct PinnedWordsSection: View {
     static let addButtonTitle = "Thêm"
     static let emptyText = "Từ thêm ở đây luôn ra đúng như gõ, không bị đổi dấu hay tự sửa."
 
-    @ObservedObject private var model: UndoLearning
+    @ObservedObject private var model: VikeyFixes
     @State private var inputText = ""
     @State private var feedback: String?
 
-    public init(model: UndoLearning = .shared) {
+    public init(model: VikeyFixes = .shared) {
         self.model = model
     }
 
@@ -44,8 +44,8 @@ public struct PinnedWordsSection: View {
                             }
                             .buttonStyle(.borderless)
                             .foregroundStyle(.secondary)
-                            .help(UndoLearningSection.unpinHelp)
-                            .accessibilityLabel(Text("\(UndoLearningSection.unpinHelp) \(word)"))
+                            .help(AutoFixSection.unpinHelp)
+                            .accessibilityLabel(Text("\(AutoFixSection.unpinHelp) \(word)"))
                         }
                     }
                 }
@@ -61,7 +61,7 @@ public struct PinnedWordsSection: View {
             .filter { !$0.isEmpty }
         guard !tokens.isEmpty else { return }
         let result = model.pin(tokens)
-        feedback = UndoLearningSection.pinResultLine(added: result.added, skipped: result.skipped)
+        feedback = VikeyFixes.pinResultLine(added: result.added, skipped: result.skipped)
         inputText = ""
     }
 }

@@ -13,8 +13,7 @@ public final class VikeyEngine: TypingEngine {
     /// The names a word typed with Caps Lock keeps ("BUIF " -> "BÙI "): Vikey's dictionary scores names as low as
     /// acronyms. Family, middle and given names from the 4D name data, once per process.
     private static let capsWordsInstalled: Void = {
-        let data = ProperNounData.bundled
-        let words = Array((data.surnames + data.middleNames + data.givenNames).joined(separator: "\n").utf16)
+        let words = Array(CapsLockNames.bundled.joined(separator: "\n").utf16)
         words.withUnsafeBufferPointer { lk_vikey_set_caps_words($0.baseAddress, Int32($0.count)) }
     }()
 
@@ -204,4 +203,26 @@ public final class VikeyEngine: TypingEngine {
                           text: Array(String(decoding: units, as: UTF16.self)),
                           languageChanged: raw.languageChanged != 0)
     }
+}
+
+/// Family, middle and given names from Resources/ProperNouns.json: the words a run typed with Caps Lock keeps as
+/// names. The file's other lists served the removed auto-capitalisation and are not read.
+enum CapsLockNames {
+    private struct File: Decodable {
+        let surnames: [String]
+        let middleNames: [String]
+        let givenNames: [String]
+    }
+
+    /// Empty if the resource cannot be read, so typing goes on instead of crashing.
+    static let bundled: [String] = {
+        guard let url = Bundle.module.url(forResource: "ProperNouns", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let file = try? JSONDecoder().decode(File.self, from: data)
+        else {
+            assertionFailure("ProperNouns.json is missing or unreadable")
+            return []
+        }
+        return file.surnames + file.middleNames + file.givenNames
+    }()
 }

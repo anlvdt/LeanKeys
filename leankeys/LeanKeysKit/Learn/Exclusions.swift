@@ -1,6 +1,6 @@
 import Foundation
 
-/// What the opt-in learners (UndoLearning, LearnedNames) never learn from: password managers, and phrases holding a card number or an OTP.
+/// Password managers (keys pass straight through there) and the secret-shaped words "Từ giữ nguyên" refuses.
 public enum Exclusions {
     /// Password managers. Every key passes straight through there too (`KeyPassthrough`, security audit MEDIUM-3):
     /// user names, TOTP secrets and recovery codes are plain text fields.

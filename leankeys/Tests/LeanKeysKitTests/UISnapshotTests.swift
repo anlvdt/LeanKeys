@@ -25,32 +25,25 @@ final class UISnapshotTests: XCTestCase {
         }
     }
 
-    /// 4C + 4D: the "Tự sửa và tự học" card with fake rules, a capitalisation rule and fake learned names (memory
-    /// only, never the real stores).
+    /// The "Tự động" card (master switch, auto switch, double-key fix), memory-only model.
     @MainActor
-    func testRenderUndoLearningImages() throws {
+    func testRenderAutoFixImages() throws {
         try XCTSkipUnless(
             ProcessInfo.processInfo.environment["LEANKEYS_SNAPSHOTS"] == "1",
             "Set LEANKEYS_SNAPSHOTS=1 to write review images to docs/ui/"
         )
         let outDir = Self.outDir()
         try FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
-
-        let model = UndoLearning.preview(
-            records: [("its", "about"), ("cos", ""), ("cos", ""), ("cap:hà nội", "ở"), ("user", "new")],
-            names: [("Hùng", "anh"), ("Hùng", "anh"), ("Thảo", nil), ("Thảo", nil), ("Thảo", nil)]
-        )
-        XCTAssertEqual(model.rules.count, 4)
-        XCTAssertEqual(model.names.map(\.form), ["Thảo", "Hùng"])
-        XCTAssertTrue(model.rules.contains { $0.text == "cap:hà nội" })
         for (label, name) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
             let appearance = try XCTUnwrap(NSAppearance(named: name))
-            let card = Form { UndoLearningSection(model: model, autoFix: .constant(true)) }
-                .formStyle(.grouped)
-                .frame(height: 520)
-            let url = outDir.appendingPathComponent("settings-undo-learning-\(label).png")
+            let card = Form {
+                AutoFixSection(model: .inMemory(), autoFix: .constant(true), autoSwitch: .constant(false))
+            }
+            .formStyle(.grouped)
+            .frame(height: 260)
+            let url = outDir.appendingPathComponent("settings-auto-fix-\(label).png")
             try? FileManager.default.removeItem(at: url)
-            try Self.render(card, width: 500, height: 520, appearance: appearance, to: url)
+            try Self.render(card, width: 500, height: 260, appearance: appearance, to: url)
             XCTAssertTrue(FileManager.default.fileExists(atPath: url.path), "\(url.lastPathComponent) was not written")
         }
     }

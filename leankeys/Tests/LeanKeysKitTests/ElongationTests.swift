@@ -34,7 +34,7 @@ final class ElongationTests: XCTestCase {
         let router = EngineRouter(defaults: defaults)
         router.autoSwitchEnabled = true
         router.setEnabled(true, explicit: true)
-        router.resetWordAfterPrediction(deleteCount: 0, inserted: [])
+        router.discardPending()
 
         // Toned vowel repeated twice -> keeps tone and elongates, stays Vietnamese after Space
         XCTAssertEqual(type("nhesee ", using: router), "nhéee ")

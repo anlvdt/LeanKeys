@@ -159,36 +159,26 @@ final class VikeyEngineTests: XCTestCase {
     func testNonExplicitOffThroughRouterStillSwitchesBack() {
         let suite = "VikeyEngineTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
-        defaults.set(true, forKey: UndoLearning.learningKey)
-        defaults.set(true, forKey: UndoLearning.strayEnterKey)
         defaults.set(true, forKey: LeanSettings.autoSwitchKey)
         defer { defaults.removePersistentDomain(forName: suite) }
         let engine = self.engine!
         let router = EngineRouter(defaults: defaults, makeVikey: { engine },
-                                  undoLearning: { UndoLearning(book: UndoRuleBook(store: nil), defaults: defaults,
-                                                               context: { LearnContext(bundleID: nil, secureInput: true, secureField: true, now: Date()) }) })
+                                  fixes: { .inMemory() })
         router.setEnabled(false)
         engine.resetContext()
         XCTAssertEqual(Field(engine).type("vieejt "), "việt ")
         XCTAssertTrue(engine.isVietnamese)
     }
 
-    /// The router asks the field before Return, only when a word is pending, and passes the answer to the engine.
-    private func typeThroughRouter(_ keys: String, fieldAllows: Bool,
-                                   app: String? = "com.tinyspeck.slackmacgap") -> (text: String, asked: Int) {
+    /// Types `keys` through the router (Vikey) and applies each result as the macOS key handler does.
+    private func typeThroughRouter(_ keys: String) -> String {
         let suite = "VikeyEngineTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
-        defaults.set(true, forKey: UndoLearning.learningKey)
-        defaults.set(true, forKey: UndoLearning.strayEnterKey)
         defaults.set(true, forKey: LeanSettings.autoSwitchKey)
         defer { defaults.removePersistentDomain(forName: suite) }
         let engine = self.engine!
-        var asked = 0
-        let router = EngineRouter(defaults: defaults, makeVikey: { engine },
-                                  undoLearning: { UndoLearning(book: UndoRuleBook(store: nil), defaults: defaults,
-                                                               context: { LearnContext(bundleID: nil, secureInput: true, secureField: true, now: Date()) }) },
-                                  frontmostBundleID: { app },
-                                  fieldAllowsFixAtReturn: { asked += 1; return fieldAllows })
+        let router = EngineRouter(defaults: defaults, makeVikey: { engine }, fixes: { .inMemory() },
+                                  frontmostBundleID: { "com.tinyspeck.slackmacgap" })
         router.setEnabled(false)
         engine.resetContext()
         var text: [Character] = []
@@ -205,45 +195,25 @@ final class VikeyEngineTests: XCTestCase {
                 text.append(ch)
             }
         }
-        return (String(text), asked)
+        return String(text)
     }
 
-    func testRouterLetsReturnFixTheWordWhereTheFieldAllows() {
-        let r = typeThroughRouter("dduowcj\n", fieldAllows: true)
-        XCTAssertEqual(r.text, "được\n")
-        XCTAssertEqual(r.asked, 1)
-        XCTAssertTrue(engine.isVietnamese)
-    }
-
-    func testRouterKeepsD62WhereTheFieldDoesNotAllow() {
-        let r = typeThroughRouter("dduowcj\n", fieldAllows: false)
-        XCTAssertEqual(r.text, "dduowcj\n")
+    /// Vikey D62 everywhere: Return sends the word as typed (the stray-Enter field query that could lift it was
+    /// removed with the other automation on 2026-12-06).
+    func testRouterKeepsD62AtReturn() {
+        XCTAssertEqual(typeThroughRouter("dduowcj\n"), "dduowcj\n")
         XCTAssertFalse(engine.isVietnamese)
-    }
-
-    /// Code editors and terminals keep D62: Return there accepts a completion from a popup list (as ruling R12).
-    func testRouterKeepsD62InCodeApps() {
-        let r = typeThroughRouter("dduowcj\n", fieldAllows: true, app: "com.microsoft.VSCode")
-        XCTAssertEqual(r.text, "dduowcj\n")
-        XCTAssertEqual(r.asked, 0, "the field is not even asked")
-    }
-
-    func testRouterAsksTheFieldOnlyAtReturnAfterAWord() {
-        XCTAssertEqual(typeThroughRouter("merge \n", fieldAllows: true).asked, 0, "no word pending at Return")
     }
 
     /// Ruling R25: the user's explicit off (through the router) stays off.
     func testExplicitOffThroughRouterStaysEnglish() {
         let suite = "VikeyEngineTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
-        defaults.set(true, forKey: UndoLearning.learningKey)
-        defaults.set(true, forKey: UndoLearning.strayEnterKey)
         defaults.set(true, forKey: LeanSettings.autoSwitchKey)
         defer { defaults.removePersistentDomain(forName: suite) }
         let engine = self.engine!
         let router = EngineRouter(defaults: defaults, makeVikey: { engine },
-                                  undoLearning: { UndoLearning(book: UndoRuleBook(store: nil), defaults: defaults,
-                                                               context: { LearnContext(bundleID: nil, secureInput: true, secureField: true, now: Date()) }) })
+                                  fixes: { .inMemory() })
         router.setEnabled(false, explicit: true)
         engine.resetContext()
         XCTAssertEqual(Field(engine).type("vieejt "), "vieejt ")
