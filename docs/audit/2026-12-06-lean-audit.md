@@ -112,7 +112,11 @@ Sau khi đo: đã gỡ `debug.log` và `debug.keep`, mở lại bản mới tron
 1. **Bộ đệm nhận diện app: bỏ hạn 200 ms, hết hạn theo sự kiện focus (hướng c).**
    - `FrontmostFocusWatcher` (RustBridge.swift) gắn AXObserver vào app đang đứng trước (`AXFocusedUIElementChanged`, `AXFocusedWindowChanged`), đổi theo mỗi lần chuyển app. Mỗi sự kiện gọi `DetectionCache.expire()`.
    - Bộ đệm giữ một cờ hợp lệ thay cho mốc thời gian. Click, Tab, Return, ⌘+phím, chuyển app và Spotlight/Raycast vẫn xoá bộ đệm như trước.
-   - App nào không đăng ký được observer thì vẫn dùng hạn 200 ms cũ.
+   - Hạn 200 ms cũ chỉ còn cho app mà macOS từ chối đăng ký observer.
+   - **Giới hạn:** việc đăng ký thành công với gần như mọi app, kể cả app không bao giờ phát sự kiện focus (vẽ giao diện riêng, Qt, Java, vài terminal). Trong các app đó, bộ đệm, gồm cả kết quả kiểm tra ô mật khẩu của `detectMethod`, chỉ hết hạn khi click, Tab, Return, ⌘+phím hoặc chuyển app.
+     - Trước đây, nếu focus đổi theo đường khác, bộ đệm cũ tối đa 200 ms.
+     - Nay không còn giới hạn thời gian.
+     - Nếu muốn có lưới an toàn, có thể thêm một hạn dài (vài giây) mà vẫn giữ gần hết phần lợi. Việc này chờ người dùng quyết.
    - Đã kiểm trước khi làm, bằng một probe AX:
      - Chrome báo đủ 6/6 lần JS `focus()` chuyển giữa input, input và textarea.
      - VS Code (Electron) báo mỗi lần đổi editor.
@@ -124,6 +128,8 @@ Sau khi đo: đã gỡ `debug.log` và `debug.keep`, mở lại bản mới tron
      | Chrome (textarea) | 1,643 / 2,397 ms | 0,246 / 0,352 ms |
 
      Phím đầu từ giờ nhanh ngang phím trong từ (p50 0,27 ms).
+     - Cột "TTL 200 ms" là bản build của giai đoạn 2, chưa gỡ tính năng học, nên hai cột khác nhau ở nhiều chỗ chứ không chỉ TTL.
+     - p50 phím trong từ của hai bản gần bằng nhau (0,30 và 0,27 ms), nên gần như toàn bộ chênh lệch ở phím đầu từ đến từ AX IPC.
    - Gõ đúng:
      - TextEdit cho kết quả giống hệt bản cũ.
      - Trang Chrome có JS tự chuyển focus mỗi 2 s, gõ sáu từ vào ba ô: cả sáu đúng, đúng ô.
@@ -150,5 +156,14 @@ Sau khi đo: đã gỡ `debug.log` và `debug.keep`, mở lại bản mới tron
 
 - **Cài đặt có giữ lại bộ nhớ sau khi đóng không.** Định thử mở/đóng 5 lần, nhưng `agent-desktop` không mở được menu gốc của LeanKeys. Đọc code thì `settingsWindow` được đặt `nil` khi đóng và `isReleasedWhenClosed = false`.
 - **Gõ thử trên app Electron và ô Spotlight.** Đã thử TextEdit, Chrome và Terminal (Terminal để phím đi thẳng). Với Electron mới chỉ kiểm rằng sự kiện focus có tới, chưa gõ thử.
-- **`hocjj⌫` ra "hoc" thay vì "học" trong app thật**, ở cả bản trước và bản sau đợt này. Unit test `DoubleKeyFixTests` vẫn qua. Debug log cho thấy ⌫ có đi vào Vikey nhưng Vikey không sửa. Lỗi có sẵn, chưa sửa trong đợt này.
+- **"Sửa lỗi bấm đúp phím dấu" chỉ chạy khi bật "Tự chuyển Việt/Anh".**
+  - Máy này tắt Tự chuyển, nên `hocjj⌫` ra "hoc". Tạm bật lên thì ra "Học", sau đó đã trả cài đặt về như cũ.
+  - Nguyên nhân: điều kiện (d) của `repairDoubleKey` cần từ bị chuyển sang tiếng Anh, hoặc từ trước phím đúp toàn ASCII; "học" không phải ASCII.
+  - Thẻ "Tự động" vẽ hai công tắc như độc lập, và dòng phụ hứa `hocjj⌫ → học`. Có từ trước đợt này, chưa sửa.
+- **⌃⌫ (chuyển từ vừa gõ) cho kết quả không đều trong app thật.**
+  - `cos` rồi ⌃⌫ khi thì thành "cos", khi thì giữ "có", tuỳ nhịp gõ. Khi đổi được thì từ kế tiếp lại ra Telex thô.
+  - Bản trước và bản sau giống nhau, nên đây không phải lỗi mới. Chưa điều tra.
+- **Từ ghim giữ nguyên chưa thử trong app thật**, mới có unit test (`PinnedWordBookTests`, bộ lọc của `VikeyFixes`).
+- **`ddi` đầu dòng sau Return trong TextEdit ra "Ddi"**: `dd` không thành `đ`. Chữ hoa có lẽ do TextEdit tự viết hoa. Bản trước và bản sau giống nhau, chưa rõ nguyên nhân.
+- `EngineRouter.setAutoCapitalize` chỉ lưu giá trị, không ai đọc. Đã như vậy từ trước đợt này. Công tắc "Tự viết hoa đầu câu" chỉ hiện với engine Gõ Nhanh, nên dưới Vikey không có công tắc chết.
 - **Thư mục defaults `LeanKeys.preview.<UUID>` sót lại** (khoảng 50 cái) do preview/test cũ tạo. Vô hại, chưa dọn.
