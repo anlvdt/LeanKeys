@@ -1,5 +1,5 @@
 // Draws LeanKeys' app icon (a light squircle key with a deep blue "ê") and writes AppIcon.icns next to this file,
-// plus assets/leankeys-logo.png (256 px) for the README.
+// plus assets/leankeys-logo.png (256 px) for the README and the Xcode asset catalog's AppIcon and AppLogo.
 // Run from anywhere: swift leankeys/Branding/make-icon.swift
 import AppKit
 import CoreText
@@ -44,6 +44,9 @@ func squirclePath(in rect: NSRect, exponent: CGFloat = 5.0) -> NSBezierPath {
     return path
 }
 
+/// Icons shown at 32 pt or less (16, 16@2x, 32 and 32@2x) get their own drawing: every file up to 64 px.
+let smallStyleMaxPixels = 64
+
 /// Draws at an exact pixel size; lockFocus on an NSImage would render at the screen's scale instead.
 func render(_ px: Int) throws -> Data {
     guard let rep = NSBitmapImageRep(
@@ -64,34 +67,48 @@ func render(_ px: Int) throws -> Data {
     NSGraphicsContext.saveGraphicsState()
     NSGraphicsContext.current = ctx
     let s = CGFloat(px) / 1024.0
+    let small = px <= smallStyleMaxPixels
 
-    // 1. Standard macOS 824x824 squircle body with a soft grounded shadow.
-    let bodyRect = NSRect(x: 100 * s, y: 100 * s, width: 824 * s, height: 824 * s)
+    // 1. Body. Large: the standard macOS 824x824 squircle with a soft grounded shadow.
+    //    Small: almost the whole canvas and no shadow, so the key is not a speck in Finder lists and menus.
+    let bodyRect = small
+        ? NSRect(x: 48 * s, y: 48 * s, width: 928 * s, height: 928 * s)
+        : NSRect(x: 100 * s, y: 100 * s, width: 824 * s, height: 824 * s)
     let bodyPath = squirclePath(in: bodyRect, exponent: 5.0)
 
-    NSGraphicsContext.saveGraphicsState()
-    let dropShadow = NSShadow()
-    dropShadow.shadowColor = color(0x000000, alpha: 0.22)
-    dropShadow.shadowOffset = NSSize(width: 0, height: -12 * s)
-    dropShadow.shadowBlurRadius = 22 * s
-    dropShadow.set()
-    color(0xFFFFFF).setFill()
-    bodyPath.fill()
-    NSGraphicsContext.restoreGraphicsState()
+    if !small {
+        NSGraphicsContext.saveGraphicsState()
+        let dropShadow = NSShadow()
+        dropShadow.shadowColor = color(0x000000, alpha: 0.22)
+        dropShadow.shadowOffset = NSSize(width: 0, height: -12 * s)
+        dropShadow.shadowBlurRadius = 22 * s
+        dropShadow.set()
+        color(0xFFFFFF).setFill()
+        bodyPath.fill()
+        NSGraphicsContext.restoreGraphicsState()
+    }
 
-    // 2. Light key face: white to a faint cool grey, with a hairline edge so it holds on white backgrounds.
-    NSGradient(starting: color(0xFFFFFF), ending: color(0xE9EEF5))!.draw(in: bodyPath, angle: -90)
-    let edge = squirclePath(in: bodyRect.insetBy(dx: 2 * s, dy: 2 * s), exponent: 5.0)
-    edge.lineWidth = max(0.6, 4 * s)
-    color(0x000000, alpha: 0.08).setStroke()
+    // 2. Key face: a pale blue, so the key reads on white windows as well as dark ones, and an edge that is
+    //    a hairline when large and a firm pixel line when small.
+    NSGradient(starting: color(0xF7FAFF), ending: color(small ? 0xD3E0F8 : 0xDCE6F7))!.draw(in: bodyPath, angle: -90)
+    let edgeWidth = small ? max(1, 24 * s) : max(0.6, 4 * s)
+    let edge = squirclePath(in: bodyRect.insetBy(dx: edgeWidth / 2, dy: edgeWidth / 2), exponent: 5.0)
+    edge.lineWidth = edgeWidth
+    color(0x1D3A8A, alpha: small ? 0.24 : 0.10).setStroke()
     edge.stroke()
 
-    // 3. The letter "ê" in deep blue, SF Rounded semibold, its ink centred optically on the key.
-    var font = NSFont.systemFont(ofSize: 600 * s, weight: .semibold)
-    if let rounded = font.fontDescriptor.withDesign(.rounded), let f = NSFont(descriptor: rounded, size: 600 * s) {
-        font = f
+    // 3. The letter "ê" in deep blue, SF Rounded, sized by its ink: 60 % of the key's height when large,
+    //    72 % and bold when small so the circumflex survives at 16 px. Ink centred optically on the key.
+    let weight: NSFont.Weight = small ? .bold : .semibold
+    func glyphLine(_ size: CGFloat) -> CTLine {
+        var font = NSFont.systemFont(ofSize: size, weight: weight)
+        if let rounded = font.fontDescriptor.withDesign(.rounded), let f = NSFont(descriptor: rounded, size: size) {
+            font = f
+        }
+        return CTLineCreateWithAttributedString(NSAttributedString(string: "ê", attributes: [.font: font]))
     }
-    let line = CTLineCreateWithAttributedString(NSAttributedString(string: "ê", attributes: [.font: font]))
+    let probe = CTLineGetBoundsWithOptions(glyphLine(100), .useGlyphPathBounds)
+    let line = glyphLine(100 * bodyRect.height * (small ? 0.72 : 0.60) / probe.height)
     let ink = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
     let cg = NSGraphicsContext.current!.cgContext
     cg.saveGState()
@@ -105,8 +122,8 @@ func render(_ px: Int) throws -> Data {
         CTRunGetPositions(run, CFRange(), &positions)
         for i in 0 ..< count {
             guard let glyph = CTFontCreatePathForGlyph(runFont, glyphs[i], nil) else { continue }
-            var move = CGAffineTransform(translationX: 512 * s - ink.midX + positions[i].x,
-                                         y: 500 * s - ink.midY + positions[i].y)
+            var move = CGAffineTransform(translationX: bodyRect.midX - ink.midX + positions[i].x,
+                                         y: bodyRect.midY - 12 * s - ink.midY + positions[i].y)
             if let placed = glyph.copy(using: &move) { cg.addPath(placed) }
         }
     }
@@ -140,3 +157,12 @@ print("wrote \(out.path)")
 let logo = here.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("assets/leankeys-logo.png")
 try render(256).write(to: logo)
 print("wrote \(logo.path)")
+
+// The upstream Xcode project's asset catalog gets the same drawings, one file per pixel size.
+let assets = here.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("platforms/macos/Assets.xcassets")
+for px in [16, 32, 64, 128, 256, 512, 1024] {
+    try render(px).write(to: assets.appendingPathComponent("AppIcon.appiconset/icon_\(px).png"))
+}
+try render(128).write(to: assets.appendingPathComponent("AppLogo.imageset/AppLogo.png"))
+try render(256).write(to: assets.appendingPathComponent("AppLogo.imageset/AppLogo@2x.png"))
+print("wrote \(assets.path)")
