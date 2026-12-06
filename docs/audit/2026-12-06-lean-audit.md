@@ -1,0 +1,82 @@
+# Đánh giá LeanKeys theo kim chỉ nam — 2026-12-06
+
+Kim chỉ nam: chính xác, nhanh, tương thích, không tự động hoá.
+
+- Nhánh: `claude/lean-audit-2026-12-06`, cắt từ `claude/review-recent-changes-8c98e1` (PR #8). Chưa push.
+- Máy đo: Apple Silicon, macOS 26.7.1.
+
+## 1. Số đo trước và sau
+
+| Mục | Trước (2c645fc) | Sau | Cách đo |
+|---|---|---|---|
+| Kích thước file thực thi (universal) | 26,8 MB | 15,7 MB | `ls -l` |
+| Kích thước bundle | 26 MB | 16 MB | `du -sh` |
+| Lát arm64 | 13,4 MB | 7,8 MB | `lipo -thin` |
+| `__LLVM_COV` / `__llvm_prf_*` | 278 KB + 342 KB | 0 | `size -m` |
+| `__LINKEDIT` (arm64) | 5,6 MB | 0,87 MB | `size -m` |
+| `Set` dựng trong `isBreakKey` | 271 ns và 1 lần cấp phát mỗi phím | 30 ns, không cấp phát | micro-bench `-O`, 1 triệu phím |
+| `swift test` | 569 test, 3 bỏ qua | 570 test, 3 bỏ qua, 0 lỗi | |
+| `sync/check-divergence.sh v1.0.165` | exit 0 | exit 0 | |
+
+Bộ nhớ khi chạy nền đo trên bản mới vừa cài vào `/Applications`:
+
+- 6 giây sau khi mở: physical footprint 18,7 MB, CPU khởi động 0,41 s.
+- Sau khi gõ 69 phím trong TextEdit và mở menu thanh menu: 26,5 MB, CPU tổng 0,97 s.
+- Khi rảnh, `top` cho 0,0 % CPU. Watchdog 2 s chỉ gọi `IsSecureEventInputEnabled` và kiểm tra tap; `CGWindowList` chỉ chạy khi AssistiveControl đang mở.
+
+Thiếu số "trước" cho bộ nhớ lúc vừa mở app. Xem mục 5.
+
+## 2. Danh sách vấn đề, xếp theo mức ảnh hưởng
+
+| # | Vấn đề | Ảnh hưởng | Trạng thái |
+|---|---|---|---|
+| 1 | Bản Release được biên dịch kèm đo coverage (`-profile-generate -profile-coverage-mapping`) cho cả GoNhanh lẫn LeanKeysKit. Nguyên nhân là test plan tự tạo của scheme. Hệ quả: mỗi hàm trên đường gõ phím đều tăng một bộ đếm; binary to thêm khoảng 620 KB mỗi kiến trúc. | Nhanh, kích thước | **Đã sửa** (`build.sh`) |
+| 2 | Binary chưa strip, mang 5,6 MB ký hiệu cục bộ mỗi kiến trúc | Kích thước, thời gian nạp | **Đã sửa** (`strip -x` trước khi ký) |
+| 3 | `detectMethod` có TTL 200 ms. Sau mỗi lần ngừng gõ quá 200 ms, phím đầu tiên chạy AX IPC đồng bộ trên luồng event tap (`AXFocusedUIElement`, role, có thể cả DOM class và kiểm tra ô mật khẩu). Mỗi lượt khoảng 1–5 ms, tối đa 100 ms (timeout). Bộ đệm đã được xoá khi click chuột, chuyển app, Tab, Return, ⌘+phím và khi Spotlight/Raycast nhận focus. | Nhanh (độ trễ đuôi) | **Cần người dùng quyết** (mục 4) |
+| 4 | `isBreakKey` và `keyboardCallback` dựng `Set` literal ngay trong hàm, tức mỗi phím cấp phát heap | Nhanh | **Đã sửa** |
+| 5 | `MenuBarController.setupMenu` dựng menu cũ của Gõ Nhanh (có header SwiftUI `MenuBarToggle`) mỗi lần mở app, nhưng không bao giờ hiển thị | Khởi động, bộ nhớ | **Đã sửa** |
+| 6 | `EngineRouter` dựng `AutoCapitalizer` (nạp luật tên riêng) ngay khi Vikey khởi động, kể cả khi tính năng đang tắt. Mỗi lần ngắt từ còn quét cả cụm từ. | Nhanh (mỗi từ), khởi động | **Đã sửa**; có test `testCapitalizerBuiltOnlyWhileAutoCapitalizeIsOn` |
+| 7 | Các tính năng tự động/học vẫn nằm trên đường nóng, chỉ đang tắt sẵn: UndoLearning (⌫⌫ học luật), LearnedNames, AutoCapitalizer, StrayEnterFilter, TextMirror (cập nhật mỗi phím) | Không tự động hoá, nhanh | **Cần người dùng quyết** (mục 4) |
+| 8 | Comment còn nhắc PhraseLearner (đã gỡ) trong `LearnStore`, `Exclusions` | Code sạch | **Đã sửa** |
+| 9 | `isDiscordFocusedContext` gọi `lowercased()` mỗi lần Enter | Rất nhỏ | Để nguyên |
+| 10 | Mỗi phím `processKey` dựng `[Character]` bằng `compactMap` | Nhỏ | Để nguyên: muốn bỏ phải đổi API, lợi ích dưới µs |
+
+## 3. Những gì đã sửa
+
+**`6692b40` Build:**
+- Thêm `CLANG_COVERAGE_MAPPING=NO CLANG_ENABLE_CODE_COVERAGE=NO` vào lệnh `xcodebuild`.
+- Thêm `strip -x` trước bước ký.
+- Đã kiểm:
+  - log build ghi "Signing self-signed";
+  - `codesign --verify --deep --strict` OK;
+  - designated requirement vẫn là `certificate leaf = H"c5f2…ae7c"`, nên quyền Trợ năng được giữ;
+  - hardened runtime vẫn bật (`flags=0x10000(runtime)`).
+
+**`f2b2c39` Đường nóng:**
+- Bốn `Set` (`standardBreakKeys`, `numberKeys`, `navigationKeys`, `restorePassthroughKeys`) chuyển ra phạm vi file và có hook `engine-dispatch`.
+- `AutoCapitalizer` chỉ được dựng khi tính năng bật.
+- Bỏ dựng menu cũ (hook `menubar-popover`).
+
+**Đã chạy thử:**
+- Cài vào `/Applications` bằng lệnh cài chuẩn, rồi gõ Telex qua phím HID giả lập (flags luôn bằng 0, nhịp 60 ms) vào TextEdit.
+- Kết quả: "Tiếng việt có dấu nhanh và chính xác trong mọi úng dụng" khớp với đầu vào.
+- Không mở Spotlight.
+- Không tạo file học nào trong `~/Library/Application Support/LeanKeys`.
+- Icon thanh menu hiển thị chữ V đặc.
+
+## 4. Cần người dùng quyết
+
+1. **TTL của bộ đệm nhận diện app (mục 2.3).** Ba hướng:
+   - (a) Giữ 200 ms. An toàn nhất về tương thích.
+   - (b) Nâng lên khoảng 2 s. Ít AX IPC hơn khi gõ có ngắt nghỉ. Rủi ro: focus đổi bằng phím khác Tab/Return/⌘ (Esc, F6, app tự chuyển focus) thì cách tiêm có thể sai trong tối đa 2 s.
+   - (c) Bỏ TTL, thêm quan sát AX `focusedUIElementChanged` cho app đang dùng.
+
+   Nên đo trước bằng debug log (`perf: key ms=`) trên Chrome, Electron và Terminal rồi mới chọn.
+2. **Gỡ hẳn các tính năng học/tự động đang tắt sẵn (mục 2.7):** UndoLearning cùng mục "Tự sửa khi gõ" trong Nâng cao, LearnedNames, AutoCapitalizer (cả `ProperNouns.json`), StrayEnterFilter. Gỡ hết sẽ bỏ được khoảng 2.600 dòng Swift và khoảng 2.800 dòng test, và TextMirror chỉ còn phục vụ gõ tắt và Advanced Telex. Đây là quyết định sản phẩm, nên chưa động vào. ⌫⌫ của Vikey và bộ Công cụ chữ / Chuyển mã của bản 1.17 không phải tự động hoá, nên giữ.
+3. **Bỏ lát x86_64.** File thực thi sẽ còn khoảng 7,8 MB, nhưng máy Mac Intel sẽ không chạy được.
+
+## 5. Chưa kiểm được
+
+- **Số "trước" cho bộ nhớ, CPU khởi động và độ trễ mỗi phím.** Để đo A/B phải tắt rồi mở lại LeanKeys đang chạy nhiều lần. Bộ phân loại an toàn của phiên đã chặn việc này, vì đó là bộ gõ người dùng đang dùng. Con số 51 MB của tiến trình cũ (chạy 4 giờ, đã mở Cài đặt) không so được với 18,7 MB lúc vừa mở.
+- **Cài đặt có giữ lại bộ nhớ sau khi đóng không.** Định thử mở/đóng 5 lần, nhưng `agent-desktop` không mở được menu gốc của LeanKeys. Đọc code thì `settingsWindow` được đặt `nil` khi đóng và `isReleasedWhenClosed = false`.
+- **Gõ thử trên Chrome, Electron, Terminal và ô Spotlight.** Mới thử trên TextEdit.
