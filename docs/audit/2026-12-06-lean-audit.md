@@ -107,18 +107,48 @@ Sau khi đo: đã gỡ `debug.log` và `debug.keep`, mở lại bản mới tron
 - Không tạo file học nào trong `~/Library/Application Support/LeanKeys`.
 - Icon thanh menu hiển thị chữ V đặc.
 
-## 4. Cần người dùng quyết
+## 4. Người dùng đã quyết (2026-12-06)
 
-1. **TTL của bộ đệm nhận diện app (mục 2.3).** Ba hướng:
-   - (a) Giữ 200 ms. An toàn nhất về tương thích.
-   - (b) Nâng lên khoảng 2 s. Ít AX IPC hơn khi gõ có ngắt nghỉ. Rủi ro: focus đổi bằng phím khác Tab/Return/⌘ (Esc, F6, app tự chuyển focus) thì cách tiêm có thể sai trong tối đa 2 s.
-   - (c) Bỏ TTL, thêm quan sát AX `focusedUIElementChanged` cho app đang dùng.
+1. **Bộ đệm nhận diện app: bỏ hạn 200 ms, hết hạn theo sự kiện focus (hướng c).**
+   - `FrontmostFocusWatcher` (RustBridge.swift) gắn AXObserver vào app đang đứng trước (`AXFocusedUIElementChanged`, `AXFocusedWindowChanged`), đổi theo mỗi lần chuyển app. Mỗi sự kiện gọi `DetectionCache.expire()`.
+   - Bộ đệm giữ một cờ hợp lệ thay cho mốc thời gian. Click, Tab, Return, ⌘+phím, chuyển app và Spotlight/Raycast vẫn xoá bộ đệm như trước.
+   - App nào không đăng ký được observer thì vẫn dùng hạn 200 ms cũ.
+   - Đã kiểm trước khi làm, bằng một probe AX:
+     - Chrome báo đủ 6/6 lần JS `focus()` chuyển giữa input, input và textarea.
+     - VS Code (Electron) báo mỗi lần đổi editor.
+   - Đo trên máy thật (gõ có nhịp 60 ms, ngừng 400 ms trước mỗi từ, 24 phím đầu từ / 114 phím trong từ):
 
-   Nên đo trước bằng debug log (`perf: key ms=`) trên Chrome, Electron và Terminal rồi mới chọn.
-2. **Gỡ hẳn các tính năng học/tự động đang tắt sẵn (mục 2.7):** UndoLearning cùng mục "Tự sửa khi gõ" trong Nâng cao, LearnedNames, AutoCapitalizer (cả `ProperNouns.json`), StrayEnterFilter. Gỡ hết sẽ bỏ được khoảng 2.600 dòng Swift và khoảng 2.800 dòng test, và TextMirror chỉ còn phục vụ gõ tắt và Advanced Telex. Đây là quyết định sản phẩm, nên chưa động vào. ⌫⌫ của Vikey và bộ Công cụ chữ / Chuyển mã của bản 1.17 không phải tự động hoá, nên giữ.
-3. ~~Bỏ lát x86_64~~ — người dùng chốt **giữ bản Intel** (2026-12-06).
+     | Phím ngay sau lúc ngừng, p50 / p90 | TTL 200 ms | Theo sự kiện focus |
+     |---|---|---|
+     | TextEdit | 1,957 / 2,632 ms | 0,223 / 0,290 ms |
+     | Chrome (textarea) | 1,643 / 2,397 ms | 0,246 / 0,352 ms |
+
+     Phím đầu từ giờ nhanh ngang phím trong từ (p50 0,27 ms).
+   - Gõ đúng:
+     - TextEdit cho kết quả giống hệt bản cũ.
+     - Trang Chrome có JS tự chuyển focus mỗi 2 s, gõ sáu từ vào ba ô: cả sáu đúng, đúng ô.
+2. **Gỡ các tính năng học (commit `b69dc8f`):**
+   - Đã gỡ:
+     - UndoLearning (luật ⌫⌫);
+     - LearnedNames;
+     - AutoCapitalizer và ProperNounRules;
+     - StrayEnterFilter và FocusedField (Enter không còn hỏi AX);
+     - LearnContextReader;
+     - các test của chúng;
+     - `tools/capbench`.
+   - Thẻ "Tự động" (`AutoFixSection`) giờ chỉ còn ba công tắc: "Tự sửa khi gõ", "Tự chuyển Việt/Anh" và "Sửa lỗi bấm đúp phím dấu".
+   - "Từ giữ nguyên" (người dùng tự nhập) vẫn còn, do `VikeyFixes` và `PinnedWordBook` lo.
+   - `undo-rules.bin`:
+     - Dữ liệu cũ đã học (luật, danh sách chặn) được đọc như JSON thô và ghi lại nguyên vẹn khi lưu từ ghim, nên nâng cấp không xoá dữ liệu của ai.
+     - Muốn xoá hẳn dữ liệu cũ thì xoá tệp đó.
+     - Tệp không đọc được thì không bị ghi đè (R16).
+   - `ProperNouns.json` chỉ còn ba danh sách họ, tên đệm và tên mà Caps Lock dùng (1,7 KB).
+   - `swift test`: 416 test, 3 bỏ qua, 0 lỗi. Trước khi gỡ là 570 test.
+3. ~~Bỏ lát x86_64~~: người dùng chốt **giữ bản Intel**.
 
 ## 5. Chưa kiểm được
 
 - **Cài đặt có giữ lại bộ nhớ sau khi đóng không.** Định thử mở/đóng 5 lần, nhưng `agent-desktop` không mở được menu gốc của LeanKeys. Đọc code thì `settingsWindow` được đặt `nil` khi đóng và `isReleasedWhenClosed = false`.
-- **Gõ thử trên app Electron và ô Spotlight.** Đã thử TextEdit, Chrome và Terminal (Terminal để phím đi thẳng).
+- **Gõ thử trên app Electron và ô Spotlight.** Đã thử TextEdit, Chrome và Terminal (Terminal để phím đi thẳng). Với Electron mới chỉ kiểm rằng sự kiện focus có tới, chưa gõ thử.
+- **`hocjj⌫` ra "hoc" thay vì "học" trong app thật**, ở cả bản trước và bản sau đợt này. Unit test `DoubleKeyFixTests` vẫn qua. Debug log cho thấy ⌫ có đi vào Vikey nhưng Vikey không sửa. Lỗi có sẵn, chưa sửa trong đợt này.
+- **Thư mục defaults `LeanKeys.preview.<UUID>` sót lại** (khoảng 50 cái) do preview/test cũ tạo. Vô hại, chưa dọn.

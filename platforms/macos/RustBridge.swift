@@ -1928,12 +1928,19 @@ private func keyboardCallback(
 // MARK: - Detection Cache
 
 /// Cache for detectMethod() - avoids expensive AX queries on every keystroke
-/// Uses time-based TTL (200ms) + app switch invalidation for safety
+/// Expires on focus events (FrontmostFocusWatcher), keys that move focus and app switches; the 200 ms TTL only for an app whose focus events cannot be observed // LEANKEYS-HOOK: engine-dispatch
 /// PERFORMANCE: Uses CFAbsoluteTimeGetCurrent() instead of Date() for faster timestamp
 private enum DetectionCache {
     // LEANKEYS-HOOK-BEGIN: engine-dispatch
     private static var _result: (method: InjectionMethod, delays: (UInt32, UInt32, UInt32))?
     private static var _timestamp: CFAbsoluteTime = 0
+    private static var _valid = false // cleared by every focus move; no clock needed while focus events are live
+    private static var _focusEventsLive = false
+    /// Set on main by FrontmostFocusWatcher: the frontmost app's AXFocusedUIElementChanged reaches `expire()`.
+    static var focusEventsLive: Bool {
+        get { expiryLock.withLock { _focusEventsLive } }
+        set { expiryLock.withLock { _focusEventsLive = newValue } }
+    }
     private static var _lastLoggedKey: String = ""
     private static var _name: String?
     private static var _bundleID: String?
@@ -1946,7 +1953,7 @@ private enum DetectionCache {
         set { expiryLock.withLock { _bundleID = newValue } }
     }
     // LEANKEYS-HOOK-END
-    static let ttl: CFAbsoluteTime = 0.2 // 200ms
+    static let ttl: CFAbsoluteTime = 0.2 // LEANKEYS-HOOK: engine-dispatch (only for an app whose focus events cannot be observed)
 
     /// Snapshot of per-app profile for current app, set on app switch to avoid
     /// accessing @Published dictionary from keystroke hot path (thread safety)
@@ -1999,7 +2006,7 @@ private enum DetectionCache {
     private static var generation = 0 // LEANKEYS-HOOK: engine-dispatch (bumped by every focus move)
     private static var detectGeneration = 0 // LEANKEYS-HOOK: engine-dispatch (the generation a slow detection started in)
     static func beginDetect() { expiryLock.lock(); detectGeneration = generation; expiryLock.unlock() } // LEANKEYS-HOOK: engine-dispatch
-    static func expire() { expiryLock.lock(); generation &+= 1; _timestamp = 0; expiryLock.unlock() } // LEANKEYS-HOOK: engine-dispatch (focus moved: the next key re-detects)
+    static func expire() { expiryLock.lock(); generation &+= 1; _valid = false; expiryLock.unlock() } // LEANKEYS-HOOK: engine-dispatch (focus moved: the next key re-detects)
 }
 
 /// Get detected default for a bundleId (method name + delay tuple)
@@ -2256,6 +2263,7 @@ class PerAppModeManager {
 
         // Start event-driven detection for special panel apps (Spotlight, Raycast)
         FocusChangeObserver.shared.start()
+        FrontmostFocusWatcher.shared.watch(NSWorkspace.shared.frontmostApplication) // LEANKEYS-HOOK: engine-dispatch
 
         // Handle initial app state if per-app mode is enabled
         guard AppState.shared.perAppModeEnabled,
@@ -2278,6 +2286,7 @@ class PerAppModeManager {
             self.observer = nil
         }
         FocusChangeObserver.shared.stop()
+        FrontmostFocusWatcher.shared.stop() // LEANKEYS-HOOK: engine-dispatch
     }
 
     /// Called by FocusChangeObserver when a special panel app (Spotlight, Raycast) becomes active.
@@ -2332,6 +2341,7 @@ class PerAppModeManager {
         // LEANKEYS-HOOK-BEGIN: engine-dispatch
         let frontApp = NSWorkspace.shared.frontmostApplication
         KeyPassthrough.prepare(frontApp) // audit M2: Electron sign-in fields readable
+        FrontmostFocusWatcher.shared.watch(frontApp) // focus events expire DetectionCache (no TTL while they are live)
         BrowserEditorInjection.prefetchElectronApp(bundleID: bundleId, bundleURL: frontApp?.bundleURL)
         // LEANKEYS-HOOK-END
 
@@ -2416,8 +2426,8 @@ private extension Log {
 private extension DetectionCache {
     static func getLocked() -> (InjectionMethod, (UInt32, UInt32, UInt32))? {
         expiryLock.withLock {
-            guard let entry = _result,
-                  CFAbsoluteTimeGetCurrent() - _timestamp < ttl else { return nil }
+            guard let entry = _result, _valid,
+                  _focusEventsLive || CFAbsoluteTimeGetCurrent() - _timestamp < ttl else { return nil }
             return (entry.method, entry.delays)
         }
     }
@@ -2425,7 +2435,8 @@ private extension DetectionCache {
     static func setLocked(_ method: InjectionMethod, _ delays: (UInt32, UInt32, UInt32), logKey: String) {
         let shouldLog: Bool = expiryLock.withLock {
             _result = (method, delays)
-            _timestamp = generation == detectGeneration ? CFAbsoluteTimeGetCurrent() : 0
+            _valid = generation == detectGeneration // a focus move during a slow detection leaves it unused
+            _timestamp = CFAbsoluteTimeGetCurrent()
             if method != .passthrough, logKey != _lastLoggedKey {
                 _lastLoggedKey = logKey
                 return true
@@ -2440,8 +2451,47 @@ private extension DetectionCache {
     static func clearLocked() {
         expiryLock.withLock {
             _result = nil
-            _timestamp = 0
+            _valid = false
         }
+    }
+}
+
+/// Expires `DetectionCache` the moment focus moves inside the frontmost app (AXFocusedUIElementChanged,
+/// AXFocusedWindowChanged), so a cached injection method is never reused for a field it was not detected in, however
+/// long the user pauses. Checked on 2026-12-06: Chrome reports JS `focus()` moves and VS Code (Electron) its editor
+/// switches. The callback runs on main in the common modes (menus and scrolling included).
+final class FrontmostFocusWatcher {
+    static let shared = FrontmostFocusWatcher()
+    private var observer: AXObserver?
+    private var pid: pid_t = 0
+
+    /// Watches `app` instead of the previous one. Main thread.
+    func watch(_ app: NSRunningApplication?) {
+        let newPID = app?.processIdentifier ?? 0
+        guard newPID != pid || observer == nil else { return }
+        stop()
+        pid = newPID
+        guard newPID > 0 else { return }
+        var created: AXObserver?
+        let callback: AXObserverCallback = { _, _, _, _ in DetectionCache.expire() }
+        guard AXObserverCreate(newPID, callback, &created) == .success, let created else { return }
+        let element = AXUIElementCreateApplication(newPID)
+        let focus = AXObserverAddNotification(created, element, kAXFocusedUIElementChangedNotification as CFString, nil)
+        guard focus == .success || focus == .notificationAlreadyRegistered else { return }
+        AXObserverAddNotification(created, element, kAXFocusedWindowChangedNotification as CFString, nil)
+        CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(created), .commonModes)
+        observer = created
+        DetectionCache.expire()
+        DetectionCache.focusEventsLive = true
+    }
+
+    func stop() {
+        DetectionCache.focusEventsLive = false
+        if let observer {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
+        }
+        observer = nil
+        pid = 0
     }
 }
 
