@@ -55,6 +55,11 @@ public enum InjectionTuning {
             settle: 1000,
             apps: AppCompatibilityRegistry.vsCodeFamilyEditors.union(["com.apple.Terminal"])
         ),
+        "fast:xcode": Tuned(
+            delays: (0, 0, 0),
+            settle: 0,
+            apps: ["com.apple.dt.Xcode"]
+        ),
         "char:safari": Tuned(
             delays: (1000, 3000, 1000),
             settle: 1000,

@@ -24,6 +24,18 @@ final class AppCompatibilityRegistryTests: XCTestCase {
         XCTAssertEqual(AppCompatibilityRegistry.profile(bundleID: "com.apple.Safari", role: "AXTextField").name, "emptyChar:safari")
     }
 
+    /// Xcode's editor takes an edit with no waits; the other native code editors keep fast:code.
+    func testXcodeUsesNoWaits() {
+        XCTAssertEqual(AppCompatibilityRegistry.profile(bundleID: "com.apple.dt.Xcode"),
+                       AppInjectionProfile(strategy: .fast, delays: (0, 0, 0), settle: 0, name: "fast:xcode"))
+        let fresh = UserDefaults(suiteName: "xcode-\(UUID().uuidString)")!
+        let d = InjectionTuning.delays(for: "fast:xcode", bundleID: "com.apple.dt.Xcode", (1000, 3000, 1500), defaults: fresh)
+        XCTAssertEqual([d.0, d.1, d.2], [0, 0, 0])
+        XCTAssertEqual(InjectionTuning.settleMicros(.fast, name: "fast:xcode", bundleID: "com.apple.dt.Xcode", defaults: fresh), 0)
+        XCTAssertEqual(AppCompatibilityRegistry.profile(bundleID: "com.sublimetext.4").name, "fast:code")
+        XCTAssertTrue(CodeApps.contains("com.apple.dt.Xcode"))
+    }
+
     func testKiroIsAVSCodeEditor() {
         let profile = AppCompatibilityRegistry.profile(bundleID: "dev.kiro.desktop")
         XCTAssertEqual(profile, AppInjectionProfile(strategy: .slow, delays: (0, 0, 0), settle: 0, name: "slow:monaco"))

@@ -373,6 +373,10 @@ public enum AppCompatibilityRegistry {
         if bundleID == "dev.zed.Zed" || bundleID == "dev.zed.Zed-Preview" {
             return AppInjectionProfile(strategy: .slow, delays: (1500, 4000, 1500), settle: 1500, name: "slow:code")
         }
+        // Xcode took every edit with no waits (2026-12-06: 40 typed sentences at 15 ms, output identical to the waits).
+        if bundleID == "com.apple.dt.Xcode" {
+            return AppInjectionProfile(strategy: .fast, delays: (0, 0, 0), settle: 0, name: "fast:xcode")
+        }
         if nativeCodeEditors.contains(bundleID) {
             return AppInjectionProfile(strategy: .fast, delays: (1000, 3000, 1500), settle: 1000, name: "fast:code")
         }
