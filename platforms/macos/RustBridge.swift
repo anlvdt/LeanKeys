@@ -1928,7 +1928,7 @@ private func keyboardCallback(
 // MARK: - Detection Cache
 
 /// Cache for detectMethod() - avoids expensive AX queries on every keystroke
-/// Expires on focus events (FrontmostFocusWatcher), keys that move focus and app switches; the 200 ms TTL only for an app whose focus events cannot be observed // LEANKEYS-HOOK: engine-dispatch
+/// Expires on focus events (FrontmostFocusWatcher), keys that move focus and app switches, with a 3 s backstop; the 200 ms TTL only for an app whose focus events cannot be observed // LEANKEYS-HOOK: engine-dispatch
 /// PERFORMANCE: Uses CFAbsoluteTimeGetCurrent() instead of Date() for faster timestamp
 private enum DetectionCache {
     // LEANKEYS-HOOK-BEGIN: engine-dispatch
@@ -1954,6 +1954,7 @@ private enum DetectionCache {
     }
     // LEANKEYS-HOOK-END
     static let ttl: CFAbsoluteTime = 0.2 // LEANKEYS-HOOK: engine-dispatch (only for an app whose focus events cannot be observed)
+    static let liveTTL: CFAbsoluteTime = 3 // LEANKEYS-HOOK: engine-dispatch (backstop for an app that takes the observer but never reports focus moves)
 
     /// Snapshot of per-app profile for current app, set on app switch to avoid
     /// accessing @Published dictionary from keystroke hot path (thread safety)
@@ -2427,7 +2428,7 @@ private extension DetectionCache {
     static func getLocked() -> (InjectionMethod, (UInt32, UInt32, UInt32))? {
         expiryLock.withLock {
             guard let entry = _result, _valid,
-                  _focusEventsLive || CFAbsoluteTimeGetCurrent() - _timestamp < ttl else { return nil }
+                  CFAbsoluteTimeGetCurrent() - _timestamp < (_focusEventsLive ? liveTTL : ttl) else { return nil }
             return (entry.method, entry.delays)
         }
     }

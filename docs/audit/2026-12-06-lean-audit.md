@@ -115,8 +115,8 @@ Sau khi đo: đã gỡ `debug.log` và `debug.keep`, mở lại bản mới tron
    - Hạn 200 ms cũ chỉ còn cho app mà macOS từ chối đăng ký observer.
    - **Giới hạn:** việc đăng ký thành công với gần như mọi app, kể cả app không bao giờ phát sự kiện focus (vẽ giao diện riêng, Qt, Java, vài terminal). Trong các app đó, bộ đệm, gồm cả kết quả kiểm tra ô mật khẩu của `detectMethod`, chỉ hết hạn khi click, Tab, Return, ⌘+phím hoặc chuyển app.
      - Trước đây, nếu focus đổi theo đường khác, bộ đệm cũ tối đa 200 ms.
-     - Nay không còn giới hạn thời gian.
-     - Nếu muốn có lưới an toàn, có thể thêm một hạn dài (vài giây) mà vẫn giữ gần hết phần lợi. Việc này chờ người dùng quyết.
+     - Người dùng đã chọn có lưới an toàn: khi sự kiện focus đang chạy, bộ đệm còn hết hạn sau 3 s (`DetectionCache.liveTTL`). Vì vậy trong các app trên, kết quả cũ, kể cả kết quả kiểm tra ô mật khẩu, giữ tối đa 3 s.
+     - Lần đo phím đầu ở bảng dưới dùng khoảng ngừng 400 ms, ngắn hơn 3 s, nên các số đó không đổi. Sau một lần ngừng quá 3 s, phím đầu lại tốn một lượt AX khoảng 2 ms.
    - Đã kiểm trước khi làm, bằng một probe AX:
      - Chrome báo đủ 6/6 lần JS `focus()` chuyển giữa input, input và textarea.
      - VS Code (Electron) báo mỗi lần đổi editor.
