@@ -9,8 +9,9 @@ import Foundation
 public enum MenuBarStatusIcon {
     /// The image size, kept so the status item's width never shifts.
     public static let size = NSSize(width: 20, height: 15)
-    /// The frame drawn inside `size`: about the height of the system's own menu bar glyphs.
-    static let frameRect = NSRect(x: 1.5, y: 1, width: 17, height: 13)
+    /// The frame drawn inside `size`: 16 x 12 pt, the middle of the system's menu bar glyph heights (11 to 13 pt),
+    /// so the filled key does not outweigh the thin glyphs around it.
+    static let frameRect = NSRect(x: 2, y: 1.5, width: 16, height: 12)
     static let strokeWidth: CGFloat = 1.2
     static let cornerRadius: CGFloat = 3.2
 
@@ -21,7 +22,7 @@ public enum MenuBarStatusIcon {
                 drawFilledKey(cuttingOut: text)
             } else {
                 drawFrame()
-                drawCenteredGlyph(text)
+                drawCenteredGlyph(text, font: outlineGlyphFont)
             }
             return true
         }
@@ -72,19 +73,27 @@ public enum MenuBarStatusIcon {
         NSColor.black.setFill()
         NSBezierPath(roundedRect: frameRect, xRadius: cornerRadius, yRadius: cornerRadius).fill()
         cg.setBlendMode(.destinationOut)
-        drawCenteredGlyph(text)
+        drawCenteredGlyph(text, font: glyphFont)
         cg.endTransparencyLayer()
         cg.restoreGState()
     }
 
-    private static func drawCenteredGlyph(_ text: String) {
-        let base = NSFont.systemFont(ofSize: 9.5, weight: .bold)
-        let font: NSFont = if let rounded = base.fontDescriptor.withDesign(.rounded),
-                              let derived = NSFont(descriptor: rounded, size: base.pointSize) {
-            derived
-        } else {
-            base
+    /// SF Rounded heavy, its capitals about 62 % of the key's height: a large cut-out keeps the filled key from
+    /// reading as a heavy white block beside the system's thin menu bar glyphs.
+    static let glyphFont = roundedFont(weight: .heavy)
+    /// The outline keys use the same size one weight lighter, so the letter does not crowd the thin frame.
+    static let outlineGlyphFont = roundedFont(weight: .bold)
+
+    private static func roundedFont(weight: NSFont.Weight) -> NSFont {
+        let base = NSFont.systemFont(ofSize: 10.5, weight: weight)
+        if let rounded = base.fontDescriptor.withDesign(.rounded),
+           let derived = NSFont(descriptor: rounded, size: base.pointSize) {
+            return derived
         }
+        return base
+    }
+
+    private static func drawCenteredGlyph(_ text: String, font: NSFont) {
         let attr = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: NSColor.black])
         let line = CTLineCreateWithAttributedString(attr)
         let ink = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)

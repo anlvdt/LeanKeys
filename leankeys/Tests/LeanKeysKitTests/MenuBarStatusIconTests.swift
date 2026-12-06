@@ -33,6 +33,16 @@ final class MenuBarStatusIconTests: XCTestCase {
         )
     }
 
+    /// The letter fills most of the key's height, so the filled key is not a heavy white block with a small V in it.
+    func testLetterIsAtLeastSixtyPercentOfTheKeyHeight() {
+        for text in ["V", "E"] {
+            let attr = NSAttributedString(string: text, attributes: [.font: MenuBarStatusIcon.glyphFont])
+            let ink = CTLineGetBoundsWithOptions(CTLineCreateWithAttributedString(attr), .useGlyphPathBounds)
+            XCTAssertGreaterThanOrEqual(ink.height / MenuBarStatusIcon.frameRect.height, 0.6, text)
+            XCTAssertLessThanOrEqual(ink.height / MenuBarStatusIcon.frameRect.height, 0.7, text)
+        }
+    }
+
     private func render2x(_ image: NSImage) throws -> NSBitmapImageRep {
         let w = Int(MenuBarStatusIcon.size.width * 2)
         let h = Int(MenuBarStatusIcon.size.height * 2)
