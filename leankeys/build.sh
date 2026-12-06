@@ -85,7 +85,9 @@ fi
 echo "==> Rust core"
 bash "$ROOT/scripts/build/core.sh"
 
-# 2. App. PRODUCT_NAME and PRODUCT_BUNDLE_IDENTIFIER are not passed to xcodebuild: command-line settings reach the
+# 2. App. Code coverage is off: the scheme's auto-created test plan otherwise instruments the Release app and
+#    LeanKeysKit (-profile-generate), so every function on the key path bumps a counter and the binary carries
+#    __llvm_prf_* and __LLVM_COV (2026-12-06 audit). PRODUCT_NAME and PRODUCT_BUNDLE_IDENTIFIER are not passed to xcodebuild: command-line settings reach the
 #    SwiftPM targets too, and PRODUCT_NAME=LeanKeys makes them collide ("Multiple commands produce LeanKeys.o").
 #    The built bundle is renamed in step 4 instead.
 echo "==> Xcode Release build ($VERSION)"
@@ -94,6 +96,7 @@ xcodebuild -project "$ROOT/platforms/macos/GoNhanh.xcodeproj" -scheme GoNhanh -c
     ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
     MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$VERSION" \
     CODE_SIGNING_ALLOWED=NO \
+    CLANG_COVERAGE_MAPPING=NO CLANG_ENABLE_CODE_COVERAGE=NO \
     build
 BUILT="$DERIVED/Build/Products/Release/GoNhanh.app"
 [[ -d "$BUILT" ]] || { echo "build.sh: xcodebuild produced no $BUILT" >&2; exit 1; }
@@ -123,6 +126,10 @@ $PB -c "Set :NSHumanReadableCopyright © 2025 Kha Phan (Gõ Nhanh) · © 2026 $N
 $PB -c "Delete :CFBundleIconName" "$PLIST" 2>/dev/null || true
 $PB -c "Set :CFBundleIconFile AppIcon" "$PLIST" 2>/dev/null || $PB -c "Add :CFBundleIconFile string AppIcon" "$PLIST"
 cp "$ICON" "$APP/Contents/Resources/AppIcon.icns"
+
+# Local symbols only serve a debugger; the release binary drops them (global symbols stay for crash reports).
+# Before signing: stripping changes the bytes the signature covers.
+strip -x "$APP/Contents/MacOS/$NAME"
 
 # 5. Sign.
 if [[ "$SIGN_KIND" == developer-id ]]; then
