@@ -156,6 +156,10 @@ final class DoubleKeyFixTests: XCTestCase {
         XCTAssertEqual(typed("ddd⌫"), "d")
         XCTAssertEqual(typed("uww⌫"), "u")
         XCTAssertEqual(typed("rofif⌫"), "roi")
+        XCTAssertEqual(typed("hoaff⌫"), "hoà")
+        XCTAssertEqual(typed("carr⌫"), "cả")
+        // A word before the doubled key that is no Vietnamese word is not given back ("user" + r: "uẻ" -> "uer").
+        XCTAssertEqual(typed("userr⌫"), "ue")
         VikeyEngine.setDoubleKeyFix(false)
         XCTAssertEqual(typed("hocjj⌫"), "hoc")
         VikeyEngine.setDoubleKeyFix(true)

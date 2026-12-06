@@ -313,13 +313,15 @@ static bool repairDoubleKey(const ScreenModel& before, double now, VKEdit& e) {
     if (isVietnameseWord(screenBefore)) return false;
     // (d): it switched a word begun in Vietnamese to English, or it marked an all-ASCII word. With auto switch off
     // (the app's default) Vikey cannot switch: a doubled tone key, the key that makes Vikey switch when it can (D19),
-    // undoes the tone and stays Vietnamese ("học" + j -> "hocj", still VI). That stands in for the switch, so the
-    // repair works whatever the setting, on the same words (not "ooo⌫" or "ddd⌫", which Vikey never switches on).
+    // undoes the tone and stays Vietnamese ("học" + j -> "hocj", still VI). That stands in for the switch when the word
+    // it undid is a Vietnamese word, so the repair works whatever the setting: not on "ooo⌫" or "ddd⌫", which Vikey
+    // never switches on, nor on "userr⌫" ("uẻ" is no word), which Vikey leaves as "ue" with auto switch off.
     const bool flipped = before.languageAfterLastKey == 0 && model.wordStartLanguage == 1;
     const Uint16 k = before.lastKey;
     const bool toneKey = k == kLetterKeys['s' - 'a'] || k == kLetterKeys['f' - 'a'] || k == kLetterKeys['r' - 'a'] ||
                          k == kLetterKeys['x' - 'a'] || k == kLetterKeys['j' - 'a'];
-    const bool undidTone = !vAutoSwitchByTyping && toneKey && before.languageAfterLastKey == 1;
+    const bool undidTone = !vAutoSwitchByTyping && toneKey && before.languageAfterLastKey == 1 &&
+                           isVietnameseWord(snapshot);
     if (!flipped && !undidTone && !isAscii(snapshot)) return false;
     // (e): an English word on screen stays unless the word before is at least as common in Vietnamese.
     const int english = englishScore(screenBefore);
@@ -1549,7 +1551,11 @@ void lk_vikey_set_language(int vietnamese) {
     // The app echoes each of Vikey's own switches back here, asynchronously, with the language Vikey already has:
     // that echo must not wipe the copy of the line or the word's state (the double-key repair, D19's comeback, a fix
     // ⌫⌫ may still undo). Starting over is lk_vikey_reset_context's job.
-    if (driver && vLanguage == (vietnamese ? 1 : 0)) return;
+    if (driver && vLanguage == (vietnamese ? 1 : 0)) {
+        // The user picked the language in force mid-word after a ⌃⌫: theirs now, so it stays when the word ends.
+        if (wordOnlyLanguage >= 0) wordOnlyLanguage = -1;
+        return;
+    }
     resetModel();
     forgetFixes();
     if (driver) driver->setLanguage(vietnamese ? 1 : 0);

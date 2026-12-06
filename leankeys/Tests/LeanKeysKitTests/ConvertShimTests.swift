@@ -594,4 +594,19 @@ final class ConvertShimTests: XCTestCase {
             XCTAssertEqual(l.type("ddi"), "đi")
         }
     }
+    /// The user's own toggle mid-word wins: the language they pick is the one the next words get.
+    func testAutoSwitchOffToggleMidWordAfterConvertSticks() {
+        withAutoSwitchOff {
+            var l = line(1)
+            XCTAssertEqual(l.type("pus⌃"), "pus")
+            lk_vikey_set_language(0)
+            XCTAssertEqual(l.type("h ddi"), "push ddi")
+            XCTAssertEqual(lk_vikey_language(), 0)
+            l = line(0)
+            XCTAssertEqual(l.type("pus⌃"), "pú")
+            lk_vikey_set_language(1)
+            XCTAssertEqual(l.type(" ddi"), "pú đi")
+            XCTAssertEqual(lk_vikey_language(), 1)
+        }
+    }
 }
