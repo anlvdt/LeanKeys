@@ -82,6 +82,8 @@ Có từ đích: LeanKeys nuốt ⌃⌫ và gửi một bản sửa: xoá từ �
 - Phím thô lấy từ bản ghi phím của từ (shim đã có `model.wordKeys`); khi không biết (có ⌫ giữa từ, từ dán vào), dùng `telexKeys()` dựng lại từ chữ trên màn hình. Không dựng được thì ⌃⌫ đi thẳng.
 - Sau khi đổi, engine được nạp lại từ đó ở ngôn ngữ mới (như `rebuildEngineWord`), nên gõ tiếp (dấu, Space) chạy đúng; Vikey tiếp tục tự quyết các từ sau.
 
+**(2026-12-06) Khi tắt "Tự chuyển Việt/Anh"** (mặc định của app), không có gì chuyển ngôn ngữ về lại. Vì vậy ⌃⌫ chỉ đổi **từ đó**: ngôn ngữ của người dùng giữ nguyên cho các từ sau, app không được báo đổi ngôn ngữ (biểu tượng không đổi). Từ đang gõ thì gõ tiếp bằng ngôn ngữ mới cho tới hết từ (`pus` ⌃⌫ `h` → "push"), rồi ngôn ngữ cũ quay lại ở phím ngắt, ⌫ xoá hết từ, hoặc khi đặt lại ngữ cảnh. Trước đây mỗi lần đổi làm cả dòng sang tiếng Anh: từ sau ra phím thô, và lần ⌃⌫ sau đổi theo chiều ngược lại ("cos " ra "cos ", rồi "có "…), trông như phụ thuộc tốc độ gõ. Khi bật tự chuyển, hành vi như trên.
+
 Bấm ⌃⌫ lần nữa ngay sau đó (không phím nào chen vào): đổi ngược lại về như trước lần bấm đầu. Đây là "đổi ý", không ghi luật nào (lần bấm đầu cũng không được ghi: xem 5.3).
 
 Viết hoa: giữ nguyên chữ hoa/thường theo từng vị trí như bản gõ ("Cos" ↔ "Có", "CORS" ↔ "CÓR" theo luật hoa của shim hiện có). Nếu từ đích vừa được LeanKeys tự viết hoa (17.1), ⌃⌫ đổi trên dạng đã viết hoa.
