@@ -260,6 +260,11 @@ class Machine:
             time.sleep(0.2)
 
     def launch(self, app_path):
+        # LaunchServices answers -600 while the old process is still being torn down: wait and retry.
+        for attempt in range(5):
+            if subprocess.run(['open', app_path]).returncode == 0:
+                return
+            time.sleep(1.0 + attempt)
         subprocess.run(['open', app_path], check=True)
 
     def open_url(self, bundle, url):
