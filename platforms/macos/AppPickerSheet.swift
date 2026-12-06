@@ -53,7 +53,7 @@ struct AppPickerSheet: View {
 
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundColor(.secondary)
-                TextField("Tìm kiếm", text: $searchText).textFieldStyle(.plain).font(.system(size: 13)) // LEANKEYS-HOOK: copy
+                TextField("Tìm kiếm", text: $searchText).textFieldStyle(.plain).font(.body) // LEANKEYS-HOOK: copy
                 if !searchText.isEmpty {
                     Button(action: { searchText = "" }) {
                         Image(systemName: "xmark.circle.fill").font(.system(size: 12)).foregroundColor(.secondary)
@@ -67,7 +67,7 @@ struct AppPickerSheet: View {
             Divider()
 
             if filtered.isEmpty {
-                Text("Không tìm thấy ứng dụng nào").font(.system(size: 12)).foregroundColor(.secondary) // LEANKEYS-HOOK: copy
+                Text("Không tìm thấy ứng dụng nào").font(.callout).foregroundColor(.secondary) // LEANKEYS-HOOK: copy
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
@@ -97,7 +97,7 @@ struct AppPickerSheet: View {
                 .keyboardShortcut(.defaultAction)
                 .disabled(selectedBundleId == nil)
             }
-            .font(.system(size: 12))
+            .font(.callout) // LEANKEYS-HOOK: copy (type scale)
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
         }
@@ -121,10 +121,10 @@ struct AppPickerRow: View {
             VStack(alignment: .leading, spacing: 1) {
                 // LEANKEYS-HOOK-BEGIN: settings-engine
                 HStack(spacing: 5) {
-                    Text(name).font(.system(size: 12))
+                    Text(name).font(.callout) // LEANKEYS-HOOK: copy (type scale)
                     if isRunning {
                         Text("Đang chạy")
-                            .font(.system(size: 9.5, weight: .medium))
+                            .font(.caption.weight(.medium)) // LEANKEYS-HOOK: copy (type scale)
                             .foregroundColor(.accentColor)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1)
@@ -133,7 +133,7 @@ struct AppPickerRow: View {
                     }
                 }
                 // LEANKEYS-HOOK-END
-                Text(bundleId).font(.system(size: 9, design: .monospaced)).foregroundColor(.secondary).lineLimit(1)
+                Text(bundleId).font(.caption.monospaced()).foregroundColor(.secondary).lineLimit(1) // LEANKEYS-HOOK: copy (type scale)
             }
             Spacer()
             if isSelected {

@@ -361,7 +361,7 @@ struct UpdatePopupView: View {
         VStack(spacing: 16) {
             appIcon
             Text("Đang kiểm tra cập nhật…") // LEANKEYS-HOOK: copy
-                .font(.system(size: 14))
+                .font(.body) // LEANKEYS-HOOK: copy (type scale)
                 .foregroundColor(.secondary)
             ProgressView()
                 .controlSize(.small)
@@ -375,7 +375,7 @@ struct UpdatePopupView: View {
         VStack(spacing: 0) {
             // Version info
             Text("Có bản mới: \(AppMetadata.name) \(info.version) (bạn đang dùng \(AppMetadata.version))") // LEANKEYS-HOOK: copy
-                .font(.system(size: 11.5))
+                .font(.subheadline) // LEANKEYS-HOOK: copy (type scale)
                 .foregroundColor(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 20)
@@ -410,19 +410,19 @@ struct UpdatePopupView: View {
         VStack(spacing: 16) {
             appIcon
             Text("Đang tải bản mới…") // LEANKEYS-HOOK: copy
-                .font(.system(size: 14, weight: .medium))
+                .font(.title3.weight(.semibold)) // LEANKEYS-HOOK: copy (type scale)
 
             VStack(spacing: 6) {
                 ProgressView(value: progress)
                     .progressViewStyle(.linear)
                 Text("\(Int(progress * 100))%")
-                    .font(.system(size: 11))
+                    .font(.subheadline) // LEANKEYS-HOOK: copy (type scale)
                     .foregroundColor(.secondary)
             }
 
             Button(action: { manager.dismiss() }) {
                 Text("Ẩn, tải tiếp ở nền") // LEANKEYS-HOOK: copy
-                    .font(.system(size: 12))
+                    .font(.callout) // LEANKEYS-HOOK: copy (type scale)
                     .foregroundColor(.secondary)
             }
             .buttonStyle(.plain)
@@ -439,10 +439,10 @@ struct UpdatePopupView: View {
                 .foregroundColor(.orange)
 
             Text("Bản mới đã sẵn sàng") // LEANKEYS-HOOK: copy
-                .font(.system(size: 15, weight: .semibold))
+                .font(.title3.weight(.semibold)) // LEANKEYS-HOOK: copy (type scale)
 
             Text("Đã tải \(AppMetadata.name) \(manager.pendingVersion).\nBấm Cài và mở lại để dùng bản mới.") // LEANKEYS-HOOK: copy
-                .font(.system(size: 12))
+                .font(.callout) // LEANKEYS-HOOK: copy (type scale)
                 .foregroundColor(.secondary)
                 .multilineTextAlignment(.center)
                 .lineSpacing(2)
@@ -469,15 +469,15 @@ struct UpdatePopupView: View {
                 .foregroundColor(.green)
 
             Text("Bạn đang dùng phiên bản mới nhất")
-                .font(.system(size: 14, weight: .medium))
+                .font(.title3.weight(.semibold)) // LEANKEYS-HOOK: copy (type scale)
 
             Text("Phiên bản \(AppMetadata.version)") // LEANKEYS-HOOK: copy
-                .font(.system(size: 12))
+                .font(.callout) // LEANKEYS-HOOK: copy (type scale)
                 .foregroundColor(.secondary)
 
             Button(action: { manager.dismiss() }) {
                 Text("OK")
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.body.weight(.medium)) // LEANKEYS-HOOK: copy (type scale)
                     .frame(width: 80)
                     .padding(.vertical, 6)
             }
@@ -496,16 +496,16 @@ struct UpdatePopupView: View {
                 .foregroundColor(.orange)
 
             Text(PopoverUpdateRow.Failure.from(message: message).title) // LEANKEYS-HOOK: copy
-                .font(.system(size: 14, weight: .medium))
+                .font(.title3.weight(.semibold)) // LEANKEYS-HOOK: copy (type scale)
 
             Text(message)
-                .font(.system(size: 12))
+                .font(.callout) // LEANKEYS-HOOK: copy (type scale)
                 .foregroundColor(.secondary)
                 .multilineTextAlignment(.center)
 
             Button(action: { manager.dismiss() }) {
                 Text("OK")
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.body.weight(.medium)) // LEANKEYS-HOOK: copy (type scale)
                     .frame(width: 80)
                     .padding(.vertical, 6)
             }
@@ -552,17 +552,17 @@ struct UpdatePopupView: View {
         switch item {
         case let .heading(text):
             Text(text)
-                .font(.system(size: 11, weight: .semibold))
+                .font(.subheadline.weight(.semibold)) // LEANKEYS-HOOK: copy (type scale)
                 .foregroundColor(.primary.opacity(0.7))
                 .padding(.top, 6)
                 .padding(.bottom, 1)
         case let .bullet(text):
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text("•")
-                    .font(.system(size: 9))
+                    .font(.subheadline) // LEANKEYS-HOOK: copy (type scale)
                     .foregroundColor(.primary.opacity(0.35))
                 Text(text)
-                    .font(.system(size: 11))
+                    .font(.subheadline) // LEANKEYS-HOOK: copy (type scale)
                     .foregroundColor(.primary.opacity(0.85))
                     .lineSpacing(1.5)
                     .fixedSize(horizontal: false, vertical: true)

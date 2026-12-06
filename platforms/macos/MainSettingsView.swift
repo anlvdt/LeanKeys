@@ -739,9 +739,9 @@ struct SheetHeader: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.system(size: 15, weight: .semibold))
+            Text(title).font(.title3.weight(.semibold)) // LEANKEYS-HOOK: copy (type scale)
             if let subtitle {
-                Text(subtitle).font(.system(size: 11)).foregroundColor(.secondary)
+                Text(subtitle).font(.subheadline).foregroundColor(.secondary) // LEANKEYS-HOOK: copy (type scale)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1431,7 +1431,7 @@ struct AboutLink: View {
                 Image(systemName: icon)
                     .font(.system(size: 18))
                     .foregroundColor(iconColor)
-                Text(title).font(.system(size: 11))
+                Text(title).font(.subheadline) // LEANKEYS-HOOK: copy (type scale)
             }
             .frame(width: 80, height: 60)
             .background(RoundedRectangle(cornerRadius: 8).fill(Color(NSColor.controlBackgroundColor).opacity(hovered ? 0.8 : 0.5)))

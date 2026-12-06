@@ -64,15 +64,15 @@ public struct LeanOnboardingView: View {
                 .resizable()
                 .frame(width: 72, height: 72)
             Text(Strings.copy(wasTrusted: wasTrusted, resetDone: resetDone).title)
-                .font(.system(size: 18, weight: .semibold))
+                .font(.title2.weight(.semibold))
             Text(Strings.copy(wasTrusted: wasTrusted, resetDone: resetDone).message)
-                .font(.system(size: 13))
+                .font(.body)
                 .foregroundColor(.secondary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
             if trusted {
                 Label(Strings.done, systemImage: "checkmark.circle.fill")
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.body.weight(.medium))
                     .foregroundColor(.green)
             } else {
                 Button(Strings.openSettings, action: openSettings)
