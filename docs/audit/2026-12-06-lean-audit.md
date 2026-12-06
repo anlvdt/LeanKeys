@@ -2,7 +2,7 @@
 
 Kim chỉ nam: chính xác, nhanh, tương thích, không tự động hoá.
 
-- Nhánh: `claude/lean-audit-2026-12-06`, cắt từ `claude/review-recent-changes-8c98e1` (PR #8). Chưa push.
+- Nhánh: `claude/lean-audit-2026-12-06`, cắt từ `claude/review-recent-changes-8c98e1` (PR #8). PR anlvdt/LeanKeys#9.
 - Máy đo: Apple Silicon, macOS 26.7.1.
 
 ## 1. Số đo trước và sau
@@ -37,7 +37,37 @@ So A/B bằng `LEANKEYS_SNAPSHOT_DIR` (dựng Cài đặt offscreen rồi thoát
 - Phép đo này xác nhận bản đã `strip -x` vẫn dựng đủ 17 ảnh Cài đặt.
 - 15 ảnh giống hệt từng byte. Hai ảnh About khác ở mức byte nhưng nhìn bằng mắt thì giống nhau.
 
-Thiếu số "trước" cho bộ nhớ lúc vừa mở app ở chế độ thật. Xem mục 5.
+### Đo trên máy thật (người dùng cho phép, 2026-12-06)
+
+**Khởi động lạnh.** Mở bằng `open -a`, đo sau 6 giây; chạy xen kẽ, mỗi bản 4 lần; debug log tắt.
+
+| | Physical footprint | CPU lúc khởi động |
+|---|---|---|
+| Trước (2c645fc) | 19,0–20,0 MB (trung bình 19,5) | 0,20–0,25 s |
+| Sau | 17,9–18,2 MB (trung bình 18,1) | 0,18–0,19 s |
+
+Bản sau ít hơn khoảng 1,4 MB bộ nhớ và khoảng 10 % CPU lúc khởi động. (Con số 0,41 s ghi ở trên là lần mở ngay sau khi cài, khi cache chưa nóng.)
+
+**Độ trễ mỗi phím.** Lấy từ dòng `perf: key ms=` của debug log, có `debug.keep`.
+- Gõ 138 phím Telex giả lập ở mức HID, nhịp 60 ms, flags luôn bằng 0.
+- Ngừng 400 ms trước mỗi từ, nên phím đầu mỗi từ luôn trượt bộ đệm 200 ms.
+- Số đo gồm cả thời gian tiêm chữ, kể cả các khoảng chờ cố ý giữa backspace và chữ.
+
+| Ứng dụng | Bản | Phím sau lúc ngừng (n=24) p50 / p90 | Phím trong từ (n=114) p50 / p90 |
+|---|---|---|---|
+| TextEdit | Trước | 1,97 / 3,43 ms | 0,37 / 11,8 ms |
+| TextEdit | Sau (2 lượt) | 2,99–3,25 / 3,74–4,35 ms | 0,38–0,39 / 12,9–13,1 ms |
+| Chrome (textarea) | Trước | 2,06 / 3,77 ms | 0,43 / 14,1 ms |
+| Chrome (textarea) | Sau (2 lượt) | 1,68–1,91 / 2,31–5,15 ms | 0,34–0,36 / 13,9–14,0 ms |
+| Terminal | Cả hai | không có phím nào qua engine (đúng ruling R22: terminal không bật tiếng Việt thì phím đi thẳng) | |
+
+Đọc số:
+- **Phím đầu sau lúc ngừng chậm hơn phím trong từ khoảng 1,5–3 ms (p50).** Đó là chi phí AX IPC khi bộ đệm 200 ms hết hạn, nay đã đo thật. Đây là cơ sở cho quyết định ở mục 4.1.
+- **p90 của phím trong từ, khoảng 12–14 ms, gần như toàn bộ là khoảng chờ cố ý khi tiêm** (backspace rồi chữ, theo `InjectionTuning`), không phải thời gian xử lý.
+- **Ở mức ms, trước và sau khác nhau trong ngưỡng nhiễu.** Chrome p50 trong từ giảm từ 0,43 xuống khoảng 0,35 ms, nhưng chỉ có một lượt "trước", nên chưa đủ để kết luận. Bỏ coverage và bỏ `Set` mỗi phím tiết kiệm cỡ µs, nhỏ hơn độ phân giải của phép đo này.
+- Chữ gõ ra đúng trên TextEdit và Chrome. Không bật Spotlight. Không tạo file học (`~/Library/Application Support/LeanKeys` không tồn tại trước cũng như sau).
+
+Sau khi đo: đã gỡ `debug.log` và `debug.keep`, mở lại bản mới trong `/Applications`.
 
 ## 2. Danh sách vấn đề, xếp theo mức ảnh hưởng
 
@@ -86,10 +116,9 @@ Thiếu số "trước" cho bộ nhớ lúc vừa mở app ở chế độ thậ
 
    Nên đo trước bằng debug log (`perf: key ms=`) trên Chrome, Electron và Terminal rồi mới chọn.
 2. **Gỡ hẳn các tính năng học/tự động đang tắt sẵn (mục 2.7):** UndoLearning cùng mục "Tự sửa khi gõ" trong Nâng cao, LearnedNames, AutoCapitalizer (cả `ProperNouns.json`), StrayEnterFilter. Gỡ hết sẽ bỏ được khoảng 2.600 dòng Swift và khoảng 2.800 dòng test, và TextMirror chỉ còn phục vụ gõ tắt và Advanced Telex. Đây là quyết định sản phẩm, nên chưa động vào. ⌫⌫ của Vikey và bộ Công cụ chữ / Chuyển mã của bản 1.17 không phải tự động hoá, nên giữ.
-3. **Bỏ lát x86_64.** File thực thi sẽ còn khoảng 7,8 MB, nhưng máy Mac Intel sẽ không chạy được.
+3. ~~Bỏ lát x86_64~~ — người dùng chốt **giữ bản Intel** (2026-12-06).
 
 ## 5. Chưa kiểm được
 
-- **Số "trước" cho bộ nhớ, CPU khởi động và độ trễ mỗi phím.** Để đo A/B phải tắt rồi mở lại LeanKeys đang chạy nhiều lần. Bộ phân loại an toàn của phiên đã chặn việc này, vì đó là bộ gõ người dùng đang dùng. Con số 51 MB của tiến trình cũ (chạy 4 giờ, đã mở Cài đặt) không so được với 18,7 MB lúc vừa mở.
 - **Cài đặt có giữ lại bộ nhớ sau khi đóng không.** Định thử mở/đóng 5 lần, nhưng `agent-desktop` không mở được menu gốc của LeanKeys. Đọc code thì `settingsWindow` được đặt `nil` khi đóng và `isReleasedWhenClosed = false`.
-- **Gõ thử trên Chrome, Electron, Terminal và ô Spotlight.** Mới thử trên TextEdit.
+- **Gõ thử trên app Electron và ô Spotlight.** Đã thử TextEdit, Chrome và Terminal (Terminal để phím đi thẳng).
