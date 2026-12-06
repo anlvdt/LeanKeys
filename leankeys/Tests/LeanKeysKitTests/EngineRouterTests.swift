@@ -408,6 +408,28 @@ final class EngineRouterTests: XCTestCase {
         XCTAssertEqual(router.mirror.phraseText, "cos ")
     }
 
+    /// Auto switch off (the router's default): ⌃⌫ changes the word, not the language. Nothing is announced (the menu
+    /// bar stays VI) and the next word is Vietnamese; before, "cos " ⌃⌫ put the app in English for good.
+    func testConvertLastWordWithAutoSwitchOffKeepsTheLanguage() {
+        let (router, engine, learning) = convertRouter()
+        defer { learning.uninstall() }
+        router.autoSwitchEnabled = false
+        router.setEnabled(true, explicit: true)
+        XCTAssertFalse(router.autoSwitchOn)
+        // Earlier tests post their announcements to main asynchronously: let them land first.
+        let drained = expectation(description: "main queue drained")
+        DispatchQueue.main.async { drained.fulfill() }
+        wait(for: [drained], timeout: 2)
+        let announced = expectation(forNotification: .leanKeysLanguageChanged, object: nil)
+        announced.isInverted = true
+        typeKeys(router, cosKeys)
+        XCTAssertEqual(router.convertLastWord().map { String($0.1) }, "cos ")
+        wait(for: [announced], timeout: 0.3)
+        XCTAssertTrue(router.currentVietnamese)
+        XCTAssertTrue(engine.isVietnamese)
+        XCTAssertNil(router.languageBeforeAutoSwitch)
+    }
+
     func testConvertLastWordIsNilInCodeApps() {
         let (router, _, learning) = convertRouter(bundle: "com.apple.Terminal")
         defer { learning.uninstall() }

@@ -313,6 +313,7 @@ Viết ngày 2026-11-15, viết lại ngày 2026-11-16 sau khi đo. Người dù
   - `userr⌫` → `use`, giữ nguyên như Vikey.
   - `coss⌫` → `có`; `carr⌫` → `cả`.
 - **Mọi trường hợp khác** (⌫ sau phím không bấm đúp, ⌫ sau khi từ hợp lệ, ⌫ lần hai…) giữ nguyên hành vi của Vikey.
+- **(2026-12-06) Khi tắt "Tự chuyển Việt/Anh"** (mặc định của app), Vikey không chuyển sang tiếng Anh được, nên điều kiện (d) trước đây không bao giờ đúng và `hocjj⌫` ra `hoc`. Nay một **phím dấu** (s f r x j) bấm đúp, huỷ dấu mà vẫn ở tiếng Việt, được tính thay cho lần chuyển, khi chữ trước phím bấm đúp là một từ tiếng Việt. Vì vậy `ooo⌫` vẫn là `o`, `userr⌫` vẫn là `ue` ("uẻ" không phải từ), như Vikey khi tắt tự chuyển.
 - **Nơi xử lý.** Lớp shim C++ (`leankeys/VikeyShim`). Shim giữ một bản sao chữ đang gõ trên màn hình, dựng từ chính các bản sửa nó trả về, rồi trả về một bản sửa: xoá cả từ, gõ lại từ cũ, kèm `languageChanged` nếu ngôn ngữ đổi về Việt.
   - Không sửa `vendor/vikey`.
   - Không thêm điểm gắn vào code Gõ Nhanh.
