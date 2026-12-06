@@ -92,6 +92,7 @@ public enum AppCompatibilityRegistry {
         "com.exafunction.windsurf",
         "com.google.antigravity",
         "com.google.antigravity-ide",
+        "dev.kiro.desktop",
     ]
 
     /// Native / GPU-accelerated code editors (Zed, Xcode, Sublime, Nova, BBEdit).
@@ -346,7 +347,7 @@ public enum AppCompatibilityRegistry {
             return AppInjectionProfile(strategy: .slow, delays: (3000, 8000, 3000), settle: 3000, name: "slow:jb")
         }
 
-        // 9. VS Code family (VS Code, Insiders, VSCodium, Cursor, Windsurf, Antigravity) & Terminal.app.
+        // 9. VS Code family (VS Code, Insiders, VSCodium, Cursor, Windsurf, Antigravity, Kiro) & Terminal.app.
         if vsCodeFamilyEditors.contains(bundleID) || bundleID == "com.apple.Terminal" {
             return AppInjectionProfile(strategy: .slow, delays: (1000, 3000, 1000), settle: 1000, name: "slow:code")
         }

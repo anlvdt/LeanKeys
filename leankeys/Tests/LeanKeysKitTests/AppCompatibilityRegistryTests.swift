@@ -13,6 +13,12 @@ final class AppCompatibilityRegistryTests: XCTestCase {
         XCTAssertEqual(AppCompatibilityRegistry.profile(bundleID: "com.apple.TextEdit", role: "AXSearchField").name, "sel:search")
     }
 
+    func testKiroIsAVSCodeEditor() {
+        let profile = AppCompatibilityRegistry.profile(bundleID: "dev.kiro.desktop")
+        XCTAssertEqual(profile, AppInjectionProfile(strategy: .slow, delays: (1000, 3000, 1000), settle: 1000, name: "slow:code"))
+        XCTAssertTrue(CodeApps.contains("dev.kiro.desktop"))
+    }
+
     func testCursorMapsToTunedCodeProfileNotClaude() {
         let profile = AppCompatibilityRegistry.profile(bundleID: "com.todesktop.230313mzl4w4u92")
         XCTAssertEqual(profile.strategy, .slow)
