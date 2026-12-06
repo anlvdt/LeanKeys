@@ -1,19 +1,6 @@
 import XCTest
 @testable import LeanKeysKit
 
-/// Collects what a mirror commits.
-private final class Recorder {
-    var words: [CommittedWord] = []
-    var phrases: [String] = []
-
-    init(_ mirror: TextMirror) {
-        mirror.onWord = { [unowned self] in words.append($0) }
-        mirror.onPhrase = { [unowned self] in phrases.append($0.text) }
-    }
-
-    var wordTexts: [String] { words.map(\.text) }
-}
-
 private func type(_ text: String, into mirror: TextMirror) {
     for c in text { mirror.typed(c) }
 }
@@ -32,84 +19,106 @@ private final class ScriptedEngine: TypingEngine {
 }
 
 final class TextMirrorTests: XCTestCase {
-    func testWordsAndPhrasesFromTypedKeys() {
+    func testCurrentWordEndsAtEachBreak() {
         let mirror = TextMirror()
-        let rec = Recorder(mirror)
-        type("Số 12 đường Lê Lợi.", into: mirror)
-        XCTAssertEqual(rec.phrases, [], "a terminator waits for what follows")
-        type(" ", into: mirror)
-        XCTAssertEqual(rec.wordTexts, ["Số", "12", "đường", "Lê", "Lợi"])
-        XCTAssertEqual(rec.words.map(\.breakChar), [" ", " ", " ", " ", "."])
-        XCTAssertEqual(rec.phrases, ["Số 12 đường Lê Lợi"])
-        XCTAssertEqual(mirror.currentWord, "")
-    }
-
-    func testCurrentWordAndPhraseTerminators() {
-        let mirror = TextMirror()
-        let rec = Recorder(mirror)
         type("Xin chào, bạn", into: mirror)
         XCTAssertEqual(mirror.currentWord, "bạn")
-        type("!\n  Dòng hai\n", into: mirror)
-        XCTAssertEqual(rec.wordTexts, ["Xin", "chào", "bạn", "Dòng", "hai"])
-        XCTAssertEqual(rec.words.map(\.breakChar), [" ", ",", "!", " ", "\n"])
-        // Inner punctuation stays in the phrase, the terminator does not, whitespace is trimmed, empty phrases vanish.
-        XCTAssertEqual(rec.phrases, ["Xin chào, bạn", "Dòng hai"])
+        for c in [" ", ",", ".", ";", ":", "!", "?"] as [Character] {
+            mirror.typed(c)
+            XCTAssertEqual(mirror.currentWord, "", "break \(c)")
+            type("ab", into: mirror)
+            XCTAssertEqual(mirror.currentWord, "ab")
+        }
     }
 
-    /// Spec 17.1: the phrase's words before the cursor, and whether the current word starts the phrase.
-    func testPhraseWordsAndPhraseStart() {
+    /// Gõ tắt matches ".vn" after a break that is not whitespace, never "vn" (as in Gõ Nhanh).
+    func testWordAfterPunctuationFollowsABreak() {
         let mirror = TextMirror()
-        XCTAssertEqual(mirror.phraseWords, [])
-        XCTAssertTrue(mirror.atPhraseStart)
-        type("Hùng", into: mirror)
-        XCTAssertEqual(mirror.phraseWords, ["Hùng"])
-        XCTAssertTrue(mirror.atPhraseStart)
-        type(", anh  Hùng", into: mirror)
-        XCTAssertEqual(mirror.phraseWords, ["Hùng", "anh", "Hùng"], "punctuation and extra spaces dropped")
-        XCTAssertFalse(mirror.atPhraseStart)
-        type(". Lan", into: mirror)
-        XCTAssertEqual(mirror.phraseWords, ["Lan"], "a new phrase after '. '")
-        XCTAssertTrue(mirror.atPhraseStart)
-        type(".vn", into: mirror)
-        XCTAssertEqual(mirror.phraseWords, ["Lan", "vn"], "'.' inside a token stays in the phrase")
-        XCTAssertFalse(mirror.atPhraseStart)
-        mirror.apply(deleteCount: 50, insert: Array("an"))
-        XCTAssertEqual(mirror.phraseWords, [], "unknown text before the cursor")
-        XCTAssertTrue(mirror.atPhraseStart, "unknown counts as the start")
+        type("vn", into: mirror)
+        XCTAssertFalse(mirror.currentWordFollowsBreak, "the start of the text")
+        type(" vn", into: mirror)
+        XCTAssertFalse(mirror.currentWordFollowsBreak)
+        for text in ["gov.vn", "a,vn", "an@vidu.vn"] {
+            mirror.reset()
+            type(text, into: mirror)
+            XCTAssertEqual(mirror.currentWord, "vn", text)
+            XCTAssertTrue(mirror.currentWordFollowsBreak, text)
+        }
     }
 
     func testAppliesEngineEdits() {
         let mirror = TextMirror()
-        let rec = Recorder(mirror)
         type("Vie", into: mirror)
         mirror.apply(deleteCount: 1, insert: ["ệ"])
         XCTAssertEqual(mirror.currentWord, "Việ")
         type("t", into: mirror)
-        // An engine edit that carries a break (Vikey keeps Space in its text) commits like a typed key.
+        // An edit that carries a break (Vikey keeps Space in its text) ends the word like a typed key.
         mirror.apply(deleteCount: 0, insert: [" "])
-        type("Nam. ", into: mirror)
-        XCTAssertEqual(rec.wordTexts, ["Việt", "Nam"])
-        XCTAssertEqual(rec.phrases, ["Việt Nam"])
+        type("Na", into: mirror)
+        XCTAssertEqual(mirror.currentWord, "Na")
+        XCTAssertEqual(mirror.typedTail, "Việt Na")
     }
 
-    func testDeletingMoreThanMirroredResets() {
+    /// Deleting the break makes the word before it current again.
+    func testDeletingBackIntoThePreviousWord() {
         let mirror = TextMirror()
-        let rec = Recorder(mirror)
+        type("Hả?! Ừ.", into: mirror)
+        mirror.apply(deleteCount: 1, insert: [])
+        XCTAssertEqual(mirror.currentWord, "Ừ")
+        mirror.apply(deleteCount: 2, insert: [])
+        XCTAssertEqual(mirror.currentWord, "")
+        mirror.apply(deleteCount: 1, insert: [])
+        XCTAssertEqual(mirror.currentWord, "")
+        mirror.apply(deleteCount: 1, insert: [])
+        XCTAssertEqual(mirror.currentWord, "Hả")
+    }
+
+    func testDeletingMoreThanMirroredMakesTheWordUnknown() {
+        let mirror = TextMirror()
         type("ab", into: mirror)
         mirror.apply(deleteCount: 3, insert: [])
+        type("c", into: mirror)
+        XCTAssertEqual(mirror.currentWord, "", "what is left of 'c' is unknown")
+        XCTAssertTrue(mirror.currentWordFollowsBreak)
+        type(" vn", into: mirror)
+        XCTAssertEqual(mirror.currentWord, "vn", "known again after the next break")
+        XCTAssertFalse(mirror.currentWordFollowsBreak)
+    }
+
+    func testNewlineTabAndMovesStartOver() {
+        let mirror = TextMirror()
+        for end in ["\n", "\r", "\t"] as [Character] {
+            type("a.b", into: mirror)
+            mirror.typed(end)
+            XCTAssertEqual(mirror.typedTail, "", "after \(end.debugDescription)")
+            type("vn", into: mirror)
+            XCTAssertEqual(mirror.currentWord, "vn")
+            XCTAssertFalse(mirror.currentWordFollowsBreak)
+        }
+        mirror.reset()
+        XCTAssertEqual(mirror.typedTail, "")
+        type("x", into: mirror)
+        mirror.discard()
         XCTAssertEqual(mirror.currentWord, "")
-        type("c. ", into: mirror)
-        // The text left of the cursor is unknown: "c" is not a whole word, and the phrase is dropped.
-        XCTAssertEqual(rec.wordTexts, [])
-        XCTAssertEqual(rec.phrases, [])
-        type("Mới. ", into: mirror)
-        XCTAssertEqual(rec.wordTexts, ["Mới"])
-        XCTAssertEqual(rec.phrases, ["Mới"])
+    }
+
+    /// Only a short tail is held, however long the line; the word being typed survives the cut.
+    func testHoldsOnlyAShortTail() {
+        let mirror = TextMirror()
+        type(String(repeating: "ab ", count: 200) + "cuối", into: mirror)
+        XCTAssertEqual(mirror.currentWord, "cuối")
+        XCTAssertLessThanOrEqual(mirror.typedTail.count, TextMirror.limit * 2)
+        XCTAssertTrue(mirror.typedTail.hasSuffix("ab cuối"))
+        // A single word longer than what is held is unknown, not cut.
+        mirror.reset()
+        type(String(repeating: "x", count: TextMirror.limit * 2 + 1), into: mirror)
+        XCTAssertEqual(mirror.currentWord, "")
     }
 
     private func makeRouter(_ suite: String, engine: EngineKind = .gonhanh) -> EngineRouter {
         let defaults = UserDefaults(suiteName: suite)!
         defaults.removePersistentDomain(forName: suite)
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
         let router = EngineRouter(defaults: defaults, makeVikey: { ScriptedEngine() })
         router.selected = engine
         return router
@@ -121,141 +130,50 @@ final class TextMirrorTests: XCTestCase {
         for (code, shift) in keys { router.observeGoNhanh(keyCode: code, shift: shift, caps: shift, result: nil) }
     }
 
-    /// Ruling R3 (spec 11.1): a phrase also ends where the cursor moves, so those resets emit it.
-    func testCursorMovesEmitPhrase() {
+    /// Arrows, Home/End, Page Up/Down, Esc, Tab, a click (`clear`), a bypass (`discardPending`) and keys without a
+    /// character all forget the word.
+    func testRouterForgetsTheWordWhereTheCursorMoves() {
         let router = makeRouter("TextMirrorTests.cursor")
-        let rec = Recorder(router.mirror)
-
-        // Arrows, Home/End, Page Up/Down, Esc: the phrase is emitted, the word is not (no break key was typed).
-        for code: UInt16 in [123, 124, 125, 126, 115, 119, 116, 121, 53] {
+        for code: UInt16 in [123, 124, 125, 126, 115, 119, 116, 121, 53, 48, 117, 122] {
             typeKeys(dia, router)
+            XCTAssertEqual(router.mirror.currentWord, "Dia")
             typeKeys([(code, false)], router)
-            XCTAssertEqual(rec.phrases.last, "Dia", "key \(code)")
             XCTAssertEqual(router.mirror.currentWord, "", "key \(code)")
         }
-        XCTAssertEqual(rec.phrases.count, 9)
-        XCTAssertEqual(rec.wordTexts, [])
-
-        // Tab commits the word (shortcuts expand at Tab), then the phrase.
-        typeKeys([(45, true), (0, false), (46, false), (49, false)] + dia + [(48, false)], router) // "Nam Dia\t"
-        XCTAssertEqual(rec.words.map(\.text), ["Nam", "Dia"])
-        XCTAssertEqual(rec.words.last?.breakChar, "\t")
-        XCTAssertEqual(rec.phrases.last, "Nam Dia")
-
-        // A click reaches the router as clear() (RustBridge.clearBuffer*), terminator pending or not.
         typeKeys(dia, router)
         router.clear()
-        XCTAssertEqual(rec.phrases.last, "Dia")
-        typeKeys(dia + [(47, false)], router)
-        router.clear()
-        XCTAssertEqual(rec.phrases.last, "Dia")
-        XCTAssertEqual(rec.phrases.count, 12)
-        // Nothing pending: nothing emitted.
-        router.clear()
-        XCTAssertEqual(rec.phrases.count, 12)
-    }
-
-    func testBypassAndSecureDiscardPhrase() {
-        let router = makeRouter("TextMirrorTests.discard")
-        let rec = Recorder(router.mirror)
-
-        // Cmd+key, Control, Option+Backspace, restore shortcut and Secure Input call discardPending() before
-        // clearBuffer*, so the clear() that follows has nothing to emit.
+        XCTAssertEqual(router.mirror.currentWord, "")
         typeKeys(dia, router)
         router.discardPending()
         XCTAssertEqual(router.mirror.currentWord, "")
-        router.clear()
-        XCTAssertEqual(rec.phrases, [])
 
-        // Forward delete, F1 and other keys without a character change text out of sight: discarded too.
-        for code: UInt16 in [117, 122] {
-            typeKeys(dia + [(code, false)], router)
-            router.clear()
-            XCTAssertEqual(rec.phrases, [], "key \(code)")
-        }
-        XCTAssertEqual(rec.wordTexts, [])
-
-        // A Ctrl chord under Vikey discards as well.
-        let vikey = makeRouter("TextMirrorTests.discard.vikey", engine: .vikey)
-        let vrec = Recorder(vikey.mirror)
+        // A Ctrl chord under Vikey forgets it as well.
+        let vikey = makeRouter("TextMirrorTests.cursor.vikey", engine: .vikey)
         for code: UInt16 in [0, 11] { _ = vikey.intercept(keyCode: code, caps: false, ctrl: false, shift: false) }
         XCTAssertEqual(vikey.mirror.currentWord, "ab")
         _ = vikey.intercept(keyCode: 8, caps: false, ctrl: true, shift: false) // Ctrl+C
         XCTAssertEqual(vikey.mirror.currentWord, "")
-        vikey.clear()
-        XCTAssertEqual(vrec.phrases, [])
     }
 
-    /// Ruling R4: `. ! ?` end a phrase only before Space, Return/Enter or a reset.
-    func testTerminatorInsideTokensStays() {
-        let mirror = TextMirror()
-        let rec = Recorder(mirror)
-        type("Email an@vidu.vn ", into: mirror)
-        XCTAssertEqual(rec.phrases, [])
-        mirror.reset()
-        XCTAssertEqual(rec.phrases, ["Email an@vidu.vn"])
-        XCTAssertEqual(rec.wordTexts, ["Email", "an@vidu", "vn"])
-
-        type("Giá 3.5 triệu\n", into: mirror)
-        type("Gọi 0912.345.678\n", into: mirror)
-        XCTAssertEqual(rec.phrases.suffix(2), ["Giá 3.5 triệu", "Gọi 0912.345.678"])
-    }
-
-    func testSentenceThenNextPhrase() {
-        let mirror = TextMirror()
-        let rec = Recorder(mirror)
-        type("Xong. Mai", into: mirror)
-        XCTAssertEqual(rec.phrases, ["Xong"])
-        mirror.reset()
-        XCTAssertEqual(rec.phrases, ["Xong", "Mai"])
-        // Several terminators: only the trailing ones are cut. Deleting a pending terminator resumes the word.
-        type("Hả?! Ừ.", into: mirror)
-        mirror.apply(deleteCount: 1, insert: [])
-        XCTAssertEqual(mirror.currentWord, "Ừ")
-        type("m\n", into: mirror)
-        XCTAssertEqual(rec.phrases.suffix(2), ["Hả", "Ừm"])
-    }
-
-    /// Ruling R5: numbers typed on the keypad stay in the phrase.
-    func testKeypadDigitsStayInPhrase() {
+    /// Ruling R5: numbers typed on the keypad are part of the word.
+    func testKeypadDigitsTypeCharacters() {
         let router = makeRouter("TextMirrorTests.keypad")
-        let rec = Recorder(router.mirror)
         typeKeys([(45, true), (49, false)], router) // "N "
         typeKeys([(82, false), (83, false), (84, false), (85, false), (86, false), (87, false), (88, false),
                   (89, false), (91, false), (92, false), (65, false), (83, false)], router) // "0123456789.1"
+        XCTAssertEqual(router.mirror.typedTail, "N 0123456789.1")
         XCTAssertEqual(router.mirror.currentWord, "1")
-        router.clear()
-        XCTAssertEqual(rec.phrases, ["N 0123456789.1"])
-        XCTAssertEqual(rec.wordTexts, ["N", "0123456789"])
-    }
-
-    func testPhraseCapped() {
-        let mirror = TextMirror()
-        let rec = Recorder(mirror)
-        type(String(repeating: "ab ", count: 200) + "cuối", into: mirror) // 604 characters
-        XCTAssertEqual(mirror.currentWord, "cuối")
-        type(". ", into: mirror)
-        XCTAssertEqual(rec.phrases, [])
-        XCTAssertEqual(rec.words.last?.text, "cuối")
-        // Exactly 500 is kept, and the next phrase starts clean.
-        let exact = String(repeating: "x", count: 499) + "y"
-        type(exact + ". ", into: mirror)
-        XCTAssertEqual(rec.phrases, [exact])
-        type("Ngắn! ", into: mirror)
-        XCTAssertEqual(rec.phrases.last, "Ngắn")
     }
 
     /// Gõ Nhanh (observeGoNhanh) and Vikey (intercept) feed one mirror by one standard.
-    func testBothEnginesCommitTheSame() {
-        func run(_ engine: EngineKind) -> ([String], [String]) {
+    func testBothEnginesMirrorTheSame() {
+        func run(_ engine: EngineKind) -> String {
+            let vikey = ScriptedEngine()
             let suite = "TextMirrorTests.both.\(engine).\(UUID().uuidString)"
             let defaults = UserDefaults(suiteName: suite)!
-            defaults.removePersistentDomain(forName: suite)
-            defer { defaults.removePersistentDomain(forName: suite) }
-            let vikey = ScriptedEngine()
+            addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
             let router = EngineRouter(defaults: defaults, makeVikey: { vikey })
             router.selected = engine
-            let rec = Recorder(router.mirror)
             // "Vieejt Nam." in Telex: e, e → ê (edit), j → ệ (edit), Space, Shift+n, a, m, "." passes through.
             typealias Step = (code: UInt16, shift: Bool, edit: (Int, [Character], Bool)?)
             let steps: [Step] = [
@@ -263,7 +181,6 @@ final class TextMirrorTests: XCTestCase {
                 (14, false, (1, ["ê"], true)), (38, false, (1, ["ệ"], true)), (17, false, nil),
                 (49, false, nil), (45, true, nil), (0, false, nil), (46, false, nil),
                 (47, false, (0, [], false)), // an edit with nothing to change; the "." itself still goes through
-                (36, false, nil), // Return: nothing left to commit
             ]
             for step in steps {
                 if engine == .vikey {
@@ -274,22 +191,14 @@ final class TextMirrorTests: XCTestCase {
                     router.observeGoNhanh(keyCode: step.code, shift: step.shift, caps: step.shift, result: step.edit)
                 }
             }
-            return (rec.wordTexts, rec.phrases)
+            return router.mirror.typedTail
         }
-        let vikey = run(.vikey), gonhanh = run(.gonhanh)
-        XCTAssertEqual(vikey.0, ["Việt", "Nam"])
-        XCTAssertEqual(vikey.1, ["Việt Nam"])
-        XCTAssertEqual(gonhanh.0, vikey.0)
-        XCTAssertEqual(gonhanh.1, vikey.1)
+        XCTAssertEqual(run(.vikey), "Việt Nam.")
+        XCTAssertEqual(run(.gonhanh), "Việt Nam.")
     }
 
     func testNativeBackspaceDeletes() {
-        let suite = "TextMirrorTests.bs.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defaults.removePersistentDomain(forName: suite)
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let router = EngineRouter(defaults: defaults, makeVikey: { ScriptedEngine() })
-        router.selected = .gonhanh
+        let router = makeRouter("TextMirrorTests.bs.\(UUID().uuidString)")
         for code: UInt16 in [0, 11, 8] { router.observeGoNhanh(keyCode: code, shift: false, caps: false, result: nil) }
         router.observeGoNhanh(keyCode: 51, shift: false, caps: false, result: nil)
         XCTAssertEqual(router.mirror.currentWord, "ab")
