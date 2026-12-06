@@ -73,7 +73,7 @@ public final class EngineSettingsModel: ObservableObject {
 /// The "Cách gõ" section of the Advanced sheet, drawn as rows of a grouped `Form`: the "Lõi gõ" picker and Telex
 /// nâng cao. LeanKeys picks the engine itself ("Tự động" is Vikey, falling back to Gõ Nhanh for VNI or when Vikey
 /// cannot start), so most users never change it. The automatic Việt/Anh switch sits under "Tự sửa khi gõ" instead
-/// (`UndoLearningSection`), since that master switch gates it.
+/// (`AutoFixSection`), since that master switch gates it.
 public struct EngineSettingsSection: View {
     static let title = "Cách gõ"
     static let pickerLabel = "Lõi gõ"

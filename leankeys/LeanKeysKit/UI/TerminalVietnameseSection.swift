@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Nâng cao card: the terminals the user types Vietnamese in (spec 2026-11-24-terminal-vietnamese). Every terminal
 /// passes keys straight through by default (ruling R22); a terminal switched on here types like any app, but stays in
-/// `CodeApps`, so nothing typed there is learned or capitalised. Looks like `UndoLearningSection`'s card.
+/// `CodeApps`. Looks like `AutoFixSection`'s card.
 public struct TerminalVietnameseSection: View {
     static let title = "Gõ tiếng Việt trong Terminal"
     static let note = "Tắt tiếng Việt trước khi gõ mật khẩu (sudo, ssh)."

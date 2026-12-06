@@ -169,30 +169,33 @@ private enum KeyCode {
 /// Check if key is a break key (space, punctuation, arrows, etc.)
 /// When shift=true, also treat number keys as break (they produce !@#$%^&*())
 private func isBreakKey(_ keyCode: CGKeyCode, shift: Bool) -> Bool {
-    // Standard break keys: space, tab, return, arrows, punctuation
-    let standardBreak: Set<CGKeyCode> = [
-        KeyCode.space, KeyCode.tab, KeyCode.returnKey, KeyCode.enter, KeyCode.esc,
-        KeyCode.leftArrow, KeyCode.rightArrow, KeyCode.upArrow, KeyCode.downArrow,
-        KeyCode.dot, KeyCode.comma, KeyCode.slash, KeyCode.semicolon, KeyCode.quote,
-        KeyCode.lbracket, KeyCode.rbracket, KeyCode.backslash, KeyCode.minus,
-        KeyCode.equal, KeyCode.backquote,
-    ]
-
-    if standardBreak.contains(keyCode) {
+    if standardBreakKeys.contains(keyCode) { // LEANKEYS-HOOK: engine-dispatch (file-scope set: no allocation per key)
         return true
     }
 
     // Shifted number keys produce symbols: !@#$%^&*()
     if shift {
-        let numberKeys: Set<CGKeyCode> = [
-            KeyCode.n0, KeyCode.n1, KeyCode.n2, KeyCode.n3, KeyCode.n4,
-            KeyCode.n5, KeyCode.n6, KeyCode.n7, KeyCode.n8, KeyCode.n9,
-        ]
-        return numberKeys.contains(keyCode)
+        return numberKeys.contains(keyCode) // LEANKEYS-HOOK: engine-dispatch (file-scope set: no allocation per key)
     }
 
     return false
 }
+// LEANKEYS-HOOK-BEGIN: engine-dispatch
+// Built once: Gõ Nhanh built both sets inside isBreakKey, which runs on every key the engine answers.
+/// Standard break keys: space, tab, return, arrows, punctuation.
+private let standardBreakKeys: Set<CGKeyCode> = [
+    KeyCode.space, KeyCode.tab, KeyCode.returnKey, KeyCode.enter, KeyCode.esc,
+    KeyCode.leftArrow, KeyCode.rightArrow, KeyCode.upArrow, KeyCode.downArrow,
+    KeyCode.dot, KeyCode.comma, KeyCode.slash, KeyCode.semicolon, KeyCode.quote,
+    KeyCode.lbracket, KeyCode.rbracket, KeyCode.backslash, KeyCode.minus,
+    KeyCode.equal, KeyCode.backquote,
+]
+/// Number keys: with Shift they type !@#$%^&*().
+private let numberKeys: Set<CGKeyCode> = [
+    KeyCode.n0, KeyCode.n1, KeyCode.n2, KeyCode.n3, KeyCode.n4,
+    KeyCode.n5, KeyCode.n6, KeyCode.n7, KeyCode.n8, KeyCode.n9,
+]
+// LEANKEYS-HOOK-END
 
 // MARK: - Injection Method
 
@@ -1576,6 +1579,22 @@ private var restoreRepeatSwallowed = false // LEANKEYS-HOOK: engine-dispatch (th
     return true // LEANKEYS-HOOK: engine-dispatch
 }
 
+// LEANKEYS-HOOK-BEGIN: engine-dispatch
+// Gõ Nhanh built these sets inside keyboardCallback, a heap allocation on every key that reached them.
+/// Arrows and Home/End/PageUp/PageDown: with ⌘, ⌥ or ⇧ they move or select, so the word being composed ends.
+private let navigationKeys: Set<UInt16> = [
+    UInt16(KeyCode.leftArrow), UInt16(KeyCode.rightArrow), UInt16(KeyCode.upArrow), UInt16(KeyCode.downArrow),
+    UInt16(KeyCode.home), UInt16(KeyCode.end), UInt16(KeyCode.pageUp), UInt16(KeyCode.pageDown),
+]
+/// Keys that still do their job after the restore shortcut (Esc closes, Tab moves focus, arrows move the cursor).
+private let restorePassthroughKeys: Set<CGKeyCode> = [
+    KeyCode.esc, KeyCode.tab, KeyCode.returnKey, KeyCode.enter,
+    KeyCode.leftArrow, KeyCode.rightArrow, KeyCode.upArrow, KeyCode.downArrow,
+    KeyCode.home, KeyCode.end, KeyCode.pageUp, KeyCode.pageDown,
+    KeyCode.forwardDelete,
+]
+
+// LEANKEYS-HOOK-END
 private func keyboardCallback(
     proxy: CGEventTapProxy, type: CGEventType, event: CGEvent, refcon _: UnsafeMutableRawPointer?
 ) -> Unmanaged<CGEvent>? {
@@ -1747,7 +1766,7 @@ private func keyboardCallback(
         Log.info("keyDown: code=\(DebugLog.keyLabel(keyCode))") // LEANKEYS-HOOK: debug-log
 
         if let (bs, chars, keyConsumed) = RustBridge.processKey(keyCode: keyCode, caps: caps, ctrl: bypassIME, shift: shift, option: hasOption) { // LEANKEYS-HOOK: engine-dispatch
-            Log.key(keyCode, "enter: bs=\(bs) chars=\(DebugLog.redact(chars)) consumed=\(keyConsumed) \(EngineRouter.shared.returnFixLog ?? "")\(EngineRouter.shared.languageLog)") // LEANKEYS-HOOK: debug-log
+            Log.key(keyCode, "enter: bs=\(bs) chars=\(DebugLog.redact(chars)) consumed=\(keyConsumed)\(EngineRouter.shared.languageLog)") // LEANKEYS-HOOK: debug-log
             sendReplacement(backspace: bs, chars: chars, method: method, delays: delays, proxy: proxy)
 
             if bs > 0 || !chars.isEmpty {
@@ -1758,7 +1777,6 @@ private func keyboardCallback(
                 return nil
             }
         }
-        if let note = EngineRouter.shared.returnFixLog { Log.info("enter: \(note)") } // LEANKEYS-HOOK: debug-log
 
         return Unmanaged.passUnretained(event)
     }
@@ -1775,13 +1793,7 @@ private func keyboardCallback(
         // Only pass through special keys that should still function after restore
         // (ESC closes dialogs, Tab moves focus, Enter submits, etc.)
         // For letter/number keys with modifiers (Shift-Z, Option-Z), consume the event
-        let specialPassthroughKeys: Set<CGKeyCode> = [
-            KeyCode.esc, KeyCode.tab, KeyCode.returnKey, KeyCode.enter,
-            KeyCode.leftArrow, KeyCode.rightArrow, KeyCode.upArrow, KeyCode.downArrow,
-            KeyCode.home, KeyCode.end, KeyCode.pageUp, KeyCode.pageDown,
-            KeyCode.forwardDelete,
-        ]
-        if specialPassthroughKeys.contains(keyCode) {
+        if restorePassthroughKeys.contains(keyCode) { // LEANKEYS-HOOK: engine-dispatch (set built once, not per key)
             if EngineRouter.shared.active == .vikey { EngineRouter.shared.clear() } // LEANKEYS-HOOK: engine-dispatch (the key moves focus or the cursor: the word is gone)
             return Unmanaged.passUnretained(event) // Pass through special keys
         }
@@ -1805,18 +1817,9 @@ private func keyboardCallback(
     // Cmd+Arrow: move by line, Option+Arrow: move by word, Shift+Arrow: select
     // Also: Shift+Home/End/PageUp/PageDown for text selection (Issue #251)
     // All of these invalidate the current composition context
-    let navigationKeys: Set<UInt16> = [
-        UInt16(KeyCode.leftArrow), // 0x7B
-        UInt16(KeyCode.rightArrow), // 0x7C
-        UInt16(KeyCode.upArrow), // 0x7E
-        UInt16(KeyCode.downArrow), // 0x7D
-        UInt16(KeyCode.home), // 0x73
-        UInt16(KeyCode.end), // 0x77
-        UInt16(KeyCode.pageUp), // 0x74
-        UInt16(KeyCode.pageDown), // 0x79
-    ]
+    // LEANKEYS-HOOK: engine-dispatch (navigationKeys moved to file scope, built once)
     let hasModifier = flags.contains(.maskCommand) || flags.contains(.maskAlternate) || flags.contains(.maskShift)
-    if navigationKeys.contains(keyCode), hasModifier {
+    if hasModifier, navigationKeys.contains(keyCode) { // LEANKEYS-HOOK: engine-dispatch (file-scope set: no allocation per key)
         RustBridge.clearBuffer()
         return Unmanaged.passUnretained(event)
     }
@@ -1925,12 +1928,19 @@ private func keyboardCallback(
 // MARK: - Detection Cache
 
 /// Cache for detectMethod() - avoids expensive AX queries on every keystroke
-/// Uses time-based TTL (200ms) + app switch invalidation for safety
+/// Expires on focus events (FrontmostFocusWatcher), keys that move focus and app switches, with a 3 s backstop; the 200 ms TTL only for an app whose focus events cannot be observed // LEANKEYS-HOOK: engine-dispatch
 /// PERFORMANCE: Uses CFAbsoluteTimeGetCurrent() instead of Date() for faster timestamp
 private enum DetectionCache {
     // LEANKEYS-HOOK-BEGIN: engine-dispatch
     private static var _result: (method: InjectionMethod, delays: (UInt32, UInt32, UInt32))?
     private static var _timestamp: CFAbsoluteTime = 0
+    private static var _valid = false // cleared by every focus move; no clock needed while focus events are live
+    private static var _focusEventsLive = false
+    /// Set on main by FrontmostFocusWatcher: the frontmost app's AXFocusedUIElementChanged reaches `expire()`.
+    static var focusEventsLive: Bool {
+        get { expiryLock.withLock { _focusEventsLive } }
+        set { expiryLock.withLock { _focusEventsLive = newValue } }
+    }
     private static var _lastLoggedKey: String = ""
     private static var _name: String?
     private static var _bundleID: String?
@@ -1943,7 +1953,8 @@ private enum DetectionCache {
         set { expiryLock.withLock { _bundleID = newValue } }
     }
     // LEANKEYS-HOOK-END
-    static let ttl: CFAbsoluteTime = 0.2 // 200ms
+    static let ttl: CFAbsoluteTime = 0.2 // LEANKEYS-HOOK: engine-dispatch (only for an app whose focus events cannot be observed)
+    static let liveTTL: CFAbsoluteTime = 3 // LEANKEYS-HOOK: engine-dispatch (backstop for an app that takes the observer but never reports focus moves)
 
     /// Snapshot of per-app profile for current app, set on app switch to avoid
     /// accessing @Published dictionary from keystroke hot path (thread safety)
@@ -1996,7 +2007,7 @@ private enum DetectionCache {
     private static var generation = 0 // LEANKEYS-HOOK: engine-dispatch (bumped by every focus move)
     private static var detectGeneration = 0 // LEANKEYS-HOOK: engine-dispatch (the generation a slow detection started in)
     static func beginDetect() { expiryLock.lock(); detectGeneration = generation; expiryLock.unlock() } // LEANKEYS-HOOK: engine-dispatch
-    static func expire() { expiryLock.lock(); generation &+= 1; _timestamp = 0; expiryLock.unlock() } // LEANKEYS-HOOK: engine-dispatch (focus moved: the next key re-detects)
+    static func expire() { expiryLock.lock(); generation &+= 1; _valid = false; expiryLock.unlock() } // LEANKEYS-HOOK: engine-dispatch (focus moved: the next key re-detects)
 }
 
 /// Get detected default for a bundleId (method name + delay tuple)
@@ -2253,6 +2264,7 @@ class PerAppModeManager {
 
         // Start event-driven detection for special panel apps (Spotlight, Raycast)
         FocusChangeObserver.shared.start()
+        FrontmostFocusWatcher.shared.watch(NSWorkspace.shared.frontmostApplication) // LEANKEYS-HOOK: engine-dispatch
 
         // Handle initial app state if per-app mode is enabled
         guard AppState.shared.perAppModeEnabled,
@@ -2275,6 +2287,7 @@ class PerAppModeManager {
             self.observer = nil
         }
         FocusChangeObserver.shared.stop()
+        FrontmostFocusWatcher.shared.stop() // LEANKEYS-HOOK: engine-dispatch
     }
 
     /// Called by FocusChangeObserver when a special panel app (Spotlight, Raycast) becomes active.
@@ -2329,6 +2342,7 @@ class PerAppModeManager {
         // LEANKEYS-HOOK-BEGIN: engine-dispatch
         let frontApp = NSWorkspace.shared.frontmostApplication
         KeyPassthrough.prepare(frontApp) // audit M2: Electron sign-in fields readable
+        FrontmostFocusWatcher.shared.watch(frontApp) // focus events expire DetectionCache (no TTL while they are live)
         BrowserEditorInjection.prefetchElectronApp(bundleID: bundleId, bundleURL: frontApp?.bundleURL)
         // LEANKEYS-HOOK-END
 
@@ -2413,8 +2427,8 @@ private extension Log {
 private extension DetectionCache {
     static func getLocked() -> (InjectionMethod, (UInt32, UInt32, UInt32))? {
         expiryLock.withLock {
-            guard let entry = _result,
-                  CFAbsoluteTimeGetCurrent() - _timestamp < ttl else { return nil }
+            guard let entry = _result, _valid,
+                  CFAbsoluteTimeGetCurrent() - _timestamp < (_focusEventsLive ? liveTTL : ttl) else { return nil }
             return (entry.method, entry.delays)
         }
     }
@@ -2422,7 +2436,8 @@ private extension DetectionCache {
     static func setLocked(_ method: InjectionMethod, _ delays: (UInt32, UInt32, UInt32), logKey: String) {
         let shouldLog: Bool = expiryLock.withLock {
             _result = (method, delays)
-            _timestamp = generation == detectGeneration ? CFAbsoluteTimeGetCurrent() : 0
+            _valid = generation == detectGeneration // a focus move during a slow detection leaves it unused
+            _timestamp = CFAbsoluteTimeGetCurrent()
             if method != .passthrough, logKey != _lastLoggedKey {
                 _lastLoggedKey = logKey
                 return true
@@ -2437,8 +2452,47 @@ private extension DetectionCache {
     static func clearLocked() {
         expiryLock.withLock {
             _result = nil
-            _timestamp = 0
+            _valid = false
         }
+    }
+}
+
+/// Expires `DetectionCache` the moment focus moves inside the frontmost app (AXFocusedUIElementChanged,
+/// AXFocusedWindowChanged), so a cached injection method is never reused for a field it was not detected in, however
+/// long the user pauses. Checked on 2026-12-06: Chrome reports JS `focus()` moves and VS Code (Electron) its editor
+/// switches. The callback runs on main in the common modes (menus and scrolling included).
+final class FrontmostFocusWatcher {
+    static let shared = FrontmostFocusWatcher()
+    private var observer: AXObserver?
+    private var pid: pid_t = 0
+
+    /// Watches `app` instead of the previous one. Main thread.
+    func watch(_ app: NSRunningApplication?) {
+        let newPID = app?.processIdentifier ?? 0
+        guard newPID != pid || observer == nil else { return }
+        stop()
+        pid = newPID
+        guard newPID > 0 else { return }
+        var created: AXObserver?
+        let callback: AXObserverCallback = { _, _, _, _ in DetectionCache.expire() }
+        guard AXObserverCreate(newPID, callback, &created) == .success, let created else { return }
+        let element = AXUIElementCreateApplication(newPID)
+        let focus = AXObserverAddNotification(created, element, kAXFocusedUIElementChangedNotification as CFString, nil)
+        guard focus == .success || focus == .notificationAlreadyRegistered else { return }
+        AXObserverAddNotification(created, element, kAXFocusedWindowChangedNotification as CFString, nil)
+        CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(created), .commonModes)
+        observer = created
+        DetectionCache.expire()
+        DetectionCache.focusEventsLive = true
+    }
+
+    func stop() {
+        DetectionCache.focusEventsLive = false
+        if let observer {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
+        }
+        observer = nil
+        pid = 0
     }
 }
 

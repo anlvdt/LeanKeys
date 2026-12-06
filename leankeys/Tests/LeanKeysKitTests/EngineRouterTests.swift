@@ -61,7 +61,6 @@ final class EngineRouterTests: XCTestCase {
         super.setUp()
         suiteName = "EngineRouterTests.\(UUID().uuidString)"
         defaults = UserDefaults(suiteName: suiteName)
-        defaults.set(true, forKey: UndoLearning.learningKey) // These tests describe learning the user agreed to (privacy opt-in): a stored "on" counts as consent.
         fake = FakeEngine()
         factoryCalls = 0
     }
@@ -382,15 +381,13 @@ final class EngineRouterTests: XCTestCase {
 
     // MARK: ⌃⌫ convert (design 5.1), real engine
 
-    private func convertRouter(bundle: String = "com.apple.Notes") -> (EngineRouter, VikeyEngine, UndoLearning) {
+    private func convertRouter(bundle: String = "com.apple.Notes") -> (EngineRouter, VikeyEngine, VikeyFixes) {
         let engine = VikeyEngine()!
         engine.resetContext()
-        let learning = UndoLearning(book: UndoRuleBook(store: nil), defaults: defaults,
-                                    context: { LearnContext(bundleID: bundle, secureInput: false, secureField: false,
-                                                            now: Date()) })
-        let router = EngineRouter(defaults: defaults, makeVikey: { engine }, undoLearning: { learning },
+        let fixes = VikeyFixes.inMemory(defaults: defaults)
+        let router = EngineRouter(defaults: defaults, makeVikey: { engine }, fixes: { fixes },
                                   frontmostBundleID: { bundle })
-        return (router, engine, learning)
+        return (router, engine, fixes)
     }
 
     private func typeKeys(_ router: EngineRouter, _ keys: [UInt16]) {
@@ -409,6 +406,28 @@ final class EngineRouterTests: XCTestCase {
         XCTAssertEqual(result.map { String($0.1) }, "cos ")
         XCTAssertEqual(result?.2, true)
         XCTAssertEqual(router.mirror.phraseText, "cos ")
+    }
+
+    /// Auto switch off (the router's default): ⌃⌫ changes the word, not the language. Nothing is announced (the menu
+    /// bar stays VI) and the next word is Vietnamese; before, "cos " ⌃⌫ put the app in English for good.
+    func testConvertLastWordWithAutoSwitchOffKeepsTheLanguage() {
+        let (router, engine, learning) = convertRouter()
+        defer { learning.uninstall() }
+        router.autoSwitchEnabled = false
+        router.setEnabled(true, explicit: true)
+        XCTAssertFalse(router.autoSwitchOn)
+        // Earlier tests post their announcements to main asynchronously: let them land first.
+        let drained = expectation(description: "main queue drained")
+        DispatchQueue.main.async { drained.fulfill() }
+        wait(for: [drained], timeout: 2)
+        let announced = expectation(forNotification: .leanKeysLanguageChanged, object: nil)
+        announced.isInverted = true
+        typeKeys(router, cosKeys)
+        XCTAssertEqual(router.convertLastWord().map { String($0.1) }, "cos ")
+        wait(for: [announced], timeout: 0.3)
+        XCTAssertTrue(router.currentVietnamese)
+        XCTAssertTrue(engine.isVietnamese)
+        XCTAssertNil(router.languageBeforeAutoSwitch)
     }
 
     func testConvertLastWordIsNilInCodeApps() {
@@ -507,29 +526,6 @@ final class EngineRouterTests: XCTestCase {
             return XCTFail("expected Vikey handled")
         }
         XCTAssertNil(bracketResult, "bracketShortcut=false keeps ] literal")
-    }
-
-    func testReturnDoesNotQueryFocusedFieldUnlessStrayEnterExplicitlyEnabled() {
-        let engine = VikeyEngine()!
-        engine.resetContext()
-        let learning = UndoLearning(book: UndoRuleBook(store: nil), defaults: defaults,
-                                    context: { LearnContext(bundleID: "com.apple.Notes", secureInput: false,
-                                                            secureField: false, now: Date()) })
-        defer { learning.uninstall() }
-        var returnQueries = 0
-        let router = EngineRouter(defaults: defaults, makeVikey: { engine }, undoLearning: { learning },
-                                  frontmostBundleID: { "com.apple.Notes" },
-                                  fieldAllowsFixAtReturn: { returnQueries += 1; return true })
-
-        // Default (strayEnter not explicitly set): Return must NOT invoke FocusedField AX query.
-        typeKeys(router, [8, 31, 1, 36]) // c o s Return
-        XCTAssertEqual(returnQueries, 0, "no synchronous AX IPC on Enter by default")
-
-        // Explicitly opt into strayEnter: Return may query FocusedField.
-        learning.strayEnter = true
-        router.clear()
-        typeKeys(router, [8, 31, 1, 36])
-        XCTAssertEqual(returnQueries, 1)
     }
 
     func testOptionAndImmediateSymbolShortcutsExpandUnderVikey() {

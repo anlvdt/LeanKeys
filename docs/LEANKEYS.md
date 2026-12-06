@@ -66,7 +66,6 @@ Xem từng ảnh đã đổi. Nếu chỉ muốn xem mà không commit, trả l�
 
 ## Đo đạc
 
-- `tools/capbench`: tự viết hoa tên riêng (4D). Xem `tools/capbench/README.md`.
 - `tools/mixbench`: gõ trộn Việt/Anh và lỗi sửa bằng ⌫ (4C). Xem `tools/mixbench/README.md`.
 
 ## Nhật ký gỡ lỗi

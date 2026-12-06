@@ -210,15 +210,6 @@ final class KeyPassthroughTests: XCTestCase {
         for a in cases { XCTAssertFalse(KeyPassthrough.isCredentialField(attributes: a), "\(a)") }
     }
 
-    func testLearningSkipsCredentialFieldsAndUnreadableOnes() {
-        XCTAssertTrue(LearnContextReader.isExcludedField(attributes: nil))      // timeout or AX error
-        XCTAssertTrue(LearnContextReader.isExcludedField(attributes: field(subrole: "AXSecureTextField")))
-        XCTAssertTrue(LearnContextReader.isExcludedField(attributes: field(placeholder: "Password")))
-        XCTAssertTrue(LearnContextReader.isExcludedField(attributes: field(placeholder: "Mã OTP")))
-        XCTAssertFalse(LearnContextReader.isExcludedField(attributes: field(placeholder: "Nhập tin nhắn")))
-        XCTAssertFalse(LearnContextReader.isExcludedField(attributes: [:]))     // no attributes: an ordinary element
-    }
-
     // MARK: Security audit MEDIUM-3
 
     func testPasswordManagersAndAuthorizationDialogsPassThrough() {

@@ -2154,7 +2154,7 @@ struct InlineSnippetsView: View {
     }
 
     @ObservedObject var appState: AppState
-    @ObservedObject private var undoLearning = UndoLearning.shared
+    @ObservedObject private var vikeyFixes = VikeyFixes.shared
     @State private var segment: Segment = .shortcuts
     @State private var formKey = ""
     @State private var formValue = ""
@@ -2168,7 +2168,7 @@ struct InlineSnippetsView: View {
         VStack(spacing: 0) {
             Picker("", selection: $segment) {
                 Text("Bảng gõ tắt (\(appState.shortcuts.count))").tag(Segment.shortcuts)
-                Text("Từ giữ nguyên (\(undoLearning.pinnedWords.count))").tag(Segment.pinned)
+                Text("Từ giữ nguyên (\(vikeyFixes.pinnedWords.count))").tag(Segment.pinned)
             }
             .pickerStyle(.segmented)
             .labelsHidden()
@@ -2178,7 +2178,7 @@ struct InlineSnippetsView: View {
             if segment == .shortcuts {
                 shortcutsWorkspace
             } else {
-                PinnedWordsSection(model: undoLearning)
+                PinnedWordsSection(model: vikeyFixes)
             }
         }
     }

@@ -13,7 +13,7 @@ struct AdvancedSettingsView: View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 20) {
                 EngineSettingsSection(onEngineChanged: { RustBridge.clearBuffer() }) // LEANKEYS-HOOK: settings-engine (first, spec §14.3)
-                UndoLearningSection(model: .shared, autoFixOff: !appState.autoFix) // LEANKEYS-HOOK: auto-fix
+                AutoFixSection(model: .shared, autoFixOff: !appState.autoFix) // LEANKEYS-HOOK: auto-fix
                 TerminalVietnameseSection(onChange: { clearDetectionCache() }) // LEANKEYS-HOOK: settings-engine (terminal Vietnamese card)
                 RemoteVietnameseSection(onChange: { clearDetectionCache() }) // LEANKEYS-HOOK: settings-engine (remote Vietnamese card)
                 perAppSection // LEANKEYS-HOOK: copy (rare and technical sections last)
@@ -448,7 +448,7 @@ struct LeanAdvancedSettingsView: View {
         VStack(spacing: 0) {
             Form {
                 EngineSettingsSection(model: engine)
-                UndoLearningSection(
+                AutoFixSection(
                     model: .shared,
                     autoFix: $appState.autoFix,
                     autoSwitch: engine.selected == .vikey ? $engine.autoSwitchEnabled : nil

@@ -22,8 +22,8 @@ public extension Notification.Name {
 /// Thread-safe via `NSRecursiveLock` so the dedicated `CGEventTap` thread and Main Thread UI/settings observers
 /// never race on engine state.
 public final class EngineRouter {
-    /// The app's router: asks the focused field at Return ONLY when `strayEnter` is explicitly enabled.
-    public static let shared = EngineRouter(fieldAllowsFixAtReturn: { FocusedField.allowsFixAtReturn() })
+    /// The app's router.
+    public static let shared = EngineRouter()
 
     private static let vniMethod = 1
 
@@ -31,23 +31,11 @@ public final class EngineRouter {
     private let defaults: UserDefaults
     private let settings: LeanSettings
     private let makeVikey: () -> TypingEngine?
-    private let makeUndoLearning: () -> UndoLearning
+    private let makeFixes: () -> VikeyFixes
     private var vikey: TypingEngine?
-    /// `vikey` when it is the real engine, with the undo learner (spec 12.2) that drains its undo events.
+    /// `vikey` when it is the real engine (⌃⌫ convert and the shim's filters need it).
     private var vikeyEngine: VikeyEngine?
-    private var undoLearning: UndoLearning?
-    /// Spec 17.1, with the real engine only (built with `undoLearning`).
-    private var capitalizer: AutoCapitalizer?
-    /// The word being typed began with a letter key the user typed as a capital (Shift or Caps Lock).
-    private var wordStartsWithUserCapital = false
-    /// The phrase text right after a ⌫ undo of a capitalisation: while it stands unchanged, the words it gave back
-    /// are not capitalised again at the next break, whatever the rule book says (like Vikey's own undone word).
-    private var restoredByUndo: String?
-    /// Spec 17.2, with the real engine only (its switch lives on `undoLearning`).
-    private var strayEnter = StrayEnterFilter()
-    private let now: () -> TimeInterval
     private let frontmostBundleID: () -> String?
-    private let fieldAllowsFixAtReturn: () -> Bool
     private var vikeyAttempted = false
     private var method = 0
     private var vietnamese = true
@@ -88,27 +76,11 @@ public final class EngineRouter {
     }
     private var _fallbackReason: String?
 
-    /// For the debug log, after the last Return/Enter with a word pending: whether Return could finish the word and
-    /// why not ("returnFix=1", "returnFix=0 code-app", "returnFix=0 field"; see `FocusedField.lastNote`). nil after
-    /// any other key. Holds no typed text.
-    public var returnFixNote: String? {
-        lock.withLock { _returnFixNote }
-    }
-    private var _returnFixNote: String?
-
     /// For the debug log: " lang→EN" / " lang→VN" when Vikey switched language by itself at the last key, else "".
     public var languageLog: String {
         lock.withLock { _languageLog }
     }
     private var _languageLog = ""
-
-    /// `returnFixNote` with what the live field query saw, when it was asked. For the debug log only.
-    public var returnFixLog: String? {
-        lock.withLock {
-            guard let note = _returnFixNote else { return nil }
-            return note.hasSuffix("code-app") ? note : note + " " + FocusedField.lastNote
-        }
-    }
 
     /// What was just typed, from either engine (see `observeGoNhanh`). Memory only.
     public let mirror = TextMirror()
@@ -135,19 +107,15 @@ public final class EngineRouter {
     /// Current effective Vietnamese/English state tracked on the event-tap thread.
     public var currentVietnamese: Bool { lock.withLock { vietnamese } }
 
-    /// `makeVikey` runs at most once, the first time Vikey is needed. `undoLearning` runs at most once too, and only
-    /// when that engine is the real `VikeyEngine`: the default (`UndoLearning.shared`, which opens the saved rules)
-    /// is never built for a stub engine or a router that never uses Vikey. `now` (seconds, monotonic) and
-    /// `frontmostBundleID` serve the stray-key filter (spec 17.2); `frontmostBundleID` also keeps capitals out of
-    /// terminals and code editors (spec 17.1). `fieldAllowsFixAtReturn` is asked at Return/Enter with a word pending
-    /// ONLY when `strayEnter` is explicitly enabled, outside code apps.
+    /// `makeVikey` runs at most once, the first time Vikey is needed. `fixes` runs at most once too, and only when
+    /// that engine is the real `VikeyEngine`: the default (`VikeyFixes.shared`, which opens the pinned words) is never
+    /// built for a stub engine or a router that never uses Vikey. `frontmostBundleID` keeps ⌃⌫ out of terminals and
+    /// code editors.
     public init(defaults: UserDefaults = .standard, makeVikey: @escaping () -> TypingEngine? = { VikeyEngine() },
-                undoLearning: @escaping () -> UndoLearning = { UndoLearning.shared },
-                now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
+                fixes: @escaping () -> VikeyFixes = { VikeyFixes.shared },
                 frontmostBundleID: @escaping () -> String? = {
                     NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-                },
-                fieldAllowsFixAtReturn: @escaping () -> Bool = { false }) {
+                }) {
         self.defaults = defaults
         settings = LeanSettings(defaults: defaults)
         autoFixCached = settings.autoFix
@@ -155,10 +123,8 @@ public final class EngineRouter {
         autoSwitch = settings.autoSwitch
         advancedTelexCached = settings.advancedTelex
         self.makeVikey = makeVikey
-        makeUndoLearning = undoLearning
-        self.now = now
+        makeFixes = fixes
         self.frontmostBundleID = frontmostBundleID
-        self.fieldAllowsFixAtReturn = fieldAllowsFixAtReturn
         refreshLocked()
     }
 
@@ -169,7 +135,6 @@ public final class EngineRouter {
             lock.withLock {
                 guard newValue != settings.engine else { return }
                 vikey?.resetContext()
-                forgetWordLocked()
                 settings.engine = newValue
                 refreshLocked()
                 vikey?.resetContext()
@@ -178,8 +143,7 @@ public final class EngineRouter {
     }
 
     /// The master switch for automatic fixes, stored under "LeanKeys.autoFix" (on when never set). Off: Vikey types
-    /// pure Telex, and the router skips the stray-key filter, capitals and name learning, and the Return query;
-    /// gõ tắt still expands. The sub-switches are not touched. Applied to Vikey whenever it is built (`refresh`).
+    /// pure Telex and ⌃⌫ does nothing; gõ tắt still expands. The sub-switches are not touched. Applied to Vikey whenever it is built (`refresh`).
     public var autoFix: Bool {
         get { lock.withLock { autoFixCached } }
         set {
@@ -196,7 +160,6 @@ public final class EngineRouter {
                 }
                 vikey?.resetContext()
                 mirror.discard()
-                forgetWordLocked()
             }
             if let before = restoreLanguage {
                 DispatchQueue.main.async {
@@ -227,31 +190,18 @@ public final class EngineRouter {
         settings.engine == .vikey && _fallbackReason == nil ? .vikey : .gonhanh
     }
 
-    /// Whether `strayEnter` (and its Return-time `FocusedField` query) was explicitly opted into.
-    /// Defaults OFF so Enter never burns synchronous AX IPC on the hot path.
-    private var isStrayEnterExplicitlyEnabledLocked: Bool {
-        guard let undoLearning, undoLearning.strayEnter else { return false }
-        return defaults.object(forKey: UndoLearning.strayEnterKey) as? Bool == true
-    }
-
     /// `ctrl` is ⌘ or ⌃. `option` is ⌥ (passed with `ctrl = false` and optional `char` for Option+key shortcuts so
     /// Vikey can expand Option shortcuts like `√√` → `✅` instead of swallowing them).
     public func intercept(keyCode: UInt16, caps: Bool, ctrl: Bool, shift: Bool,
                           option: Bool = false, char: Character? = nil) -> InterceptResult {
         lock.withLock {
             _languageLog = ""
-            _returnFixNote = nil
             guard activeLocked == .vikey, let vikey else { return .passToGoNhanh }
-
-            // Only the very next key may undo a capitalisation (spec 17.1.4).
-            let capitalized = capitalizer?.last
-            capitalizer?.last = nil
 
             // A Cmd/Ctrl chord is a shortcut, not typing: the word ends and the key goes through untouched.
             if ctrl {
                 vikey.resetContext()
                 mirror.discard()
-                forgetWordLocked()
                 return .handled(nil)
             }
 
@@ -260,31 +210,16 @@ public final class EngineRouter {
                 return .handled(handleOptionKeyLocked(vikey: vikey, keyCode: keyCode, shift: shift, char: char))
             }
 
-            let wordWasEmpty = mirror.currentWord.isEmpty
-            let fixing = autoFixCached
-            let result = (fixing ? dropStrayKeyLocked(vikey, keyCode: keyCode, caps: caps, shift: shift, option: option) : nil)
-                ?? interceptVikeyLocked(vikey, keyCode: keyCode, caps: caps, shift: shift, capitalized: capitalized,
-                                        fixing: fixing)
-            if let restored = restoredByUndo, mirror.phraseText != restored { restoredByUndo = nil }
-            if mirror.currentWord.isEmpty {
-                wordStartsWithUserCapital = false
-            } else if wordWasEmpty {
-                wordStartsWithUserCapital = caps
-                    && VikeyEngine.typedCharacter(keyCode: keyCode, shift: shift, caps: caps)?.isLetter == true
-            }
-            return .handled(result)
+            return .handled(interceptVikeyLocked(vikey, keyCode: keyCode, caps: caps, shift: shift))
         }
     }
 
     private func handleOptionKeyLocked(vikey: TypingEngine, keyCode: UInt16, shift: Bool,
                                        char: Character?) -> (Int, [Character], Bool)? {
         vikey.resetContext()
-        wordStartsWithUserCapital = false
-        restoredByUndo = nil
 
         guard let char else {
             mirror.discard()
-            forgetWordLocked()
             return nil
         }
 
@@ -311,14 +246,8 @@ public final class EngineRouter {
         return nil
     }
 
-    private func interceptVikeyLocked(_ vikey: TypingEngine, keyCode: UInt16, caps: Bool, shift: Bool,
-                                      capitalized: AutoCapitalizer.Made?, fixing: Bool) -> (Int, [Character], Bool)? {
-        if keyCode == Self.backspaceKey, let capitalized {
-            return undoCapitalizationLocked(capitalized, vikey: vikey, keyCode: keyCode, caps: caps, shift: shift)
-        }
-        // Read before anything changes the mirror: the break key commits the word, and may end the phrase.
-        let isSpace = keyCode == Self.spaceKey
-        let committed = fixing && (isSpace || Self.triggersShortcut(keyCode, shift: shift)) ? committedWordLocked() : nil
+    private func interceptVikeyLocked(_ vikey: TypingEngine, keyCode: UInt16, caps: Bool,
+                                      shift: Bool) -> (Int, [Character], Bool)? {
         if let result = expandShortcutLocked(keyCode: keyCode, shift: shift) {
             vikey.resetContext()
             observeLocked(keyCode: keyCode, shift: shift, caps: caps, result: result)
@@ -345,30 +274,12 @@ public final class EngineRouter {
             observeLocked(keyCode: keyCode, shift: shift, caps: caps, result: nil)
             return nil
         }
-        // Only query `FocusedField.allowsFixAtReturn()` on Enter when `strayEnter` is explicitly enabled (defaults OFF).
-        // Avoids up to 198ms synchronous AX IPC stalls on Enter in browsers/Electron apps.
-        if fixing, isStrayEnterExplicitlyEnabledLocked, Self.returnKeys.contains(keyCode), !mirror.currentWord.isEmpty {
-            if CodeApps.contains(frontmostBundleID()) {
-                _returnFixNote = "returnFix=0 code-app"
-            } else if fieldAllowsFixAtReturn() {
-                _returnFixNote = "returnFix=1"
-                vikey.allowFixAtNextReturn()
-            } else {
-                _returnFixNote = "returnFix=0 field"
-            }
-        }
         // Only build the mirror's current word when Advanced Telex is on: `intercept` runs on every key.
         let effectiveKeyCode = advancedTelexCached && vietnamese
             ? AdvancedTelex.translatedKeyCode(keyCode: keyCode, currentWord: mirror.currentWord,
                                               vietnamese: vietnamese, enabled: true)
             : keyCode
-        let processed = vikey.process(keyCode: effectiveKeyCode, caps: caps, shift: shift)
-        if let vikeyEngine { undoLearning?.afterPress(engine: vikeyEngine) }
-        guard let edit = processed else {
-            if let committed {
-                learnNameLocked(committed)
-                if let result = capitalizeLocked(committed, keyCode: keyCode, shift: shift, caps: caps) { return result }
-            }
+        guard let edit = vikey.process(keyCode: effectiveKeyCode, caps: caps, shift: shift) else {
             if effectiveKeyCode != keyCode,
                let mappedChar = VikeyEngine.typedCharacter(keyCode: effectiveKeyCode, shift: shift, caps: caps) {
                 let res = (0, [mappedChar], true)
@@ -402,119 +313,21 @@ public final class EngineRouter {
                   vietnamese || autoSwitch || _languageBeforeAutoSwitch != nil else {
                 vikeyEngine.resetContext()
                 mirror.discard()
-                forgetWordLocked()
                 return nil
             }
-            capitalizer?.last = nil
             guard let edit = vikeyEngine.convertLastWord() else {
                 mirror.discard()
-                forgetWordLocked()
                 return nil
             }
-            undoLearning?.afterPress(engine: vikeyEngine)
             if edit.languageChanged { announceLanguageLocked(vikeyEngine.isVietnamese) }
             mirror.apply(deleteCount: edit.deleteCount, insert: edit.text)
-            wordStartsWithUserCapital = false
-            restoredByUndo = nil
             return (edit.deleteCount, edit.text, true)
         }
     }
 
-    // MARK: Stray key at Enter (spec 17.2)
-
-    /// A result that only swallows the key: consumed, nothing to delete or type (`.dropKey`).
+    /// A result that only swallows the key: consumed, nothing to delete or type.
     public static func swallowsKeyOnly(_ result: (Int, [Character], Bool)) -> Bool {
         result.0 == 0 && result.1.isEmpty && result.2
-    }
-
-    private func dropStrayKeyLocked(_ vikey: TypingEngine, keyCode: UInt16, caps: Bool, shift: Bool,
-                                    option: Bool) -> (Int, [Character], Bool)? {
-        guard isStrayEnterExplicitlyEnabledLocked else { return nil }
-        let isEnter = StrayEnterFilter.enterKeys.contains(keyCode)
-        let mayAct = isEnter || StrayEnterFilter.adjacentKeys[keyCode] != nil
-        let decision = strayEnter.decide(keyCode: keyCode, shift: shift, otherModifiers: option, time: now(),
-                                         lineBeforeCursor: isEnter ? mirror.typedTail : "",
-                                         lineStartKnown: mirror.lineStartKnown,
-                                         bundleID: mayAct ? frontmostBundleID() : nil,
-                                         bracketTypesLetter: vikey.isVietnamese && _bracketShortcut)
-        let result: (Int, [Character], Bool)
-        switch decision {
-        case .none: return nil
-        case .deleteBeforeEnter:
-            vikey.resetContext()
-            result = (1, [], false)
-        case .dropKey:
-            result = (0, [], true)
-        }
-        observeLocked(keyCode: keyCode, shift: shift, caps: caps, result: result)
-        return result
-    }
-
-    // MARK: Capitalisation (spec 17.1)
-
-    private struct CommittedWordContext {
-        let word: String
-        let phraseText: String
-        let previous: String?
-        let atSentenceStart: Bool
-        let userCapital: Bool
-    }
-
-    private func committedWordLocked() -> CommittedWordContext? {
-        guard capitalizer != nil else { return nil }
-        let word = mirror.currentWord
-        guard !word.isEmpty, !mirror.currentWordFollowsBreak, let phraseText = mirror.phraseText else { return nil }
-        let before = phraseText.dropLast(word.count)
-        let atSentenceStart = mirror.atPhraseStart || AutoCapitalizer.startsSentence(after: before)
-        let beforeWord = before.reversed().drop(while: { $0 == " " })
-        let previous = beforeWord.first.map(TextMirror.isWordCharacter) == true
-            ? String(beforeWord.prefix(while: TextMirror.isWordCharacter).reversed()).lowercased() : nil
-        return CommittedWordContext(word: word, phraseText: phraseText, previous: previous,
-                                    atSentenceStart: atSentenceStart, userCapital: wordStartsWithUserCapital)
-    }
-
-    private func learnNameLocked(_ committed: CommittedWordContext) {
-        guard committed.userCapital, !committed.atSentenceStart, committed.word.first?.isUppercase == true else { return }
-        undoLearning?.userCapitalized(committed.word, previous: committed.previous)
-    }
-
-    private func capitalizeLocked(_ committed: CommittedWordContext, keyCode: UInt16, shift: Bool,
-                                  caps: Bool) -> (Int, [Character], Bool)? {
-        guard committed.word.allSatisfy(TextMirror.isWordCharacter), committed.phraseText != restoredByUndo,
-              let undoLearning, undoLearning.autoCapitalize, let capitalizer,
-              let replacement = capitalizer.replacement(phraseText: committed.phraseText,
-                                                        keepsLowercase: undoLearning.keepsLowercase),
-              !CodeApps.contains(frontmostBundleID())
-        else { return nil }
-        if let name = capitalizer.learnedName(in: replacement) { undoLearning.learnedNames.markUsed(word: name) }
-        vikeyEngine?.setLastWordCase(String(replacement.capitalized.reversed().prefix(while: TextMirror.isWordCharacter).reversed()))
-        let isSpace = keyCode == Self.spaceKey
-        let result = (replacement.original.count, Array(replacement.capitalized) + (isSpace ? [" "] : []), isSpace)
-        observeLocked(keyCode: keyCode, shift: shift, caps: caps, result: result)
-        if !Self.returnKeys.contains(keyCode) {
-            capitalizer.last = AutoCapitalizer.Made(replacement: replacement, breakLength: 1)
-        }
-        return result
-    }
-
-    private func undoCapitalizationLocked(_ made: AutoCapitalizer.Made, vikey: TypingEngine, keyCode: UInt16, caps: Bool,
-                                          shift: Bool) -> (Int, [Character], Bool) {
-        if vikey.process(keyCode: keyCode, caps: caps, shift: shift) != nil { vikey.resetContext() }
-        if let vikeyEngine { undoLearning?.afterPress(engine: vikeyEngine) }
-        let replacement = made.replacement
-        undoLearning?.capitalizationUndone(replacement.rule, previous: replacement.previous,
-                                           learnedName: capitalizer?.learnedName(in: replacement))
-        let result = (replacement.capitalized.count + made.breakLength, Array(replacement.original), true)
-        observeLocked(keyCode: keyCode, shift: shift, caps: caps, result: result)
-        restoredByUndo = mirror.phraseText
-        return result
-    }
-
-    private func forgetWordLocked() {
-        strayEnter = StrayEnterFilter()
-        capitalizer?.last = nil
-        wordStartsWithUserCapital = false
-        restoredByUndo = nil
     }
 
     // MARK: Shortcuts (Gõ tắt)
@@ -618,16 +431,6 @@ public final class EngineRouter {
     public func discardPending() {
         lock.withLock {
             mirror.discard()
-            forgetWordLocked()
-        }
-    }
-
-    /// Kept for backward compatibility while Predict/ tests are cleaned up on the parallel debloat branch.
-    public func resetWordAfterPrediction(deleteCount: Int, inserted: [Character]) {
-        lock.withLock {
-            vikey?.resetContext()
-            forgetWordLocked()
-            mirror.apply(deleteCount: deleteCount, insert: inserted)
         }
     }
 
@@ -637,7 +440,6 @@ public final class EngineRouter {
             guard method != self.method else { return }
             self.method = method
             vikey?.resetContext()
-            forgetWordLocked()
             refreshLocked()
         }
     }
@@ -700,7 +502,6 @@ public final class EngineRouter {
         lock.withLock {
             vikey?.resetContext()
             mirror.reset()
-            forgetWordLocked()
         }
     }
 
@@ -713,10 +514,7 @@ public final class EngineRouter {
             vikey = makeVikey()
             if let engine = vikey as? VikeyEngine {
                 vikeyEngine = engine
-                let learning = makeUndoLearning()
-                undoLearning = learning
-                learning.install()
-                capitalizer = AutoCapitalizer(learned: learning.activeLearnedNames)
+                makeFixes().install()
             }
             vikey?.setVietnamese(vietnamese)
             vikey?.setAutoSwitch(autoSwitch)
