@@ -9,31 +9,25 @@ public struct AcknowledgementsSection: View {
     public init() {}
 
     public var body: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: 4) {
             Text(LeanVersions.engineLine)
-                .font(.system(size: 11))
-                .foregroundColor(Color(NSColor.secondaryLabelColor))
             ForEach(LeanAcknowledgements.credits) { credit in
-                HStack(spacing: 4) {
-                    if let url = URL(string: credit.repository) {
-                        Link(credit.name, destination: url)
-                    } else {
-                        Text(credit.name)
-                    }
-                    Text("· \(credit.authors) · \(credit.license)")
-                        .foregroundColor(Color(NSColor.secondaryLabelColor))
-                }
-                .font(.system(size: 11))
+                Text(Self.line(link: credit.name, url: URL(string: credit.repository),
+                               rest: " · \(credit.authors) · \(credit.license)"))
             }
-            if let url = URL(string: LeanBranding.repository + "/blob/main/ACKNOWLEDGEMENTS.md") {
-                // Only "Xem ghi công" is the link; the licence sentence is plain text.
-                HStack(spacing: 0) {
-                    Text(Self.licenseLine)
-                    Link(Self.creditsLink, destination: url)
-                }
-                .font(.system(size: 11))
-            }
+            Text(Self.line(text: Self.licenseLine, link: Self.creditsLink,
+                           url: URL(string: LeanBranding.repository + "/blob/main/ACKNOWLEDGEMENTS.md")))
         }
+        .font(.subheadline)
+        .foregroundStyle(.secondary)
         .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// One wrapped line: plain text, then `link` as the only clickable part, then more plain text.
+    static func line(text: String = "", link: String, url: URL?, rest: String = "") -> AttributedString {
+        var linked = AttributedString(link)
+        if let url { linked.link = url }
+        return AttributedString(text) + linked + AttributedString(rest)
     }
 }

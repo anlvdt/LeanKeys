@@ -248,9 +248,10 @@ final class TextMirrorTests: XCTestCase {
     /// Gõ Nhanh (observeGoNhanh) and Vikey (intercept) feed one mirror by one standard.
     func testBothEnginesCommitTheSame() {
         func run(_ engine: EngineKind) -> ([String], [String]) {
-            let suite = "TextMirrorTests.both.\(engine)"
+            let suite = "TextMirrorTests.both.\(engine).\(UUID().uuidString)"
             let defaults = UserDefaults(suiteName: suite)!
             defaults.removePersistentDomain(forName: suite)
+            defer { defaults.removePersistentDomain(forName: suite) }
             let vikey = ScriptedEngine()
             let router = EngineRouter(defaults: defaults, makeVikey: { vikey })
             router.selected = engine
@@ -283,8 +284,10 @@ final class TextMirrorTests: XCTestCase {
     }
 
     func testNativeBackspaceDeletes() {
-        let defaults = UserDefaults(suiteName: "TextMirrorTests.bs")!
-        defaults.removePersistentDomain(forName: "TextMirrorTests.bs")
+        let suite = "TextMirrorTests.bs.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.removePersistentDomain(forName: suite)
+        defer { defaults.removePersistentDomain(forName: suite) }
         let router = EngineRouter(defaults: defaults, makeVikey: { ScriptedEngine() })
         router.selected = .gonhanh
         for code: UInt16 in [0, 11, 8] { router.observeGoNhanh(keyCode: code, shift: false, caps: false, result: nil) }

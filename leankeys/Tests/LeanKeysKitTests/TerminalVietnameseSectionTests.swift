@@ -17,9 +17,9 @@ final class TerminalVietnameseSectionTests: XCTestCase {
     }
 
     func testCopy() {
-        XCTAssertEqual(TerminalVietnameseSection.title, "Gõ tiếng Việt trong terminal")
+        XCTAssertEqual(TerminalVietnameseSection.title, "Gõ tiếng Việt trong Terminal")
         XCTAssertEqual(TerminalVietnameseSection.note,
-                       "Chuyển sang English trước khi gõ mật khẩu (sudo, ssh): LeanKeys không biết lúc nào terminal hỏi mật khẩu. Thứ gõ trong terminal không bao giờ được học.")
+                       "Tắt tiếng Việt trước khi gõ mật khẩu (sudo, ssh).")
     }
 }
 
@@ -35,9 +35,14 @@ final class RemoteVietnameseSectionTests: XCTestCase {
     }
 
     func testCopyWarnsAboutPasswordsAndDoubleComposing() {
-        XCTAssertEqual(RemoteVietnameseSection.title, "Gõ tiếng Việt khi điều khiển từ xa")
+        XCTAssertEqual(RemoteVietnameseSection.title, "Gõ tiếng Việt trong ứng dụng điều khiển máy khác")
         XCTAssertTrue(RemoteVietnameseSection.note.contains("mật khẩu"))
-        XCTAssertTrue(RemoteVietnameseSection.note.contains("hai lần"))
-        XCTAssertTrue(RemoteVietnameseSection.note.contains("không bao giờ được học"))
+        XCTAssertTrue(RemoteVietnameseSection.note.contains("lặp dấu"))
+    }
+
+    /// One installed app is a single sentence row (no header to repeat it); several are listed by name.
+    func testRowLabelIsASentenceOnlyForASingleApp() {
+        XCTAssertEqual(VietnameseAppsCard.rowLabel("Terminal", count: 1), "Gõ tiếng Việt trong Terminal")
+        XCTAssertEqual(VietnameseAppsCard.rowLabel("iTerm", count: 2), "iTerm")
     }
 }

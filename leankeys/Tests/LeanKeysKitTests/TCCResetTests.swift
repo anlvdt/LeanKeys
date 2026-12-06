@@ -33,4 +33,19 @@ extension TCCResetTests {
         XCTAssertFalse(TCCReset.run(bundleID: "") { _, _ in calls += 1; return 0 })
         XCTAssertEqual(calls, 0)
     }
+
+    func testRunAsyncExecutesOffMainAndCallsBackOnMain() {
+        let done = expectation(description: "async tcc reset")
+        var ranOffMain = false
+        TCCReset.runAsync(bundleID: bundleID, runner: { _, _ in
+            ranOffMain = !Thread.isMainThread
+            return 0
+        }) { ok in
+            XCTAssertTrue(Thread.isMainThread)
+            XCTAssertTrue(ranOffMain)
+            XCTAssertTrue(ok)
+            done.fulfill()
+        }
+        wait(for: [done], timeout: 2)
+    }
 }

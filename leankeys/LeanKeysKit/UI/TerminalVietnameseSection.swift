@@ -5,8 +5,8 @@ import SwiftUI
 /// passes keys straight through by default (ruling R22); a terminal switched on here types like any app, but stays in
 /// `CodeApps`, so nothing typed there is learned or capitalised. Looks like `UndoLearningSection`'s card.
 public struct TerminalVietnameseSection: View {
-    static let title = "Gõ tiếng Việt trong terminal"
-    static let note = "Chuyển sang English trước khi gõ mật khẩu (sudo, ssh): LeanKeys không biết lúc nào terminal hỏi mật khẩu. Thứ gõ trong terminal không bao giờ được học."
+    static let title = "Gõ tiếng Việt trong Terminal"
+    static let note = "Tắt tiếng Việt trước khi gõ mật khẩu (sudo, ssh)."
 
     /// The terminals in `CodeApps.terminals` that `appURL` finds installed, with their names, sorted by name.
     static func installedTerminals(appURL: (String) -> URL?) -> [(bundleID: String, name: String)] {
@@ -35,8 +35,8 @@ public struct TerminalVietnameseSection: View {
 /// here composes on this Mac instead, for a computer with no Vietnamese input method. It stays in `CodeApps.contains`,
 /// so nothing typed there is learned or capitalised.
 public struct RemoteVietnameseSection: View {
-    static let title = "Gõ tiếng Việt khi điều khiển từ xa"
-    static let note = "Bật khi máy bên kia không có bộ gõ tiếng Việt, và tắt bộ gõ bên đó để không bị bỏ dấu hai lần. Chuyển sang English trước khi gõ mật khẩu: LeanKeys không thấy ô mật khẩu ở máy bên kia. Có app chỉ chuyển phím thật, không chuyển chữ có dấu: nếu chữ ra sai, tắt app đó ở đây. Thứ gõ ở đây không bao giờ được học."
+    static let title = "Gõ tiếng Việt trong ứng dụng điều khiển máy khác"
+    static let note = "Bật khi máy đích chưa có bộ gõ tiếng Việt (tắt bộ gõ ở máy đích để tránh lặp dấu, và chuyển sang English trước khi nhập mật khẩu)."
 
     /// The apps in `KeyPassthrough.remoteBundleIDs` that `appURL` finds installed, with their names, sorted by name.
     static func installedRemotes(appURL: (String) -> URL?) -> [(bundleID: String, name: String)] {
@@ -60,7 +60,9 @@ public struct RemoteVietnameseSection: View {
     }
 }
 
-/// The card both sections draw: a title, the warning, then one switch per installed app. Hidden when none is installed.
+/// The Form section both draw: a header, one switch per installed app, the warning under them. With one installed app
+/// it is a single row ("Gõ tiếng Việt trong <app>") and no header, so the header and the row don't repeat each other.
+/// Hidden when none is installed.
 struct VietnameseAppsCard: View {
     /// The apps of `ids` that `appURL` finds installed, with their names, sorted by name.
     static func installed(_ ids: Set<String>, appURL: (String) -> URL?) -> [(bundleID: String, name: String)] {
@@ -93,48 +95,46 @@ struct VietnameseAppsCard: View {
         _chosen = State(initialValue: chosen())
     }
 
+    /// The row label for an app: its name in a list, a full sentence when it is the only one.
+    static func rowLabel(_ name: String, count: Int) -> String {
+        count == 1 ? "Gõ tiếng Việt trong \(name)" : name
+    }
+
     var body: some View {
-        if !apps.isEmpty {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(title)
-                    .font(.system(size: 13, weight: .medium))
-                    .padding(.horizontal, 12)
-                    .padding(.top, 10)
-                    .padding(.bottom, 4)
-                // The warning first: it is read before an app is switched on.
-                Text(note)
-                    .font(.system(size: 11))
-                    .foregroundColor(Color(NSColor.secondaryLabelColor))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, 6)
-                ForEach(Array(apps.enumerated()), id: \.element.bundleID) { index, app in
-                    if index > 0 { Divider().padding(.leading, 12) }
+        if apps.count == 1, let app = apps.first {
+            Section {
+                row(app)
+            } footer: {
+                footer
+            }
+        } else if !apps.isEmpty {
+            Section {
+                ForEach(apps, id: \.bundleID) { app in
                     row(app)
                 }
+            } header: {
+                Text(title)
+            } footer: {
+                footer
             }
-            .background(RoundedRectangle(cornerRadius: 10).fill(Color(NSColor.controlBackgroundColor).opacity(0.5)))
-            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(NSColor.separatorColor).opacity(0.5), lineWidth: 0.5))
         }
     }
 
+    /// Read before an app is switched on.
+    private var footer: some View {
+        Text(note).leanSecondary().fixedSize(horizontal: false, vertical: true)
+    }
+
     private func row(_ app: (bundleID: String, name: String)) -> some View {
-        HStack {
-            Text(app.name).font(.system(size: 13))
-            Spacer()
-            Toggle("", isOn: Binding(
-                get: { chosen.contains(app.bundleID) },
-                set: { on in
-                    set(on, app.bundleID)
-                    chosen = chosenNow()
-                    onChange()
-                }))
-                .toggleStyle(.switch)
-                .controlSize(.mini)
-                .labelsHidden()
-                .accessibilityLabel(Text("\(title): \(app.name)"))
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
+        Toggle(Self.rowLabel(app.name, count: apps.count), isOn: Binding(
+            get: { chosen.contains(app.bundleID) },
+            set: { on in
+                set(on, app.bundleID)
+                chosen = chosenNow()
+                onChange()
+            }))
+            .toggleStyle(.switch)
+            .controlSize(.mini)
+            .accessibilityLabel(Text("\(title): \(app.name)"))
     }
 }

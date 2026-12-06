@@ -160,6 +160,8 @@ final class VikeyEngineTests: XCTestCase {
         let suite = "VikeyEngineTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         defaults.set(true, forKey: UndoLearning.learningKey)
+        defaults.set(true, forKey: UndoLearning.strayEnterKey)
+        defaults.set(true, forKey: LeanSettings.autoSwitchKey)
         defer { defaults.removePersistentDomain(forName: suite) }
         let engine = self.engine!
         let router = EngineRouter(defaults: defaults, makeVikey: { engine },
@@ -177,6 +179,8 @@ final class VikeyEngineTests: XCTestCase {
         let suite = "VikeyEngineTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         defaults.set(true, forKey: UndoLearning.learningKey)
+        defaults.set(true, forKey: UndoLearning.strayEnterKey)
+        defaults.set(true, forKey: LeanSettings.autoSwitchKey)
         defer { defaults.removePersistentDomain(forName: suite) }
         let engine = self.engine!
         var asked = 0
@@ -233,6 +237,8 @@ final class VikeyEngineTests: XCTestCase {
         let suite = "VikeyEngineTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         defaults.set(true, forKey: UndoLearning.learningKey)
+        defaults.set(true, forKey: UndoLearning.strayEnterKey)
+        defaults.set(true, forKey: LeanSettings.autoSwitchKey)
         defer { defaults.removePersistentDomain(forName: suite) }
         let engine = self.engine!
         let router = EngineRouter(defaults: defaults, makeVikey: { engine },

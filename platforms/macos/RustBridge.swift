@@ -30,36 +30,34 @@ func axSystemWideBounded() -> AXUIElement {
 /// PERFORMANCE: isEnabled cached, @autoclosure defers string formatting until needed
 private enum Log {
     private static let logPath = DebugLog.path // LEANKEYS-HOOK: debug-log
+    private static let lock = NSLock() // LEANKEYS-HOOK: debug-log
     private static var _enabled: Bool?
     private static var perfTimer: Timer?
     private static var keystrokeCount: UInt64 = 0
 
     static var isEnabled: Bool {
-        if let cached = _enabled {
-            return cached
-        }
-        _enabled = DebugLog.isOnAfterExpiry() // LEANKEYS-HOOK: debug-log
-        if _enabled == true {
-            startPerfLogging()
-        } else { // LEANKEYS-HOOK: debug-log
-            perfTimer?.invalidate() // LEANKEYS-HOOK: debug-log
-            perfTimer = nil // LEANKEYS-HOOK: debug-log
-        }
-        return _enabled!
+        readIsEnabledLocked() // LEANKEYS-HOOK: debug-log
     }
 
     /// Call to refresh enabled state (e.g., on app activation)
     static func refresh() {
-        _enabled = nil
-        if !DebugLog.isOnAfterExpiry() { // LEANKEYS-HOOK: debug-log
-            perfTimer?.invalidate() // LEANKEYS-HOOK: debug-log
-            perfTimer = nil // LEANKEYS-HOOK: debug-log
-        } // LEANKEYS-HOOK: debug-log
+        // LEANKEYS-HOOK-BEGIN: debug-log
+        let on = DebugLog.isOnAfterExpiry()
+        lock.withLock { _enabled = on }
+        if !on {
+            DispatchQueue.main.async {
+                lock.withLock {
+                    perfTimer?.invalidate()
+                    perfTimer = nil
+                }
+            }
+        }
+        // LEANKEYS-HOOK-END
     }
 
     /// Increment keystroke counter (for perf stats)
     static func countKey() {
-        keystrokeCount += 1
+        lock.withLock { keystrokeCount += 1 } // LEANKEYS-HOOK: debug-log
     }
 
     private static func write(_ msg: @autoclosure () -> String) {
@@ -73,15 +71,18 @@ private enum Log {
 
     /// Start periodic performance logging (every 5 min)
     private static func startPerfLogging() {
-        guard perfTimer == nil else { return }
-        logPerf() // Log immediately on start
         // LEANKEYS-HOOK-BEGIN: debug-log
-        perfTimer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { _ in
-            guard DebugLog.isOnAfterExpiry() else {
-                refresh()
-                return
+        DispatchQueue.main.async {
+            guard lock.withLock({ perfTimer == nil }) else { return }
+            logPerf() // Log immediately on start
+            let timer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { _ in
+                guard DebugLog.isOnAfterExpiry() else {
+                    refresh()
+                    return
+                }
+                logPerf()
             }
-            logPerf()
+            lock.withLock { perfTimer = timer }
         }
         // LEANKEYS-HOOK-END
     }
@@ -97,7 +98,8 @@ private enum Log {
         }
         if result == KERN_SUCCESS {
             let mb = Double(info.resident_size) / 1024 / 1024
-            write("P: RAM=\(String(format: "%.1f", mb))MB keys=\(keystrokeCount)")
+            let count = lock.withLock { keystrokeCount } // LEANKEYS-HOOK: debug-log
+            write("P: RAM=\(String(format: "%.1f", mb))MB keys=\(count)") // LEANKEYS-HOOK: debug-log
         }
     }
 
@@ -202,6 +204,7 @@ private enum InjectionMethod {
     case axDirect // Spotlight primary: AX API direct text manipulation (macOS 13+)
     case emptyCharPrefix // Browser address bars: empty char to break autocomplete + extra backspace
     case syncProxy // Games: synchronous injection via CGEventTapPostEvent(proxy)
+    case clipboard // Opt-in pasteboard injection with TransientType + restore // LEANKEYS-HOOK: engine-dispatch
     case passthrough // iPhone Mirroring: pass through all keys (remote device handles input)
 }
 
@@ -211,23 +214,24 @@ private enum InjectionMethod {
 private class TextInjector {
     static let shared = TextInjector()
 
-    /// Semaphore to block keyboard callback until injection completes
-    private let semaphore = DispatchSemaphore(value: 1)
+    /// Lock to serialize text injections across threads without main-thread semaphore deadlock // LEANKEYS-HOOK: engine-dispatch
+    private let injectionLock = NSLock() // LEANKEYS-HOOK: engine-dispatch
 
     private init() {}
 
     /// Post break key (Enter, punctuation) synthetically after text injection
     /// Used for auto-restore to ensure correct event ordering
-    func postBreakKey(keyCode: CGKeyCode, shift: Bool) {
+    func postBreakKey(keyCode: CGKeyCode, shift: Bool, flags: CGEventFlags = []) { // LEANKEYS-HOOK: engine-dispatch
         guard let src = CGEventSource(stateID: .privateState) else { return }
-        let flags: CGEventFlags = shift ? .maskShift : []
-        postKey(keyCode, source: src, flags: flags)
+        var preserved = flags.intersection([.maskShift, .maskAlternate, .maskControl, .maskCommand, .maskAlphaShift]) // LEANKEYS-HOOK: engine-dispatch
+        if shift { preserved.insert(.maskShift) } // LEANKEYS-HOOK: engine-dispatch
+        postKey(keyCode, source: src, flags: preserved) // LEANKEYS-HOOK: engine-dispatch
     }
 
     /// Inject text replacement synchronously (blocks until complete)
     func injectSync(bs: Int, text: String, method: InjectionMethod, delays: (UInt32, UInt32, UInt32), proxy: CGEventTapProxy) {
-        semaphore.wait()
-        defer { semaphore.signal() }
+        injectionLock.lock() // LEANKEYS-HOOK: engine-dispatch
+        defer { injectionLock.unlock() } // LEANKEYS-HOOK: engine-dispatch
 
         switch method {
         case .selection:
@@ -242,34 +246,79 @@ private class TextInjector {
             injectViaBackspace(bs: bs, text: text, delays: delays)
         case .syncProxy:
             injectViaProxy(bs: bs, text: text, proxy: proxy)
+        case .clipboard: // LEANKEYS-HOOK: engine-dispatch
+            injectViaClipboard(bs: bs, text: text, delays: delays) // LEANKEYS-HOOK: engine-dispatch
         case .passthrough:
             // Should not reach here - passthrough is handled in keyboard callback
             break
         }
 
         // LEANKEYS-HOOK-BEGIN: engine-dispatch
-        // Settle time from LeanKeysKit: 1 ms fast, 8 ms slow, 5 ms others, 1 ms for the tuned detections in their apps (InjectionTuning.tuned); UserDefaults LeanKeys.settleMicros.* overrides.
+        // Settle time from LeanKeysKit: 1 ms fast, 8 ms slow, 5 ms others, tuned per app via AppCompatibilityRegistry/InjectionTuning.
         usleep(InjectionTuning.settleMicros(method == .fast ? .fast : method == .slow ? .slow : .other, name: DetectionCache.name, bundleID: DetectionCache.bundleID))
         // LEANKEYS-HOOK-END
     }
+
     // LEANKEYS-HOOK-BEGIN: engine-dispatch
-    /// Injects text outside a CGEventTap callback (e.g., clicking a 4A+ prediction pill).
-    func injectExternal(bs: Int, text: String, method: InjectionMethod, delays: (UInt32, UInt32, UInt32)) {
-        semaphore.wait()
-        defer { semaphore.signal() }
-        switch method {
-        case .selection:
-            injectViaSelection(bs: bs, text: text, delays: delays)
-        case .emptyCharPrefix:
-            injectViaBackspace(bs: bs, text: text, delays: delays, emptyCharPrefix: true)
-        case .charByChar:
-            injectViaBackspace(bs: bs, text: text, delays: delays, charByChar: true)
-        case .slow, .fast, .axDirect, .syncProxy:
-            injectViaBackspace(bs: bs, text: text, delays: delays)
-        case .passthrough:
-            return
+    /// Opt-in clipboard-paste injection: saves NSPasteboard.general items, writes replacement text tagged with
+    /// TransientType & ConcealedType so clipboard managers ignore it, sends backspaces + Cmd+V, and restores the
+    /// original pasteboard asynchronously if unmodified.
+    private static let pasteboardRestoreQueue = DispatchQueue(label: "io.github.anlvdt.leankeys.pasteboard-restore", qos: .utility)
+    private static let transientPasteboardType = NSPasteboard.PasteboardType("org.nspasteboard.TransientType")
+    private static let concealedPasteboardType = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")
+    private static let autoGeneratedPasteboardType = NSPasteboard.PasteboardType("org.nspasteboard.AutoGeneratedType")
+
+    private func injectViaClipboard(bs: Int, text: String, delays: (UInt32, UInt32, UInt32)) {
+        guard let src = CGEventSource(stateID: .privateState) else { return }
+        let pb = NSPasteboard.general
+        let savedItems: [[NSPasteboard.PasteboardType: Data]] = (pb.pasteboardItems ?? []).map { item in
+            var copy: [NSPasteboard.PasteboardType: Data] = [:]
+            for type in item.types {
+                if let data = item.data(forType: type) {
+                    copy[type] = data
+                }
+            }
+            return copy
         }
-        usleep(InjectionTuning.settleMicros(method == .fast ? .fast : method == .slow ? .slow : .other, name: DetectionCache.name, bundleID: DetectionCache.bundleID))
+
+        if bs > 0 {
+            let bsDelay = delays.0 > 0 ? delays.0 : 1000
+            for _ in 0 ..< bs {
+                postKey(KeyCode.backspace, source: src)
+                usleep(bsDelay)
+            }
+            usleep(delays.1 > 0 ? delays.1 : 3000)
+        }
+
+        guard !text.isEmpty else { return }
+
+        let item = NSPasteboardItem()
+        item.setString(text, forType: .string)
+        item.setData(Data(), forType: Self.transientPasteboardType)
+        item.setData(Data(), forType: Self.concealedPasteboardType)
+        item.setData(Data(), forType: Self.autoGeneratedPasteboardType)
+        pb.clearContents()
+        pb.writeObjects([item])
+        let injectedChangeCount = pb.changeCount
+
+        // Cmd+V (US ANSI virtual key 0x09 = 'v')
+        postKey(0x09, source: src, flags: .maskCommand)
+
+        Self.pasteboardRestoreQueue.asyncAfter(deadline: .now() + 0.12) {
+            guard pb.changeCount == injectedChangeCount else { return }
+            pb.clearContents()
+            let restored: [NSPasteboardItem] = savedItems.compactMap { dict in
+                guard !dict.isEmpty else { return nil }
+                let restoredItem = NSPasteboardItem()
+                for (type, data) in dict {
+                    restoredItem.setData(data, forType: type)
+                }
+                return restoredItem
+            }
+            if !restored.isEmpty {
+                pb.writeObjects(restored)
+            }
+        }
     }
     // LEANKEYS-HOOK-END
     // MARK: - Injection Methods
@@ -296,6 +345,7 @@ private class TextInjector {
                 up.setIntegerValueField(.eventSourceUserData, value: kEventMarker)
                 dn.keyboardSetUnicodeString(stringLength: 1, unicodeString: emptyChar)
                 up.keyboardSetUnicodeString(stringLength: 1, unicodeString: emptyChar)
+                dn.flags = []; up.flags = [] // LEANKEYS-HOOK: engine-dispatch
                 dn.post(tap: .cgSessionEventTap)
                 up.post(tap: .cgSessionEventTap)
             }
@@ -390,12 +440,20 @@ private class TextInjector {
     /// Used for Spotlight/Arc where synthetic keyboard events are unreliable due to autocomplete
     /// Returns true if successful, false if caller should fallback to synthetic events
     func injectViaAX(bs: Int, text: String) -> Bool {
+        // LEANKEYS-HOOK-BEGIN: engine-dispatch
+        let axBundleID = DetectionCache.bundleID ?? HotPathState.frontmostBundleID
+        guard AXCircuitBreaker.shared.shouldAllow(bundleID: axBundleID) else {
+            Log.info("AX: circuit open for \(axBundleID ?? "nil")")
+            return false
+        }
+        // LEANKEYS-HOOK-END
         // Get focused element
         let systemWide = axSystemWideBounded()
         var focusedRef: CFTypeRef?
         guard AXUIElementCopyAttributeValue(systemWide, kAXFocusedUIElementAttribute as CFString, &focusedRef) == .success,
               let ref = focusedRef
         else {
+            AXCircuitBreaker.shared.recordFailure(bundleID: axBundleID) // LEANKEYS-HOOK: engine-dispatch
             Log.info("AX: no focus")
             return false
         }
@@ -404,6 +462,7 @@ private class TextInjector {
         // Read current text value
         var valueRef: CFTypeRef?
         guard AXUIElementCopyAttributeValue(axEl, kAXValueAttribute as CFString, &valueRef) == .success else {
+            AXCircuitBreaker.shared.recordFailure(bundleID: axBundleID) // LEANKEYS-HOOK: engine-dispatch
             Log.info("AX: no value")
             return false
         }
@@ -414,6 +473,7 @@ private class TextInjector {
         guard AXUIElementCopyAttributeValue(axEl, kAXSelectedTextRangeAttribute as CFString, &rangeRef) == .success,
               let axRange = rangeRef
         else {
+            AXCircuitBreaker.shared.recordFailure(bundleID: axBundleID) // LEANKEYS-HOOK: engine-dispatch
             Log.info("AX: no range")
             return false
         }
@@ -426,50 +486,32 @@ private class TextInjector {
         let cursor = range.location
         let selection = range.length
 
-        // Handle autocomplete: when selection > 0, text after cursor is autocomplete suggestion
-        // Example: "a|rc://chrome-urls" where "|" is cursor, "rc://..." is selected suggestion
-        // NOTE: AX API returns UTF-16 offsets, so we must use utf16 view for all position calculations
-        let utf16View = fullText.utf16
-        let cursorUTF16 = min(cursor, utf16View.count)
-
-        let userText: String
-        if selection > 0, cursorUTF16 <= utf16View.count {
-            let endIdx = utf16View.index(utf16View.startIndex, offsetBy: cursorUTF16)
-            userText = String(fullText[..<endIdx])
-        } else {
-            userText = fullText
-        }
-
-        // Calculate replacement: delete `bs` chars before cursor, insert `text`
-        // IMPORTANT: cursor is UTF-16 offset (from AX API), but bs is CHARACTER count (from Rust engine)
-        // We need to convert bs characters to UTF-16 offset for correct deletion
-        let userUTF16 = userText.utf16
-
-        // Convert character count (bs) to UTF-16 offset
-        // Count back `bs` characters from end of userText, then find the UTF-16 offset
-        let charCount = userText.count
-        let charsToKeep = max(0, charCount - bs)
-        let prefixEndIdx = userText.index(userText.startIndex, offsetBy: charsToKeep)
-        let suffixStartIdx = userUTF16.index(userUTF16.startIndex, offsetBy: min(cursorUTF16, userUTF16.count))
-
-        let prefix = String(userText[..<prefixEndIdx])
-        let suffix = String(userText[suffixStartIdx...])
-        let newText = (prefix + text + suffix).precomposedStringWithCanonicalMapping
+        // LEANKEYS-HOOK-BEGIN: engine-dispatch
+        // Safe UTF-16 mid-text slicing and post-NFC cursor computation (fixes suffix duplication & NFD cursor drift).
+        let replaced = AXTextReplacement.apply(
+            fullText: fullText,
+            cursorUTF16: cursor,
+            selectionUTF16: selection,
+            backspace: bs,
+            insert: text
+        )
+        let newText = replaced.newText
+        // LEANKEYS-HOOK-END
 
         // Write new value
         guard AXUIElementSetAttributeValue(axEl, kAXValueAttribute as CFString, newText as CFTypeRef) == .success else {
+            AXCircuitBreaker.shared.recordFailure(bundleID: axBundleID) // LEANKEYS-HOOK: engine-dispatch
             Log.info("AX: write failed")
             return false
         }
 
-        // Update cursor to end of inserted text (use UTF-16 offset)
-        // Calculate the new cursor position: prefix length (in UTF-16) + inserted text length (in UTF-16)
-        let prefixUTF16Count = prefix.utf16.count
-        var newCursor = CFRange(location: prefixUTF16Count + text.utf16.count, length: 0)
+        // Update cursor to end of inserted text (use post-NFC UTF-16 offset) // LEANKEYS-HOOK: engine-dispatch
+        var newCursor = CFRange(location: replaced.newCursorUTF16, length: 0) // LEANKEYS-HOOK: engine-dispatch
         if let newRange = AXValueCreate(.cfRange, &newCursor) {
             AXUIElementSetAttributeValue(axEl, kAXSelectedTextRangeAttribute as CFString, newRange)
         }
 
+        AXCircuitBreaker.shared.recordSuccess(bundleID: axBundleID) // LEANKEYS-HOOK: engine-dispatch
         return true
     }
 
@@ -499,9 +541,9 @@ private class TextInjector {
               let up = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: false) else { return }
         dn.setIntegerValueField(.eventSourceUserData, value: kEventMarker)
         up.setIntegerValueField(.eventSourceUserData, value: kEventMarker)
-        if !flags.isEmpty {
-            dn.flags = flags; up.flags = flags
-        }
+        // Always set flags: an event from a reused source inherits its last modifiers (Shift+Fn after the selection's Shift+Left), // LEANKEYS-HOOK: engine-dispatch
+        // and a stray Fn turns Backspace into Forward Delete. // LEANKEYS-HOOK: engine-dispatch
+        dn.flags = flags; up.flags = flags // LEANKEYS-HOOK: engine-dispatch
 
         if let proxy {
             dn.tapPostEvent(proxy)
@@ -565,6 +607,8 @@ private class TextInjector {
             up.setIntegerValueField(.eventSourceUserData, value: kEventMarker)
             dn.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: chunk)
             up.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: chunk)
+            // Text rides on virtual key 0 (the A key): an inherited Fn makes it Fn+A, which opens Spotlight on macOS 26. // LEANKEYS-HOOK: engine-dispatch
+            dn.flags = []; up.flags = [] // LEANKEYS-HOOK: engine-dispatch
 
             if let proxy {
                 dn.tapPostEvent(proxy)
@@ -633,6 +677,10 @@ private struct ImeResult {
 private let FLAG_KEY_CONSUMED: UInt8 = 0x01 // Key was consumed by shortcut, don't pass through
 
 @_silgen_name("ime_init") private func ime_init()
+// LEANKEYS-HOOK-BEGIN: engine-dispatch
+@_silgen_name("ime_key_into") private func ime_key_into(_ key: UInt16, _ caps: Bool, _ ctrl: Bool, _ shift: Bool, _ out: UnsafeMutablePointer<ImeResult>) -> UInt8
+@_silgen_name("ime_key_ext_into") private func ime_key_ext_into(_ key: UInt16, _ caps: Bool, _ ctrl: Bool, _ shift: Bool, _ shiftChar: UInt32, _ out: UnsafeMutablePointer<ImeResult>) -> UInt8
+// LEANKEYS-HOOK-END
 @_silgen_name("ime_key_ext") private func ime_key_ext(_ key: UInt16, _ caps: Bool, _ ctrl: Bool, _ shift: Bool) -> UnsafeMutablePointer<ImeResult>?
 @_silgen_name("ime_key_with_char") private func ime_key_with_char(_ key: UInt16, _ caps: Bool, _ ctrl: Bool, _ shift: Bool, _ charCode: UInt32) -> UnsafeMutablePointer<ImeResult>?
 @_silgen_name("ime_method") private func ime_method(_ method: UInt8)
@@ -660,9 +708,20 @@ private let FLAG_KEY_CONSUMED: UInt8 = 0x01 // Key was consumed by shortcut, don
 // MARK: - RustBridge (Public API)
 
 class RustBridge {
+    private static let rustLock = NSRecursiveLock() // LEANKEYS-HOOK: engine-dispatch (serializes Rust global state across dedicated EventTap thread & Main Thread)
+    // LEANKEYS-HOOK-BEGIN: engine-dispatch
+    /// Reusable FFI result buffer protected by `rustLock`: zero heap allocations and zero per-keystroke 1028B zero-init.
+    private static let resultBuffer: UnsafeMutablePointer<ImeResult> = {
+        let ptr = UnsafeMutablePointer<ImeResult>.allocate(capacity: 1)
+        memset(ptr, 0, MemoryLayout<ImeResult>.size)
+        return ptr
+    }()
+    // LEANKEYS-HOOK-END
     private static var isInitialized = false
 
     static func initialize() {
+        rustLock.lock() // LEANKEYS-HOOK: engine-dispatch
+        defer { rustLock.unlock() } // LEANKEYS-HOOK: engine-dispatch
         guard !isInitialized else { return }
         ime_init()
         isInitialized = true
@@ -679,17 +738,20 @@ class RustBridge {
     ///   - char: Optional actual Unicode character (Issue #275). When provided,
     ///           uses this for shortcut matching instead of deriving from keycode.
     ///           Used for Option-modified keys (e.g., Option+V → √).
-    static func processKey(keyCode: UInt16, caps: Bool, ctrl: Bool, shift: Bool = false, char: Character? = nil) -> (Int, [Character], Bool)? {
+    static func processKey(keyCode: UInt16, caps: Bool, ctrl: Bool, shift: Bool = false, char: Character? = nil, option: Bool = false) -> (Int, [Character], Bool)? { // LEANKEYS-HOOK: engine-dispatch
+        rustLock.lock() // LEANKEYS-HOOK: engine-dispatch
+        defer { rustLock.unlock() } // LEANKEYS-HOOK: engine-dispatch
         guard isInitialized else { return nil }
         // LEANKEYS-HOOK-BEGIN: engine-dispatch
         // Vikey runs only on an allowed input source; elsewhere stock Gõ Nhanh (gated off by ime_enabled) decides.
-        // ⌥+Return/Enter arrives without `ctrl` (the Return branch runs before the Option one): pass ⌥ so the
-        // stray-key filter (spec 17.2) leaves it alone.
-        let option = (keyCode == 0x24 || keyCode == 0x4C)
-            && CGEventSource.flagsState(.combinedSessionState).contains(.maskAlternate)
+        // Option+key passes `option: true, ctrl: false, char: char` so Vikey can expand Option shortcuts (e.g. √√ → ✅)
+        // instead of swallowing them in the Cmd/Ctrl bypass path.
+        let effectiveOption = option || ((keyCode == 0x24 || keyCode == 0x4C)
+            && CGEventSource.flagsState(.combinedSessionState).contains(.maskAlternate))
+        let vikeyCtrl = (effectiveOption && char != nil) ? false : ctrl
         if InputSourceObserver.shared.isAllowedInputSource,
-           case .handled(let r) = EngineRouter.shared.intercept(keyCode: keyCode, caps: caps, ctrl: ctrl, shift: shift,
-                                                                option: option) {
+           case .handled(let r) = EngineRouter.shared.intercept(keyCode: keyCode, caps: caps, ctrl: vikeyCtrl, shift: shift,
+                                                                option: effectiveOption, char: char) {
             return r
         }
         // Gõ Nhanh decides from here: its result (nil on every early return) feeds the mirror. Ctrl chords (and
@@ -701,22 +763,14 @@ class RustBridge {
             } else {
                 EngineRouter.shared.observeGoNhanh(keyCode: keyCode, shift: shift, caps: caps, result: observed)
             }
-        }
+        } // end defer
+        let charCode = char?.unicodeScalars.first?.value ?? 0
+        let action = (char != nil)
+            ? ime_key_ext_into(keyCode, caps, ctrl, shift, charCode, resultBuffer)
+            : ime_key_into(keyCode, caps, ctrl, shift, resultBuffer)
+        guard action == 1 else { return nil }
+        let r = resultBuffer.pointee
         // LEANKEYS-HOOK-END
-
-        let ptr: UnsafeMutablePointer<ImeResult>?
-        if let char {
-            let charCode = char.unicodeScalars.first?.value ?? 0
-            ptr = ime_key_with_char(keyCode, caps, ctrl, shift, charCode)
-        } else {
-            ptr = ime_key_ext(keyCode, caps, ctrl, shift)
-        }
-
-        guard let ptr else { return nil }
-        defer { ime_free(ptr) }
-
-        let r = ptr.pointee
-        guard r.action == 1 else { return nil }
 
         let chars = withUnsafePointer(to: r.chars) { p in
             p.withMemoryRebound(to: UInt32.self, capacity: 256) { bound in
@@ -731,112 +785,108 @@ class RustBridge {
     }
 
     static func setMethod(_ method: Int) {
-        ime_method(UInt8(method))
+        rustLock.withLock { ime_method(UInt8(method)) } // LEANKEYS-HOOK: engine-dispatch
         EngineRouter.shared.setMethod(method) // LEANKEYS-HOOK: engine-dispatch
     }
 
     static func setEnabled(_ enabled: Bool) {
         // GATE: Only enable if input source is allowed, always allow disable
-        ime_enabled(enabled && InputSourceObserver.shared.isAllowedInputSource)
+        rustLock.withLock { ime_enabled(enabled && InputSourceObserver.shared.isAllowedInputSource) } // LEANKEYS-HOOK: engine-dispatch
         EngineRouter.shared.setEnabled(enabled && InputSourceObserver.shared.isAllowedInputSource) // LEANKEYS-HOOK: engine-dispatch
     }
 
     /// Set whether to skip w→ư shortcut in Telex mode
     static func setSkipWShortcut(_ skip: Bool) {
-        ime_skip_w_shortcut(skip)
+        rustLock.withLock { ime_skip_w_shortcut(skip) } // LEANKEYS-HOOK: engine-dispatch
+        EngineRouter.shared.setSkipWShortcut(skip) // LEANKEYS-HOOK: engine-dispatch
     }
 
     /// Set whether bracket shortcuts are enabled: ] → ư, [ → ơ (Issue #159)
     static func setBracketShortcut(_ enabled: Bool) {
-        ime_bracket_shortcut(enabled)
+        rustLock.withLock { ime_bracket_shortcut(enabled) } // LEANKEYS-HOOK: engine-dispatch
+        EngineRouter.shared.setBracketShortcut(enabled) // LEANKEYS-HOOK: engine-dispatch
     }
 
     /// Set whether restore shortcut is enabled
     /// NOTE: Enable in Rust engine so we can get restore data, but Swift controls when to trigger
     static func setRestoreShortcutEnabled(_ enabled: Bool) {
-        ime_esc_restore(enabled)
+        rustLock.withLock { ime_esc_restore(enabled) } // LEANKEYS-HOOK: engine-dispatch
+        HotPathState.setRestoreShortcutEnabled(enabled) // LEANKEYS-HOOK: engine-dispatch
     }
 
     /// Set whether to enable free tone placement (skip validation)
     static func setFreeTone(_ enabled: Bool) {
-        ime_free_tone(enabled)
+        rustLock.withLock { ime_free_tone(enabled) } // LEANKEYS-HOOK: engine-dispatch
+        EngineRouter.shared.setFreeTone(enabled) // LEANKEYS-HOOK: engine-dispatch
     }
 
     /// Set whether to use modern orthography for tone placement
     static func setModernTone(_ modern: Bool) {
-        ime_modern(modern)
+        rustLock.withLock { ime_modern(modern) } // LEANKEYS-HOOK: engine-dispatch
         EngineRouter.shared.setModernTone(modern) // LEANKEYS-HOOK: engine-dispatch
     }
 
     /// Set whether to enable English auto-restore (experimental)
     /// When enabled, automatically restores English words that were transformed
     static func setEnglishAutoRestore(_ enabled: Bool) {
-        ime_english_auto_restore(enabled && EngineRouter.shared.autoFix) // LEANKEYS-HOOK: auto-fix
+        let effective = enabled && EngineRouter.shared.autoFix // LEANKEYS-HOOK: auto-fix
+        rustLock.withLock { ime_english_auto_restore(effective) } // LEANKEYS-HOOK: auto-fix
+        EngineRouter.shared.setEnglishAutoRestore(effective) // LEANKEYS-HOOK: engine-dispatch
     }
 
     /// Set whether to enable auto-capitalize after sentence-ending punctuation
     /// When enabled, capitalizes first letter after . ! ? Enter
     static func setAutoCapitalize(_ enabled: Bool) {
-        ime_auto_capitalize(enabled && EngineRouter.shared.autoFix) // LEANKEYS-HOOK: auto-fix
+        let effective = enabled && EngineRouter.shared.autoFix // LEANKEYS-HOOK: auto-fix
+        rustLock.withLock { ime_auto_capitalize(effective) } // LEANKEYS-HOOK: auto-fix
+        EngineRouter.shared.setAutoCapitalize(effective) // LEANKEYS-HOOK: engine-dispatch
     }
 
     /// Set whether to allow foreign consonants (z, w, j, f) as valid initials
     /// When enabled, these letters are accepted as Vietnamese consonants for loanwords
     static func setAllowForeignConsonants(_ enabled: Bool) {
-        ime_allow_foreign_consonants(enabled)
+        rustLock.withLock { ime_allow_foreign_consonants(enabled) } // LEANKEYS-HOOK: engine-dispatch
+        EngineRouter.shared.setAllowForeignConsonants(enabled) // LEANKEYS-HOOK: engine-dispatch
         Log.info("Allow foreign consonants: \(enabled)")
     }
 
     static func clearBuffer() {
-        ime_clear()
+        rustLock.withLock { ime_clear() } // LEANKEYS-HOOK: engine-dispatch
         EngineRouter.shared.clear() // LEANKEYS-HOOK: engine-dispatch
     }
 
     /// Clear buffer and word history (use on mouse click, focus change)
     static func clearBufferAll() {
-        ime_clear_all()
+        rustLock.withLock { ime_clear_all() } // LEANKEYS-HOOK: engine-dispatch
         EngineRouter.shared.clear() // LEANKEYS-HOOK: engine-dispatch
     }
 
     /// Restore buffer from a Vietnamese word (for backspace-into-word editing)
     static func restoreWord(_ word: String) {
-        word.withCString { ime_restore_word($0) }
+        rustLock.withLock { word.withCString { ime_restore_word($0) } } // LEANKEYS-HOOK: engine-dispatch
     }
 
     // MARK: - Shortcuts
 
     /// Add a shortcut to the engine
     static func addShortcut(trigger: String, replacement: String) {
-        trigger.withCString { t in
-            replacement.withCString { r in ime_add_shortcut(t, r) }
-        }
+        rustLock.withLock { trigger.withCString { t in replacement.withCString { r in ime_add_shortcut(t, r) } } } // LEANKEYS-HOOK: engine-dispatch
     }
 
     /// Remove a shortcut from the engine
     static func removeShortcut(trigger: String) {
-        trigger.withCString { ime_remove_shortcut($0) }
+        rustLock.withLock { trigger.withCString { ime_remove_shortcut($0) } } // LEANKEYS-HOOK: engine-dispatch
     }
 
     /// Clear all shortcuts from the engine
     static func clearShortcuts() {
-        ime_clear_shortcuts()
+        rustLock.withLock { ime_clear_shortcuts() } // LEANKEYS-HOOK: engine-dispatch
     }
 
     /// Sync shortcuts from UI to engine
     static func syncShortcuts(_ shortcuts: [(key: String, value: String, enabled: Bool)]) {
-        ime_clear_shortcuts()
-        for shortcut in shortcuts where shortcut.enabled {
-            addShortcut(trigger: shortcut.key, replacement: shortcut.value)
-        }
+        rustLock.withLock { ime_clear_shortcuts(); for s in shortcuts where s.enabled { addShortcut(trigger: s.key, replacement: s.value) } } // LEANKEYS-HOOK: engine-dispatch
     }
-    // LEANKEYS-HOOK-BEGIN: engine-dispatch
-    /// Injects an accepted 4A+ prediction candidate triggered by mouse click on the candidate bar.
-    static func injectPrediction(backspace bs: Int, chars: [Character]) {
-        let (method, delays) = detectMethod()
-        guard method != .passthrough else { return }
-        TextInjector.shared.injectExternal(bs: bs, text: String(chars), method: method, delays: delays)
-    }
-    // LEANKEYS-HOOK-END
 }
 
 // MARK: - Accessibility Keyboard Detection
@@ -847,6 +897,104 @@ class RustBridge {
 /// reverse-DNS, locale-independent identifier — preferred over the window owner name.
 private let kAccessibilityKeyboardBundleId = "com.apple.inputmethod.AssistiveControl"
 
+// LEANKEYS-HOOK-BEGIN: engine-dispatch
+/// Cached observer tracking whether macOS Accessibility Keyboard (`AssistiveControl`) is running.
+/// Avoids expensive `CGWindowListCopyWindowInfo` calls on every mouse click and 2s watchdog tick when unused.
+private final class AssistiveControlMonitor {
+    static let shared = AssistiveControlMonitor()
+    private let lock = NSLock()
+    private var _isRunning = false
+    private var observers: [NSObjectProtocol] = []
+
+    var isRunning: Bool {
+        lock.withLock { _isRunning }
+    }
+
+    private init() {
+        refresh()
+        let center = NSWorkspace.shared.notificationCenter
+        let launchObs = center.addObserver(forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main) { [weak self] note in
+            if let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+               let id = app.bundleIdentifier,
+               id == kAccessibilityKeyboardBundleId || id == "com.apple.AssistiveControl" {
+                self?.lock.withLock { self?._isRunning = true }
+            }
+        }
+        let termObs = center.addObserver(forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main) { [weak self] note in
+            if let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+               let id = app.bundleIdentifier,
+               id == kAccessibilityKeyboardBundleId || id == "com.apple.AssistiveControl" {
+                self?.refresh()
+            }
+        }
+        observers = [launchObs, termObs]
+    }
+
+    func refresh() {
+        let running = !NSRunningApplication.runningApplications(withBundleIdentifier: kAccessibilityKeyboardBundleId).isEmpty
+            || !NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.AssistiveControl").isEmpty
+        lock.withLock { _isRunning = running }
+    }
+}
+
+/// Lock-protected hot-path snapshot so the dedicated `CGEventTap` thread never touches SwiftUI `@Published` `AppState`.
+private enum HotPathState {
+    private static let lock = NSLock()
+    private static var _restoreShortcutEnabled: Bool = UserDefaults.standard.bool(forKey: SettingsKey.restoreShortcutEnabled)
+    private static var _frontmostBundleID: String? = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+    private static var _toggleShortcut: KeyboardShortcut = KeyboardShortcut.load()
+    private static var _restoreShortcut: KeyboardShortcut = KeyboardShortcut.loadRestoreShortcut()
+    private static var _secondaryShortcut: KeyboardShortcut? = KeyboardShortcut.activeSecondaryToggle()
+    private static var _isRecordingShortcut = false
+    private static var _isRecordingRestoreShortcut = false
+    private static var _skipWordRestoreAfterClick = false
+
+    static var restoreShortcutEnabled: Bool { lock.withLock { _restoreShortcutEnabled } }
+    static func setRestoreShortcutEnabled(_ enabled: Bool) { lock.withLock { _restoreShortcutEnabled = enabled } }
+
+    static var frontmostBundleID: String? {
+        get { lock.withLock { _frontmostBundleID } }
+        set { lock.withLock { _frontmostBundleID = newValue } }
+    }
+
+    static var toggleShortcut: KeyboardShortcut {
+        get { lock.withLock { _toggleShortcut } }
+        set { lock.withLock { _toggleShortcut = newValue } }
+    }
+
+    static var restoreShortcut: KeyboardShortcut {
+        get { lock.withLock { _restoreShortcut } }
+        set { lock.withLock { _restoreShortcut = newValue } }
+    }
+
+    static var secondaryShortcut: KeyboardShortcut? {
+        get { lock.withLock { _secondaryShortcut } }
+        set { lock.withLock { _secondaryShortcut = newValue } }
+    }
+
+    static var isRecordingShortcut: Bool {
+        get { lock.withLock { _isRecordingShortcut } }
+        set { lock.withLock { _isRecordingShortcut = newValue } }
+    }
+
+    static var isRecordingRestoreShortcut: Bool {
+        get { lock.withLock { _isRecordingRestoreShortcut } }
+        set { lock.withLock { _isRecordingRestoreShortcut = newValue } }
+    }
+
+    static var skipWordRestoreAfterClick: Bool {
+        get { lock.withLock { _skipWordRestoreAfterClick } }
+        set { lock.withLock { _skipWordRestoreAfterClick = newValue } }
+    }
+
+    static func syncFromDefaults() {
+        let restore = UserDefaults.standard.bool(forKey: SettingsKey.restoreShortcutEnabled)
+        lock.withLock {
+            _restoreShortcutEnabled = restore
+        }
+    }
+}
+// LEANKEYS-HOOK-END
 /// Whether the given CGWindowList entry is owned by the Accessibility Keyboard panel.
 /// Resolves the window's owner PID to its bundle id (the stable identifier).
 private func windowIsAccessibilityKeyboard(_ w: [String: Any]) -> Bool {
@@ -862,6 +1010,7 @@ private func windowIsAccessibilityKeyboard(_ w: [String: Any]) -> Bool {
 /// Screen Recording permission. Used to avoid clearing the composition buffer when the
 /// user taps a virtual key (issue #395).
 private func isClickOnAccessibilityKeyboard(_ nsPoint: CGPoint) -> Bool {
+    guard AssistiveControlMonitor.shared.isRunning else { return false } // LEANKEYS-HOOK: engine-dispatch
     // Convert NSEvent screen coordinates (origin bottom-left of the primary display, y up)
     // to CoreGraphics global coordinates (origin top-left of the primary display, y down).
     guard let primary = NSScreen.screens.first else { return false }
@@ -894,6 +1043,7 @@ private func isClickOnAccessibilityKeyboard(_ nsPoint: CGPoint) -> Bool {
 /// enabled the manual "remote desktop" toggle. Detects the panel (not just the background
 /// process) by requiring a panel-sized on-screen window owned by AssistiveControl.
 private func isAccessibilityKeyboardVisible() -> Bool {
+    guard AssistiveControlMonitor.shared.isRunning else { return false } // LEANKEYS-HOOK: engine-dispatch
     guard let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID)
         as? [[String: Any]] else { return false }
 
@@ -1012,11 +1162,16 @@ enum SecureInputRefreshPolicy {
 class KeyboardHookManager {
     static let shared = KeyboardHookManager()
 
+    private let tapLock = NSLock() // LEANKEYS-HOOK: engine-dispatch
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
+    private var tapThread: Thread? // LEANKEYS-HOOK: engine-dispatch (dedicated .userInteractive event-tap thread)
+    private var tapRunLoop: CFRunLoop? // LEANKEYS-HOOK: engine-dispatch
     private var mouseMonitor: Any? // NSEvent monitor for mouse clicks
     private var watchdogTimer: Timer? // periodically re-enables a silently-disabled tap
     private var workspaceObservers: [NSObjectProtocol] = []
+    private var screenUnlockObserver: NSObjectProtocol? // LEANKEYS-HOOK: engine-dispatch
+    private var defaultsObserver: NSObjectProtocol? // LEANKEYS-HOOK: engine-dispatch
     private var isRunning = false
     private var currentTapIsSession = false // which tap level the active hook was created at
     private var secureInputState = SecureInputStateTracker()
@@ -1040,6 +1195,7 @@ class KeyboardHookManager {
         }
 
         RustBridge.initialize()
+        HotPathState.syncFromDefaults() // LEANKEYS-HOOK: engine-dispatch
 
         // Listen for keyboard events only (mouse handled by NSEvent monitor)
         let mask: CGEventMask = (1 << CGEventType.keyDown.rawValue) |
@@ -1052,36 +1208,17 @@ class KeyboardHookManager {
         // Default (HID tap): highest priority, physical keystrokes only, best for most cases.
         let useSessionTap = wantsSessionTap
         currentTapIsSession = useSessionTap
-        let tap: CFMachPort? = if useSessionTap {
-            CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap,
-                              options: .defaultTap, eventsOfInterest: mask,
-                              callback: keyboardCallback, userInfo: nil)
-        } else {
-            CGEvent.tapCreate(tap: .cghidEventTap, place: .headInsertEventTap,
-                              options: .defaultTap, eventsOfInterest: mask,
-                              callback: keyboardCallback, userInfo: nil)
-                ?? CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap,
-                                     options: .defaultTap, eventsOfInterest: mask,
-                                     callback: keyboardCallback, userInfo: nil)
-        }
-
-        guard let tap else {
-            showAccessibilityAlert()
-            return
-        }
-
-        eventTap = tap
-        runLoopSource = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
-        if let source = runLoopSource {
-            CFRunLoopAddSource(CFRunLoopGetCurrent(), source, .commonModes)
-            CGEvent.tapEnable(tap: tap, enable: true)
+        if startDedicatedEventTap(useSessionTap: useSessionTap, mask: mask) { // LEANKEYS-HOOK: engine-dispatch
             isRunning = true
             setupShortcutObserver()
+            installDefaultsObserver() // LEANKEYS-HOOK: engine-dispatch
             startMouseMonitor()
             startWorkspaceObservers()
             refreshSecureInputState()
             startWatchdog()
-        }
+        } else { // LEANKEYS-HOOK: engine-dispatch
+            showAccessibilityAlert() // LEANKEYS-HOOK: engine-dispatch
+        } // LEANKEYS-HOOK: engine-dispatch
     }
 
     /// Periodically verify the event tap is still alive and re-enable it if not.
@@ -1103,11 +1240,7 @@ class KeyboardHookManager {
                 self.restart()
                 return
             }
-            guard let tap = self.eventTap else { return }
-            if !CGEvent.tapIsEnabled(tap: tap) {
-                CGEvent.tapEnable(tap: tap, enable: true)
-                Log.info("watchdog: event tap was disabled, re-enabled")
-            }
+            self.verifyOrRecreateTap(reason: "watchdog") // LEANKEYS-HOOK: engine-dispatch
         }
         timer.tolerance = SecureInputRefreshPolicy.watchdogTolerance
         // .common so it keeps firing during menu/modal run-loop tracking too.
@@ -1134,18 +1267,14 @@ class KeyboardHookManager {
             return
         case .becameBlocked:
             EngineRouter.shared.discardPending() // LEANKEYS-HOOK: engine-dispatch
-            PredictionController.shared.hide() // LEANKEYS-HOOK: engine-dispatch
             RustBridge.clearBufferAll()
             let holder = SecureInputHolder.currentName()
             AppState.shared.setSecureInputBlocked(true, holderName: holder)
             Log.info("secure input: blocked by \(holder ?? "unknown process")")
         case .becameAvailable:
             EngineRouter.shared.discardPending() // LEANKEYS-HOOK: engine-dispatch
-            PredictionController.shared.hide() // LEANKEYS-HOOK: engine-dispatch
             RustBridge.clearBufferAll()
-            if let tap = eventTap {
-                CGEvent.tapEnable(tap: tap, enable: true)
-            }
+            verifyOrRecreateTap(reason: "secure-input") // LEANKEYS-HOOK: engine-dispatch
             AppState.shared.setSecureInputBlocked(false)
             Log.info("secure input: available, event tap re-enabled")
         }
@@ -1171,11 +1300,9 @@ class KeyboardHookManager {
             if isClickOnAccessibilityKeyboard(NSEvent.mouseLocation) {
                 return
             }
-            if PredictionController.shared.containsScreenPoint(NSEvent.mouseLocation) { return } // LEANKEYS-HOOK: engine-dispatch
-            PredictionController.shared.hide() // LEANKEYS-HOOK: engine-dispatch
             RustBridge.clearBufferAll() // Clear everything including word history
             DetectionCache.expire() // LEANKEYS-HOOK: engine-dispatch
-            skipWordRestoreAfterClick = true
+            HotPathState.skipWordRestoreAfterClick = true // LEANKEYS-HOOK: engine-dispatch
         }
     }
 
@@ -1187,14 +1314,31 @@ class KeyboardHookManager {
         workspaceObservers = SecureInputRefreshPolicy.workspaceNotifications.map { name in
             center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 self?.refreshSecureInputState()
+                self?.verifyOrRecreateTap(reason: "workspace:\(name.rawValue)") // LEANKEYS-HOOK: engine-dispatch
             }
         }
+        // LEANKEYS-HOOK-BEGIN: engine-dispatch
+        screenUnlockObserver = DistributedNotificationCenter.default().addObserver(
+            forName: Notification.Name("com.apple.screenIsUnlocked"),
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.refreshSecureInputState()
+            self?.verifyOrRecreateTap(reason: "screen-unlock")
+        }
+        // LEANKEYS-HOOK-END
     }
 
     private func stopWorkspaceObservers() {
         let center = NSWorkspace.shared.notificationCenter
         workspaceObservers.forEach(center.removeObserver)
         workspaceObservers.removeAll()
+        // LEANKEYS-HOOK-BEGIN: engine-dispatch
+        if let obs = screenUnlockObserver {
+            DistributedNotificationCenter.default().removeObserver(obs)
+            screenUnlockObserver = nil
+        }
+        // LEANKEYS-HOOK-END
     }
 
     func stop() {
@@ -1204,12 +1348,7 @@ class KeyboardHookManager {
         guard isRunning else { return }
         watchdogTimer?.invalidate()
         watchdogTimer = nil
-        if let tap = eventTap {
-            CGEvent.tapEnable(tap: tap, enable: false)
-        }
-        if let src = runLoopSource {
-            CFRunLoopRemoveSource(CFRunLoopGetCurrent(), src, .commonModes)
-        }
+        stopDedicatedEventTap() // LEANKEYS-HOOK: engine-dispatch
         if let monitor = mouseMonitor {
             NSEvent.removeMonitor(monitor)
         }
@@ -1223,14 +1362,13 @@ class KeyboardHookManager {
         if let obs = secondaryShortcutObserver {
             NotificationCenter.default.removeObserver(obs); secondaryShortcutObserver = nil
         }
-        eventTap = nil
-        runLoopSource = nil
+        // eventTap & runLoopSource cleared under tapLock in stopDedicatedEventTap() // LEANKEYS-HOOK: engine-dispatch
         mouseMonitor = nil
         isRunning = false
     }
 
     func getTap() -> CFMachPort? {
-        eventTap
+        tapLock.withLock { eventTap } // LEANKEYS-HOOK: engine-dispatch
     }
 
     /// Restart the keyboard hook with the current tap mode setting.
@@ -1323,77 +1461,7 @@ private var wasControlPressed = false
 /// Returns the word only if cursor is right after a space/punctuation that follows a word
 /// This ensures we only restore when actually entering a word, not when deleting within a word
 private func getWordToRestoreOnBackspace() -> String? {
-    if IsSecureEventInputEnabled() { return nil } // LEANKEYS-HOOK: engine-dispatch (security audit LOW-5: read no field value under Secure Input)
-    let systemWide = axSystemWideBounded()
-    var focused: CFTypeRef?
-
-    guard AXUIElementCopyAttributeValue(systemWide, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
-          let el = focused else { return nil }
-    // swiftlint:disable:next force_cast
-    let axEl = el as! AXUIElement
-
-    // Get text value
-    var textValue: CFTypeRef?
-    guard AXUIElementCopyAttributeValue(axEl, kAXValueAttribute as CFString, &textValue) == .success,
-          let text = textValue as? String, !text.isEmpty else { return nil }
-
-    // Get selected text range (cursor position)
-    var rangeValue: CFTypeRef?
-    guard AXUIElementCopyAttributeValue(axEl, kAXSelectedTextRangeAttribute as CFString, &rangeValue) == .success,
-          let rv = rangeValue else { return nil }
-    // swiftlint:disable:next force_cast
-    let rangeRef = rv as! AXValue
-
-    // Extract range from AXValue
-    var range = CFRange(location: 0, length: 0)
-    guard AXValueGetValue(rangeRef, .cfRange, &range) else { return nil }
-
-    let cursorPos = range.location
-    guard cursorPos > 0 else { return nil }
-
-    let textChars = Array(text)
-    guard cursorPos <= textChars.count else { return nil }
-
-    let charBeforeCursor = textChars[cursorPos - 1]
-
-    // Only restore if we're about to delete the LAST space/punctuation before a word
-    // i.e., cursor is at: "word |" (about to delete space and enter "word")
-    guard charBeforeCursor.isWhitespace || charBeforeCursor.isPunctuation else { return nil }
-
-    // Check if there's a word before this space (not more spaces)
-    var wordEnd = cursorPos - 1
-
-    // Skip all trailing spaces/punctuation to find the word
-    while wordEnd > 0, textChars[wordEnd - 1].isWhitespace || textChars[wordEnd - 1].isPunctuation {
-        wordEnd -= 1
-    }
-
-    guard wordEnd > 0 else { return nil }
-
-    // But we only want to restore when deleting THE LAST space before the word
-    // If there are more spaces between cursor and word, don't restore yet
-    if wordEnd < cursorPos - 1 {
-        return nil
-    } // More than one space/punct between cursor and word
-
-    // Find start of word
-    var wordStart = wordEnd
-    while wordStart > 0, !textChars[wordStart - 1].isWhitespace, !textChars[wordStart - 1].isPunctuation {
-        wordStart -= 1
-    }
-
-    // Extract word
-    let word = String(textChars[wordStart ..< wordEnd])
-    guard !word.isEmpty else { return nil }
-
-    // Only return if it looks like Vietnamese (has diacritics or is pure ASCII letters)
-    let hasVietnameseDiacritics = word.contains { c in
-        let scalars = c.unicodeScalars
-        return scalars.first.map { $0.value >= 0x00C0 && $0.value <= 0x1EF9 } ?? false
-    }
-    let isPureASCIILetters = word.allSatisfy { $0.isLetter && $0.isASCII }
-
-    return (hasVietnameseDiacritics || isPureASCIILetters) ? word : nil
+    return getWordToRestoreBounded() // LEANKEYS-HOOK: engine-dispatch
 }
 
 private extension CGEvent {
@@ -1427,58 +1495,59 @@ private extension CGEventFlags {
 private var isRecordingRestoreShortcut = false // Separate flag for restore shortcut recording
 
 func startShortcutRecording() {
-    guard !isRecordingShortcut else { return } // Prevent simultaneous recording
-    isRecordingShortcut = true
-    isRecordingRestoreShortcut = false
+    guard !HotPathState.isRecordingShortcut else { return } // LEANKEYS-HOOK: engine-dispatch
+    HotPathState.isRecordingShortcut = true // LEANKEYS-HOOK: engine-dispatch
+    HotPathState.isRecordingRestoreShortcut = false // LEANKEYS-HOOK: engine-dispatch
     recordingModifiers = []
     peakRecordingModifiers = []
 }
 
 func stopShortcutRecording() {
-    isRecordingShortcut = false
-    isRecordingRestoreShortcut = false
+    HotPathState.isRecordingShortcut = false // LEANKEYS-HOOK: engine-dispatch
+    HotPathState.isRecordingRestoreShortcut = false // LEANKEYS-HOOK: engine-dispatch
     recordingModifiers = []
     peakRecordingModifiers = []
 }
 
 func startRestoreShortcutRecording() {
-    guard !isRecordingShortcut else { return } // Prevent simultaneous recording
-    isRecordingShortcut = true
-    isRecordingRestoreShortcut = true
+    guard !HotPathState.isRecordingShortcut else { return } // LEANKEYS-HOOK: engine-dispatch
+    HotPathState.isRecordingShortcut = true // LEANKEYS-HOOK: engine-dispatch
+    HotPathState.isRecordingRestoreShortcut = true // LEANKEYS-HOOK: engine-dispatch
     recordingModifiers = []
     peakRecordingModifiers = []
 }
 
 func setupShortcutObserver() {
     shortcutObserver = NotificationCenter.default.addObserver(forName: .shortcutChanged, object: nil, queue: .main) { _ in
-        currentShortcut = KeyboardShortcut.load()
+        HotPathState.toggleShortcut = KeyboardShortcut.load() // LEANKEYS-HOOK: engine-dispatch
     }
     restoreShortcutObserver = NotificationCenter.default.addObserver(forName: .restoreShortcutChanged, object: nil, queue: .main) { _ in
-        currentRestoreShortcut = KeyboardShortcut.loadRestoreShortcut()
+        HotPathState.restoreShortcut = KeyboardShortcut.loadRestoreShortcut() // LEANKEYS-HOOK: engine-dispatch
     }
     secondaryShortcutObserver = NotificationCenter.default.addObserver(forName: .secondaryShortcutChanged, object: nil, queue: .main) { _ in
-        currentSecondaryShortcut = KeyboardShortcut.activeSecondaryToggle()
+        HotPathState.secondaryShortcut = KeyboardShortcut.activeSecondaryToggle() // LEANKEYS-HOOK: engine-dispatch
     }
 }
 
 /// Either the primary or the (optional) secondary toggle shortcut fires the toggle.
 private func matchesToggleShortcut(keyCode: UInt16, flags: CGEventFlags) -> Bool {
-    currentShortcut.matches(keyCode: keyCode, flags: flags)
-        || currentSecondaryShortcut?.matches(keyCode: keyCode, flags: flags) == true
+    HotPathState.toggleShortcut.matches(keyCode: keyCode, flags: flags) // LEANKEYS-HOOK: engine-dispatch
+        || HotPathState.secondaryShortcut?.matches(keyCode: keyCode, flags: flags) == true // LEANKEYS-HOOK: engine-dispatch
 }
 
 private func matchesRestoreShortcut(keyCode: UInt16, flags: CGEventFlags) -> Bool {
     // Issue #157: Modifier-only shortcuts (e.g., Shift alone) are handled in flagsChanged,
     // not here in keyDown. Returning true here would block Shift+A from typing uppercase.
-    if currentRestoreShortcut.isModifierOnly {
+    let restore = HotPathState.restoreShortcut // LEANKEYS-HOOK: engine-dispatch
+    if restore.isModifierOnly { // LEANKEYS-HOOK: engine-dispatch
         return false
     }
-    return currentRestoreShortcut.matches(keyCode: keyCode, flags: flags)
+    return restore.matches(keyCode: keyCode, flags: flags) // LEANKEYS-HOOK: engine-dispatch
 }
 
 private func matchesModifierOnlyShortcut(flags: CGEventFlags) -> Bool {
-    currentShortcut.matchesModifierOnly(flags: flags)
-        || currentSecondaryShortcut?.matchesModifierOnly(flags: flags) == true
+    HotPathState.toggleShortcut.matchesModifierOnly(flags: flags) // LEANKEYS-HOOK: engine-dispatch
+        || HotPathState.secondaryShortcut?.matchesModifierOnly(flags: flags) == true // LEANKEYS-HOOK: engine-dispatch
 }
 
 private var restoreRepeatSwallowed = false // LEANKEYS-HOOK: engine-dispatch (the last restore press converted a word under Vikey: its auto-repeats are swallowed)
@@ -1512,28 +1581,29 @@ private func keyboardCallback(
 ) -> Unmanaged<CGEvent>? {
     if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
         Log.info("tap disabled (type=\(type.rawValue)) → re-enabling")
-        if let tap = KeyboardHookManager.shared.getTap() {
+        if let tap = KeyboardHookManager.shared.getTap(), CFMachPortIsValid(tap) { // LEANKEYS-HOOK: engine-dispatch
             CGEvent.tapEnable(tap: tap, enable: true)
+        } else { // LEANKEYS-HOOK: engine-dispatch
+            DispatchQueue.main.async { KeyboardHookManager.shared.verifyOrRecreateTap(reason: "callback-disabled") } // LEANKEYS-HOOK: engine-dispatch
         }
         return Unmanaged.passUnretained(event)
     }
 
-    // Special panel app detection: AXObserver handles Raycast, but Spotlight
-    // doesn't fire AX notifications. Use lightweight sync check on first keyDown.
-    if type == .keyDown && AppState.shared.perAppModeEnabled {
-        PerAppModeManager.shared.checkSpotlightOnce()
-    }
+    // LEANKEYS-HOOK-BEGIN: engine-dispatch
+    // Spotlight detection via synchronous AX IPC on first keyDown (`checkSpotlightOnce`) removed:
+    // FocusChangeObserver + DetectionCache expiry on Cmd+Space / Cmd+key / focus changes handle panels with zero hot-path AX IPC.
+    // LEANKEYS-HOOK-END
 
     let flags = event.flags
 
     // MARK: Shortcut Recording Mode
 
-    if isRecordingShortcut {
+    if HotPathState.isRecordingShortcut { // LEANKEYS-HOOK: engine-dispatch
         let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
         let mods = flags.intersection(kModifierMask)
 
         // For restore shortcut recording: allow any single key (including ESC) or any modifier
-        if isRecordingRestoreShortcut {
+        if HotPathState.isRecordingRestoreShortcut { // LEANKEYS-HOOK: engine-dispatch
             if type == .keyDown {
                 // Any key press (with or without modifiers)
                 let captured = KeyboardShortcut(keyCode: keyCode, modifiers: mods.rawValue)
@@ -1599,8 +1669,10 @@ private func keyboardCallback(
     if type == .flagsChanged {
         // Issue #150: Control key press clears buffer (rhythm break like EVKey)
         let isControlNowPressed = flags.contains(.maskControl)
+        let restoreEnabled = HotPathState.restoreShortcutEnabled // LEANKEYS-HOOK: engine-dispatch
+        let restoreShortcut = HotPathState.restoreShortcut // LEANKEYS-HOOK: engine-dispatch
         if isControlNowPressed, !wasControlPressed, // LEANKEYS-HOOK: engine-dispatch
-           SettingsLayout.resetsOnControlPress(active: EngineRouter.shared.active, restoreEnabled: AppState.shared.restoreShortcutEnabled, restoreModifiers: currentRestoreShortcut.modifiers) // LEANKEYS-HOOK: engine-dispatch (Vikey keeps its word for the ⌃⌫ convert key)
+           SettingsLayout.resetsOnControlPress(active: EngineRouter.shared.active, restoreEnabled: restoreEnabled, restoreModifiers: restoreShortcut.modifiers) // LEANKEYS-HOOK: engine-dispatch (Vikey keeps its word for the ⌃⌫ convert key)
         { // LEANKEYS-HOOK: engine-dispatch
             // Control just pressed - clear buffer to break rhythm
             EngineRouter.shared.discardPending() // LEANKEYS-HOOK: engine-dispatch
@@ -1612,10 +1684,10 @@ private func keyboardCallback(
         // (see ModifierChordTracker).
         if let peak = modifierChord.modifiersChanged(to: flags.intersection(kModifierMask)) {
             // Chord completed cleanly - evaluate against the peak modifiers held.
-            if AppState.shared.restoreShortcutEnabled,
+            if restoreEnabled, // LEANKEYS-HOOK: engine-dispatch
                SettingsLayout.showsRestoreShortcut(active: EngineRouter.shared.active), // LEANKEYS-HOOK: engine-dispatch
-               currentRestoreShortcut.isModifierOnly,
-               currentRestoreShortcut.matchesModifierOnly(flags: peak)
+               restoreShortcut.isModifierOnly, // LEANKEYS-HOOK: engine-dispatch
+               restoreShortcut.matchesModifierOnly(flags: peak) // LEANKEYS-HOOK: engine-dispatch
             {
                 triggerRestoreShortcut(flags: flags, proxy: proxy)
             }
@@ -1637,9 +1709,12 @@ private func keyboardCallback(
 
     let perfStart = Log.isEnabled ? CFAbsoluteTimeGetCurrent() : 0 // LEANKEYS-HOOK: debug-log
     let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
-    defer { if keyCode == UInt16(KeyCode.tab) || keyCode == 0x24 || keyCode == 0x4C { DetectionCache.expire() } } // LEANKEYS-HOOK: engine-dispatch (Tab/Return may move focus to a sign-in field)
-    if !PredictionController.listKeyCodes.contains(keyCode) { PredictionController.shared.clearSelection() } // LEANKEYS-HOOK: engine-dispatch (any other key edits the text: Enter must not take a row chosen before it)
-    PredictionController.shared.noteKeyEvent() // LEANKEYS-HOOK: debug-log (4A+ timing, ms only, debug log on)
+    // LEANKEYS-HOOK-BEGIN: engine-dispatch
+    // Expire DetectionCache on Tab, Return, or Cmd+Space / Cmd+key so Spotlight & focus switches re-detect cleanly.
+    let isCmdSpace = flags.contains(.maskCommand) && keyCode == UInt16(KeyCode.space)
+    if isCmdSpace { DetectionCache.expire() }
+    defer { if keyCode == UInt16(KeyCode.tab) || keyCode == 0x24 || keyCode == 0x4C || isCmdSpace { DetectionCache.expire() } }
+    // LEANKEYS-HOOK-END
 
     // Custom shortcut to toggle Vietnamese (default: Ctrl+Space)
     if matchesToggleShortcut(keyCode: keyCode, flags: flags) {
@@ -1661,22 +1736,6 @@ private func keyboardCallback(
     // then clear buffer. Engine sets pending_capitalize when it sees Enter key.
     // Also handle auto-restore and shortcut results (same as ESC handling)
     if keyCode == 0x24 || keyCode == 0x4C { // Return (0x24) or Enter/Numpad (0x4C)
-        // LEANKEYS-HOOK-BEGIN: engine-dispatch
-        // 4A+ list: Enter takes the row picked with ↓ (spec 2026-11-28-prediction-dropdown); otherwise it hides below.
-        if PredictionController.shared.selectedIndex != nil, !hasCmdOrCtrl, !hasOption, !shift {
-            let (method, delays) = detectMethod()
-            if method != .passthrough,
-               case .accept(let index) = PredictionController.shared.handleListKey(.enter),
-               let (bs, chars) = PredictionController.shared.acceptCandidate(
-                   at: index, router: .shared, isVietnamese: EngineRouter.shared.currentVietnamese
-               )
-            {
-                sendReplacement(backspace: bs, chars: chars, method: method, delays: delays, proxy: proxy)
-                return nil
-            }
-        }
-        // LEANKEYS-HOOK-END
-        PredictionController.shared.hide() // LEANKEYS-HOOK: engine-dispatch
         if isDiscordFocusedContext() {
             RustBridge.clearBufferAll()
             return Unmanaged.passUnretained(event)
@@ -1687,14 +1746,14 @@ private func keyboardCallback(
         defer { if perfStart > 0 { let ms = String(format: "%.3f", (CFAbsoluteTimeGetCurrent() - perfStart) * 1000); Log.info("perf: key ms=\(ms)") } } // LEANKEYS-HOOK: debug-log
         Log.info("keyDown: code=\(DebugLog.keyLabel(keyCode))") // LEANKEYS-HOOK: debug-log
 
-        if let (bs, chars, keyConsumed) = RustBridge.processKey(keyCode: keyCode, caps: caps, ctrl: bypassIME, shift: shift) {
+        if let (bs, chars, keyConsumed) = RustBridge.processKey(keyCode: keyCode, caps: caps, ctrl: bypassIME, shift: shift, option: hasOption) { // LEANKEYS-HOOK: engine-dispatch
             Log.key(keyCode, "enter: bs=\(bs) chars=\(DebugLog.redact(chars)) consumed=\(keyConsumed) \(EngineRouter.shared.returnFixLog ?? "")\(EngineRouter.shared.languageLog)") // LEANKEYS-HOOK: debug-log
             sendReplacement(backspace: bs, chars: chars, method: method, delays: delays, proxy: proxy)
 
             if bs > 0 || !chars.isEmpty {
                 // Shortcut: consumed, don't post. Auto-restore: post Enter after replacement
                 if !keyConsumed {
-                    TextInjector.shared.postBreakKey(keyCode: keyCode, shift: shift)
+                    TextInjector.shared.postBreakKey(keyCode: keyCode, shift: shift, flags: flags) // LEANKEYS-HOOK: engine-dispatch
                 }
                 return nil
             }
@@ -1706,7 +1765,7 @@ private func keyboardCallback(
     // Issue #149: Restore shortcut - restore raw ASCII if enabled
     // Issue #157: Pass key through after restore so it still functions normally (Tab inserts tab, ESC closes dialog)
     // Issue #303: Only pass through special keys (ESC, Tab, etc.), not letter/number keys with modifiers (Shift-Z, Option-Z)
-    if AppState.shared.restoreShortcutEnabled && SettingsLayout.showsRestoreShortcut(active: EngineRouter.shared.active) && matchesRestoreShortcut(keyCode: keyCode, flags: flags) { // LEANKEYS-HOOK: engine-dispatch
+    if HotPathState.restoreShortcutEnabled && SettingsLayout.showsRestoreShortcut(active: EngineRouter.shared.active) && matchesRestoreShortcut(keyCode: keyCode, flags: flags) { // LEANKEYS-HOOK: engine-dispatch
         // Under Vikey a held key repeats: after a ⌃⌫ that converted, the repeats are swallowed (each would toggle the word); // LEANKEYS-HOOK: engine-dispatch
         let restoreRepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0 // LEANKEYS-HOOK: engine-dispatch
         if restoreRepeat, restoreRepeatSwallowed, EngineRouter.shared.active == .vikey { return nil } // LEANKEYS-HOOK: engine-dispatch
@@ -1736,65 +1795,11 @@ private func keyboardCallback(
     // These apps handle text input remotely and cannot receive macOS text injection
     if method == .passthrough {
         EngineRouter.shared.discardPending() // LEANKEYS-HOOK: engine-dispatch
-        PredictionController.shared.hide() // LEANKEYS-HOOK: engine-dispatch
         RustBridge.clearBuffer() // LEANKEYS-HOOK: engine-dispatch
         return Unmanaged.passUnretained(event)
     }
     defer { if perfStart > 0 { let ms = String(format: "%.3f", (CFAbsoluteTimeGetCurrent() - perfStart) * 1000); Log.info("perf: key ms=\(ms)") } } // LEANKEYS-HOOK: debug-log
     Log.info("keyDown: code=\(DebugLog.keyLabel(keyCode))") // LEANKEYS-HOOK: debug-log (after pass-through: nothing logged in a sign-in field)
-    // LEANKEYS-HOOK-BEGIN: engine-dispatch
-    // 4A+ list (spec 2026-11-28-prediction-dropdown): ↓/↑ select, Tab accepts, Esc hides; Option+1..3 accept;
-    // other plain cursor movement hides. Enter is handled at the top of keyDown, where it always went.
-    if PredictionController.shared.isVisible {
-        let listKey: SuggestionListKey? = switch keyCode {
-        case UInt16(KeyCode.downArrow): .down
-        case UInt16(KeyCode.upArrow): .up
-        case UInt16(KeyCode.tab): .tab
-        case UInt16(KeyCode.esc): .escape
-        default: nil
-        }
-        if let listKey, !hasCmdOrCtrl, !hasOption, !shift {
-            switch PredictionController.shared.handleListKey(listKey) {
-            case .accept(let index):
-                if let (bs, chars) = PredictionController.shared.acceptCandidate(
-                    at: index, router: .shared, isVietnamese: EngineRouter.shared.currentVietnamese
-                ) {
-                    sendReplacement(backspace: bs, chars: chars, method: method, delays: delays, proxy: proxy)
-                    return nil
-                }
-            case .swallow, .dismiss:
-                return nil
-            case .pass, .passAndHide:
-                break
-            }
-        }
-        if hasOption, !hasCmdOrCtrl, !shift {
-            let optIndex: Int? = switch keyCode {
-            case 0x12: 0 // 1
-            case 0x13: 1 // 2
-            case 0x14: 2 // 3
-            default: nil
-            }
-            if let optIndex,
-               let (bs, chars) = PredictionController.shared.acceptCandidate(
-                   at: optIndex, router: .shared, isVietnamese: EngineRouter.shared.currentVietnamese
-               )
-            {
-                sendReplacement(backspace: bs, chars: chars, method: method, delays: delays, proxy: proxy)
-                return nil
-            }
-        }
-        let plainNavKeys: Set<UInt16> = [
-            UInt16(KeyCode.leftArrow), UInt16(KeyCode.rightArrow),
-            UInt16(KeyCode.upArrow), UInt16(KeyCode.downArrow),
-            UInt16(KeyCode.home), UInt16(KeyCode.end),
-            UInt16(KeyCode.pageUp), UInt16(KeyCode.pageDown),
-        ]
-        if plainNavKeys.contains(keyCode) {
-            PredictionController.shared.hide()
-        }
-    }
-    // LEANKEYS-HOOK-END
 
     // Arrow keys with any modifier (Cmd/Option/Shift) that moves cursor - clear buffer
     // Cmd+Arrow: move by line, Option+Arrow: move by word, Shift+Arrow: select
@@ -1812,7 +1817,6 @@ private func keyboardCallback(
     ]
     let hasModifier = flags.contains(.maskCommand) || flags.contains(.maskAlternate) || flags.contains(.maskShift)
     if navigationKeys.contains(keyCode), hasModifier {
-        PredictionController.shared.hide() // LEANKEYS-HOOK: engine-dispatch
         RustBridge.clearBuffer()
         return Unmanaged.passUnretained(event)
     }
@@ -1823,7 +1827,7 @@ private func keyboardCallback(
         // Cmd+T/N/W switches tab/window, Cmd+A/V/X/Z modifies text, Cmd+1-9 switches tabs, etc.
         // Issue #365: without this, buffer leaks across tab switches (Cmd+T) in browsers.
         EngineRouter.shared.discardPending() // LEANKEYS-HOOK: engine-dispatch
-        PredictionController.shared.hide() // LEANKEYS-HOOK: engine-dispatch
+        DetectionCache.expire() // LEANKEYS-HOOK: engine-dispatch (Cmd+Space / Cmd+Tab / Cmd+L may change focus or open Spotlight)
         RustBridge.clearBufferAll()
         return Unmanaged.passUnretained(event)
     }
@@ -1832,7 +1836,6 @@ private func keyboardCallback(
     // Clear engine buffer so state doesn't become stale after word deletion
     if keyCode == KeyCode.backspace, hasOption {
         EngineRouter.shared.discardPending() // LEANKEYS-HOOK: engine-dispatch
-        PredictionController.shared.hide() // LEANKEYS-HOOK: engine-dispatch
         RustBridge.clearBuffer()
         return Unmanaged.passUnretained(event)
     }
@@ -1844,20 +1847,18 @@ private func keyboardCallback(
         if let (bs, chars, _) = RustBridge.processKey(keyCode: keyCode, caps: caps, ctrl: bypassIME, shift: shift) {
             Log.key(keyCode, "backspace: bs=\(bs) chars=\(DebugLog.redact(chars))\(EngineRouter.shared.languageLog)") // LEANKEYS-HOOK: debug-log
             sendReplacement(backspace: bs, chars: chars, method: method, delays: delays, proxy: proxy)
-            schedulePredictionRefresh(keyCode: keyCode) // LEANKEYS-HOOK: engine-dispatch
             return nil
         }
 
         // Engine returned none - try to restore word from screen
         // This handles: "chào " + backspace to delete space and enter word
         // Skip restore if just clicked (user may be deleting a selection)
-        if !skipWordRestoreAfterClick, let word = getWordToRestoreOnBackspace() {
+        if EngineRouter.shared.active == .gonhanh, !HotPathState.skipWordRestoreAfterClick, let word = getWordToRestoreOnBackspace() { // LEANKEYS-HOOK: engine-dispatch (never run synchronous AX restore under Vikey)
             RustBridge.restoreWord(word)
         }
         // Don't reset skipWordRestoreAfterClick here - keep skipping until a real letter is typed
 
         // Pass through backspace to delete the character
-        schedulePredictionRefresh(keyCode: keyCode) // LEANKEYS-HOOK: engine-dispatch
         return Unmanaged.passUnretained(event)
     }
 
@@ -1865,13 +1866,14 @@ private func keyboardCallback(
     // This ensures we skip word restore for ALL backspaces after a mouse click
     let isLetterKey = keyCode <= 0x32 && keyCode != KeyCode.backspace // Rough check for letter keys
     if isLetterKey {
-        skipWordRestoreAfterClick = false
+        HotPathState.skipWordRestoreAfterClick = false // LEANKEYS-HOOK: engine-dispatch
     }
 
     // Block ESC from reaching Rust if restoreShortcutEnabled is enabled but shortcut is NOT ESC
     // This prevents Rust from auto-restoring when user configured a different shortcut
-    if keyCode == KeyCode.esc, AppState.shared.restoreShortcutEnabled, EngineRouter.shared.active == .gonhanh { // LEANKEYS-HOOK: engine-dispatch (under Vikey Esc reaches the router as a word break)
-        let isEscShortcut = currentRestoreShortcut.keyCode == KeyCode.esc && currentRestoreShortcut.modifiers == 0
+    if keyCode == KeyCode.esc, HotPathState.restoreShortcutEnabled, EngineRouter.shared.active == .gonhanh { // LEANKEYS-HOOK: engine-dispatch (under Vikey Esc reaches the router as a word break)
+        let restore = HotPathState.restoreShortcut // LEANKEYS-HOOK: engine-dispatch
+        let isEscShortcut = restore.keyCode == KeyCode.esc && restore.modifiers == 0 // LEANKEYS-HOOK: engine-dispatch
         if !isEscShortcut {
             // ESC pressed but shortcut is not ESC - just pass through without restore
             return Unmanaged.passUnretained(event)
@@ -1883,7 +1885,7 @@ private func keyboardCallback(
     if hasOption, !hasCmdOrCtrl {
         if let char = event.keyboardCharacter() {
             if let (bs, chars, keyConsumed) = RustBridge.processKey(
-                keyCode: keyCode, caps: caps, ctrl: true, shift: shift, char: char
+                keyCode: keyCode, caps: caps, ctrl: true, shift: shift, char: char, option: true // LEANKEYS-HOOK: engine-dispatch
             ) {
                 Log.key(keyCode, "option: bs=\(bs) chars=\(DebugLog.redact(chars)) consumed=\(keyConsumed)") // LEANKEYS-HOOK: debug-log
                 sendReplacement(backspace: bs, chars: chars, method: method, delays: delays, proxy: proxy)
@@ -1894,7 +1896,8 @@ private func keyboardCallback(
         return Unmanaged.passUnretained(event)
     }
 
-    if let (bs, chars, keyConsumed) = RustBridge.processKey(keyCode: keyCode, caps: caps, ctrl: bypassIME, shift: shift) {
+    let engineKeyCode = LayoutKeyMapper.shared.translateToUSANSI(keyCode: keyCode, event: event) // LEANKEYS-HOOK: engine-dispatch (O(1) bypass on US/ABC QWERTY; maps AZERTY/QWERTZ/Dvorak/Colemak)
+    if let (bs, chars, keyConsumed) = RustBridge.processKey(keyCode: engineKeyCode, caps: caps, ctrl: bypassIME, shift: shift) { // LEANKEYS-HOOK: engine-dispatch
         Log.key(keyCode, "bs=\(bs) chars=\(DebugLog.redact(chars)) consumed=\(keyConsumed)\(EngineRouter.shared.languageLog)") // LEANKEYS-HOOK: debug-log
         if EngineRouter.swallowsKeyOnly((bs, chars, keyConsumed)) { return nil } // LEANKEYS-HOOK: engine-dispatch
         sendReplacement(backspace: bs, chars: chars, method: method, delays: delays, proxy: proxy)
@@ -1904,32 +1907,17 @@ private func keyboardCallback(
         if isBreak {
             // Auto-restore: post break key after replacement for correct ordering
             if bs > 0, !chars.isEmpty {
-                TextInjector.shared.postBreakKey(keyCode: keyCode, shift: shift)
+                TextInjector.shared.postBreakKey(keyCode: keyCode, shift: shift, flags: flags) // LEANKEYS-HOOK: engine-dispatch
             } else {
-                schedulePredictionRefresh(keyCode: keyCode) // LEANKEYS-HOOK: engine-dispatch
                 return Unmanaged.passUnretained(event)
             }
         }
-        schedulePredictionRefresh(keyCode: keyCode) // LEANKEYS-HOOK: engine-dispatch
         return nil
     }
 
-    schedulePredictionRefresh(keyCode: keyCode) // LEANKEYS-HOOK: engine-dispatch
     return Unmanaged.passUnretained(event)
 }
 
-// LEANKEYS-HOOK-BEGIN: engine-dispatch
-private func schedulePredictionRefresh(keyCode: UInt16) {
-    guard PredictionController.shared.wantsRefresh else { return }
-    let bundleID = DetectionCache.bundleID ?? NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-    PredictionController.shared.scheduleRefresh(
-        router: .shared,
-        bundleID: bundleID,
-        isVietnamese: EngineRouter.shared.currentVietnamese,
-        atWordStartAfterSpace: keyCode == KeyCode.space
-    )
-}
-// LEANKEYS-HOOK-END
 // MARK: - Helper Functions
 
 // MARK: - Text Replacement
@@ -1940,11 +1928,21 @@ private func schedulePredictionRefresh(keyCode: UInt16) {
 /// Uses time-based TTL (200ms) + app switch invalidation for safety
 /// PERFORMANCE: Uses CFAbsoluteTimeGetCurrent() instead of Date() for faster timestamp
 private enum DetectionCache {
-    static var result: (method: InjectionMethod, delays: (UInt32, UInt32, UInt32))?
-    static var timestamp: CFAbsoluteTime = 0
-    static var lastLoggedKey: String = "" // Only log when method+app changes
-    static var name: String? // LEANKEYS-HOOK: engine-dispatch (the detection the cached result came from, for InjectionTuning)
-    static var bundleID: String? // LEANKEYS-HOOK: engine-dispatch
+    // LEANKEYS-HOOK-BEGIN: engine-dispatch
+    private static var _result: (method: InjectionMethod, delays: (UInt32, UInt32, UInt32))?
+    private static var _timestamp: CFAbsoluteTime = 0
+    private static var _lastLoggedKey: String = ""
+    private static var _name: String?
+    private static var _bundleID: String?
+    static var name: String? {
+        get { expiryLock.withLock { _name } }
+        set { expiryLock.withLock { _name = newValue } }
+    }
+    static var bundleID: String? {
+        get { expiryLock.withLock { _bundleID } }
+        set { expiryLock.withLock { _bundleID = newValue } }
+    }
+    // LEANKEYS-HOOK-END
     static let ttl: CFAbsoluteTime = 0.2 // 200ms
 
     /// Snapshot of per-app profile for current app, set on app switch to avoid
@@ -1984,30 +1982,21 @@ private enum DetectionCache {
     }
 
     static func get() -> (InjectionMethod, (UInt32, UInt32, UInt32))? {
-        guard let cached = result,
-              CFAbsoluteTimeGetCurrent() - timestamp < ttl else { return nil }
-        return (cached.method, cached.delays)
+        return getLocked() // LEANKEYS-HOOK: engine-dispatch
     }
 
     static func set(_ method: InjectionMethod, _ delays: (UInt32, UInt32, UInt32), logKey: String) {
-        result = (method, delays)
-        expiryLock.lock(); timestamp = generation == detectGeneration ? CFAbsoluteTimeGetCurrent() : 0; expiryLock.unlock() // LEANKEYS-HOOK: engine-dispatch (a focus move during this detection: the next key detects again)
-        // Only log when method+app combination changes
-        if method != .passthrough, logKey != lastLoggedKey { // LEANKEYS-HOOK: debug-log (nothing logged for pass-through)
-            lastLoggedKey = logKey
-            Log.method(logKey)
-        }
+        setLocked(method, delays, logKey: logKey) // LEANKEYS-HOOK: engine-dispatch
     }
 
     static func clear() {
-        result = nil
-        timestamp = 0
+        clearLocked() // LEANKEYS-HOOK: engine-dispatch
     }
     private static let expiryLock = NSLock() // LEANKEYS-HOOK: engine-dispatch
     private static var generation = 0 // LEANKEYS-HOOK: engine-dispatch (bumped by every focus move)
     private static var detectGeneration = 0 // LEANKEYS-HOOK: engine-dispatch (the generation a slow detection started in)
     static func beginDetect() { expiryLock.lock(); detectGeneration = generation; expiryLock.unlock() } // LEANKEYS-HOOK: engine-dispatch
-    static func expire() { expiryLock.lock(); generation &+= 1; timestamp = 0; expiryLock.unlock() } // LEANKEYS-HOOK: engine-dispatch (focus moved: the next key re-detects)
+    static func expire() { expiryLock.lock(); generation &+= 1; _timestamp = 0; expiryLock.unlock() } // LEANKEYS-HOOK: engine-dispatch (focus moved: the next key re-detects)
 }
 
 /// Get detected default for a bundleId (method name + delay tuple)
@@ -2029,27 +2018,7 @@ private func isDiscordApp(_ app: NSRunningApplication?) -> Bool {
 }
 
 private func isDiscordFocusedContext() -> Bool {
-    if isDiscordApp(NSWorkspace.shared.frontmostApplication) {
-        return true
-    }
-
-    let systemWide = axSystemWideBounded()
-    var focused: CFTypeRef?
-    guard AXUIElementCopyAttributeValue(systemWide, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
-          let focused
-    else {
-        return false
-    }
-
-    let axEl = focused as! AXUIElement
-    var pid: pid_t = 0
-    guard AXUIElementGetPid(axEl, &pid) == .success,
-          let app = NSRunningApplication(processIdentifier: pid)
-    else {
-        return false
-    }
-
-    return isDiscordApp(app)
+    return AppCompatibilityRegistry.isDiscord(bundleID: DetectionCache.bundleID ?? HotPathState.frontmostBundleID) // LEANKEYS-HOOK: engine-dispatch
 }
 
 private func detectMethod() -> (InjectionMethod, (UInt32, UInt32, UInt32)) {
@@ -2060,45 +2029,13 @@ private func detectMethod() -> (InjectionMethod, (UInt32, UInt32, UInt32)) {
 
     // Slow path: query AX for focused element
     DetectionCache.beginDetect() // LEANKEYS-HOOK: engine-dispatch
-    let systemWide = axSystemWideBounded()
-    var focused: CFTypeRef?
-    var role: String?
-    var bundleId: String?
-    var focusedElement: AXUIElement? // LEANKEYS-HOOK: engine-dispatch
-
-    // Time the AX IPC: if a focused app is slow to answer, this is what stalls
-    // the event-tap callback. The bounded messaging timeout caps each call, so a
-    // slow app shows up here as ~0.1s rather than a multi-second hang.
-    let axStart = Log.isEnabled ? CFAbsoluteTimeGetCurrent() : 0
-    if AXUIElementCopyAttributeValue(systemWide, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
-       let el = focused
-    {
-        let axEl = el as! AXUIElement
-        focusedElement = axEl // LEANKEYS-HOOK: engine-dispatch
-
-        // Get role
-        var roleVal: CFTypeRef?
-        AXUIElementCopyAttributeValue(axEl, kAXRoleAttribute as CFString, &roleVal)
-        role = roleVal as? String
-
-        // Get owning app's bundle ID (works for Spotlight overlay)
-        var pid: pid_t = 0
-        if AXUIElementGetPid(axEl, &pid) == .success {
-            if let app = NSRunningApplication(processIdentifier: pid) {
-                bundleId = app.bundleIdentifier
-            }
-        }
-    }
-    if Log.isEnabled {
-        let axMs = (CFAbsoluteTimeGetCurrent() - axStart) * 1000
-        if axMs > 30 {
-            Log.info("AX detect slow: \(Int(axMs))ms app=\(bundleId ?? "nil")")
-        }
-    }
+    let frontBundleId = HotPathState.frontmostBundleID ?? NSWorkspace.shared.frontmostApplication?.bundleIdentifier // LEANKEYS-HOOK: engine-dispatch
+    let (role, axBundleId, focusedElement) = queryFocusedElementBounded(frontBundleId: frontBundleId) // LEANKEYS-HOOK: engine-dispatch
+    var bundleId = axBundleId // LEANKEYS-HOOK: engine-dispatch
 
     // Fallback to frontmost app if we couldn't get bundle from focused element
     if bundleId == nil {
-        bundleId = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        bundleId = frontBundleId // LEANKEYS-HOOK: engine-dispatch
     }
 
     guard let bundleId else { return (.fast, (200, 800, 500)) }
@@ -2124,6 +2061,7 @@ private func detectMethod() -> (InjectionMethod, (UInt32, UInt32, UInt32)) {
                 case .charByChar: finalMethod = .charByChar
                 case .selection: finalMethod = .selection
                 case .emptyCharPrefix: finalMethod = .emptyCharPrefix
+                case .clipboard: finalMethod = .clipboard // LEANKEYS-HOOK: engine-dispatch
                 case .auto: break
                 }
             }
@@ -2136,179 +2074,8 @@ private func detectMethod() -> (InjectionMethod, (UInt32, UInt32, UInt32)) {
         DetectionCache.set(m, d, logKey: logKey); return (m, d)
     }
 
-    // iPhone Mirroring (ScreenContinuity) - pass through all keys
-    if bundleId == "com.apple.ScreenContinuity" {
-        return cached(.passthrough, (0, 0, 0), "pass:iphone")
-    }
-
-    // Remote desktop clients - pass through all keys
-    // These apps forward physical keystrokes to the remote machine over the network.
-    // GoNhanh's synthetic injections (backspace + Vietnamese char) are NOT forwarded,
-    // causing garbled input on the remote. Passthrough lets raw keys reach the remote
-    // intact; Vietnamese composition must happen on the remote machine itself.
-    let remoteDesktopApps: Set = [
-        "com.carriez.rustdesk", // RustDesk
-        "com.philandro.anydesk", // AnyDesk
-        "com.teamviewer.TeamViewer", // TeamViewer
-    ]
-    if remoteDesktopApps.contains(bundleId), !KeyPassthrough.vietnameseRemotes().contains(bundleId) { // LEANKEYS-HOOK: engine-dispatch (remote Vietnamese the user chose)
-        return cached(.passthrough, (0, 0, 0), "pass:remote")
-    }
-    if let why = KeyPassthrough.reason(bundleID: bundleId, focused: focusedElement) { return cached(.passthrough, (0, 0, 0), "pass:" + why) } // LEANKEYS-HOOK: engine-dispatch
-
-    // Selection method for autocomplete UI elements
-    if role == "AXComboBox" {
-        return cached(.selection, (0, 0, 0), "sel:combo")
-    }
-    if role == "AXSearchField" {
-        return cached(.selection, (0, 0, 0), "sel:search")
-    }
-
-    // Spotlight - use AX API direct manipulation (macOS 13+)
-    if SpecialPanelAppDetector.isSpotlight(bundleId) || bundleId == "com.apple.systemuiserver" {
-        return cached(.axDirect, (0, 0, 0), "ax:spotlight")
-    }
-
-    // Safari: address bar uses emptyCharPrefix, content areas (Google Docs) use charByChar
-    // Must be checked BEFORE general browsers array since Safari needs special content handling
-    if bundleId == "com.apple.Safari" || bundleId == "com.apple.SafariTechnologyPreview" {
-        if role == "AXTextField" {
-            return cached(.emptyCharPrefix, (3000, 8000, 3000), "emptyChar:safari")
-        }
-        return cached(.charByChar, (3000, 8000, 3000), "char:safari")
-    }
-
-    // Browser address bars (AXTextField/AXTextArea/AXWindow): emptyCharPrefix to break autocomplete
-    let browsers = [
-        // The Browser Company
-        "company.thebrowser.Browser", "company.thebrowser.Arc", "company.thebrowser.dia",
-        // Firefox-based
-        "org.mozilla.firefox", "org.mozilla.firefoxdeveloperedition", "org.mozilla.nightly",
-        "org.waterfoxproject.waterfox", "io.gitlab.librewolf-community.librewolf",
-        "one.ablaze.floorp", "org.torproject.torbrowser", "net.mullvad.mullvadbrowser",
-        "app.zen-browser.zen",
-        // Chromium-based
-        "com.google.Chrome", // Google Chrome
-        "com.google.Chrome.canary", // Chrome Canary
-        "com.google.Chrome.beta", // Chrome Beta
-        "org.chromium.Chromium", // Chromium
-        "com.brave.Browser", // Brave
-        "com.brave.Browser.beta", // Brave Beta
-        "com.brave.Browser.nightly", // Brave Nightly
-        "com.microsoft.edgemac", // Microsoft Edge
-        "com.microsoft.edgemac.Beta", // Edge Beta
-        "com.microsoft.edgemac.Dev", // Edge Dev
-        "com.microsoft.edgemac.Canary", // Edge Canary
-        "com.vivaldi.Vivaldi", // Vivaldi
-        "com.vivaldi.Vivaldi.snapshot", // Vivaldi Snapshot
-        "ru.yandex.desktop.yandex-browser", // Yandex Browser
-        "net.imput.helium", // Helium
-        // Opera
-        "com.opera.Opera", // Opera
-        "com.operasoftware.Opera", // Opera (alt)
-        "com.operasoftware.OperaGX", // Opera GX
-        "com.operasoftware.OperaAir", // Opera Air
-        "com.opera.OperaNext", // Opera Next
-        // WebKit-based
-        "com.kagi.kagimacOS", // Orion (Kagi)
-        // Others
-        "com.sigmaos.sigmaos.macos", // SigmaOS
-        "com.pushplaylabs.sidekick", // Sidekick
-        "com.firstversionist.polypane", // Polypane
-        "ai.perplexity.comet", // Comet (Perplexity AI)
-        "com.duckduckgo.macos.browser", // DuckDuckGo
-        "com.openai.atlas", // ChatGPT Atlas
-    ]
-    // All browser contexts use emptyCharPrefix to break autocomplete/suggestion highlights
-    // Medium delays (3ms/8ms/3ms) to handle web apps with popup interception (e.g. Telegram Web)
-    if browsers.contains(bundleId) {
-        if role == "AXTextArea", let el = focusedElement, BrowserEditorInjection.isProseMirror(role: role, domClasses: BrowserEditorInjection.domClasses(of: el)) { // LEANKEYS-HOOK: engine-dispatch (ProseMirror loses synthetic Backspaces)
-            switch BrowserEditorInjection.method() { // LEANKEYS-HOOK: engine-dispatch
-            case .fast: return cached(.fast, (3000, 8000, 3000), "fast:prosemirror") // LEANKEYS-HOOK: engine-dispatch
-            case .slow: return cached(.slow, (8000, 25000, 8000), "slow:prosemirror") // LEANKEYS-HOOK: engine-dispatch
-            case .charByChar: return cached(.charByChar, (3000, 8000, 3000), "char:prosemirror") // LEANKEYS-HOOK: engine-dispatch
-            case .selection: return cached(.selection, (0, 0, 0), "sel:prosemirror") // LEANKEYS-HOOK: engine-dispatch
-            case .emptyCharPrefix: break // LEANKEYS-HOOK: engine-dispatch
-            } // LEANKEYS-HOOK: engine-dispatch
-        } // LEANKEYS-HOOK: engine-dispatch
-        return cached(.emptyCharPrefix, (3000, 8000, 3000), "emptyChar:browser")
-    }
-    if role == "AXTextArea", let el = focusedElement, BrowserEditorInjection.isElectronApp(bundleID: bundleId), BrowserEditorInjection.isProseMirror(role: role, domClasses: BrowserEditorInjection.domClasses(of: el)) { // LEANKEYS-HOOK: engine-dispatch (ProseMirror in an Electron app: Claude desktop)
-        return cached(.selection, (0, 0, 0), "sel:prosemirror") // LEANKEYS-HOOK: engine-dispatch
-    } // LEANKEYS-HOOK: engine-dispatch
-    if role == "AXTextField", bundleId.hasPrefix("com.jetbrains") {
-        return cached(.selection, (0, 0, 0), "sel:jb")
-    }
-
-    // Microsoft Office apps - backspace method (selection conflicts with autocomplete)
-    if bundleId == "com.microsoft.Excel" {
-        return cached(.slow, (3000, 8000, 3000), "slow:excel")
-    }
-    if bundleId == "com.microsoft.Word" {
-        return cached(.slow, (3000, 8000, 3000), "slow:word")
-    }
-    if bundleId == "com.microsoft.Outlook" {
-        return cached(.slow, (8000, 15000, 8000), "slow:outlook")
-    }
-
-    // Electron apps - higher delays for Monaco editor
-    if bundleId == "com.todesktop.230313mzl4w4u92" {
-        return cached(.slow, (8000, 15000, 8000), "slow:claude")
-    }
-    if bundleId == "notion.id" {
-        return cached(.slow, (12000, 25000, 12000), "slow:notion")
-    }
-
-    // Code editors & terminals - higher delays for Monaco/Electron-based apps
-    // Includes: VSCode-based (VSCode, Cursor, Antigravity), terminals (Warp, Ghostty, Kitty, etc.)
-    let codeApps = [
-        // VSCode-based IDEs
-        "com.microsoft.VSCode", "com.google.antigravity-ide", "com.todesktop.cursor",
-        "com.visualstudio.code.oss", "com.vscodium",
-        // Terminals
-        "dev.warp.Warp-Stable", "com.mitchellh.ghostty", "net.kovidgoyal.kitty",
-        "com.apple.Terminal", "com.googlecode.iterm2", "io.alacritty",
-        "com.github.wez.wezterm", "co.zeit.hyper", "org.tabby",
-        "com.raphaelamorim.rio", "com.termius-dmg.mac",
-        "org.alacritty", "dev.warp.Warp-Preview", // LEANKEYS-HOOK: engine-dispatch (every CodeApps terminal may type Vietnamese)
-        // Other code editors
-        "dev.zed.Zed", "com.sublimetext.4", "com.sublimetext.3", "com.panic.Nova",
-    ]
-    if codeApps.contains(bundleId) {
-        return cached(.slow, (8000, 25000, 8000), "slow:code")
-    }
-
-    // LaTeX editors (Qt-based) - need charByChar for reliable Unicode input
-    if bundleId == "texstudio" {
-        return cached(.charByChar, (3000, 8000, 3000), "char:texstudio")
-    }
-    if bundleId.hasPrefix("com.jetbrains") {
-        return cached(.slow, (8000, 25000, 8000), "slow:jb")
-    }
-
-    // Caudex - char-by-char with higher delays for reliable text replacement
-    if bundleId == "com.caudex.dev" {
-        return cached(.charByChar, (5000, 15000, 5000), "char:caudex")
-    }
-
-    // Foxit PDF Reader - char-by-char for reliable Vietnamese input in form fields
-    if bundleId == "com.foxit-software.Foxit.PDF.Reader" {
-        return cached(.charByChar, (0, 0, 0), "char:foxit")
-    }
-
-    // Adobe apps (Illustrator, InDesign, Photoshop, ...) use a custom text engine that only
-    // reads the first character of a multi-character key event, so chunked text is truncated.
-    if bundleId.hasPrefix("com.adobe.") {
-        return cached(.charByChar, (3000, 8000, 3000), "char:adobe")
-    }
-
-    // Games - synchronous proxy injection (Issue #264: Vietnamese typing in LOL)
-    if bundleId.hasPrefix("com.riotgames") {
-        return cached(.syncProxy, (0, 0, 0), "sync:game")
-    }
-
-    // Default: safe delays
-    return cached(.fast, (1000, 3000, 1500), "default")
+    let (resolvedMethod, resolvedDelays, resolvedName) = resolveRegistryProfile(bundleId: bundleId, role: role, focusedElement: focusedElement) // LEANKEYS-HOOK: engine-dispatch
+    return cached(resolvedMethod, resolvedDelays, resolvedName) // LEANKEYS-HOOK: engine-dispatch
 }
 
 private func sendReplacement(backspace bs: Int, chars: [Character], method: InjectionMethod, delays: (UInt32, UInt32, UInt32), proxy: CGEventTapProxy) {
@@ -2492,6 +2259,8 @@ class PerAppModeManager {
               let bundleId = NSWorkspace.shared.frontmostApplication?.bundleIdentifier else { return }
 
         currentBundleId = bundleId
+        HotPathState.frontmostBundleID = bundleId // LEANKEYS-HOOK: engine-dispatch
+        BrowserEditorInjection.prefetchElectronApp(bundleID: bundleId, bundleURL: NSWorkspace.shared.frontmostApplication?.bundleURL) // LEANKEYS-HOOK: engine-dispatch
         if AppState.shared.hasPerAppMode(bundleId: bundleId) {
             restorePerAppMode(for: bundleId)
         } else {
@@ -2521,6 +2290,7 @@ class PerAppModeManager {
     func handlePanelClosed(previousApp: String) {
         // Reset to previous app - this ensures next panel open will trigger handleAppSwitch
         currentBundleId = previousApp
+        HotPathState.frontmostBundleID = previousApp // LEANKEYS-HOOK: engine-dispatch
         spotlightChecked = false
         DetectionCache.activeProfile = SettingsLayout.advancedSettingsApply(advancedMode: AppState.shared.advancedMode) ? AppState.shared.perAppProfiles[previousApp] : nil // LEANKEYS-HOOK: copy
         // Same order as handleAppSwitch: profile first, then per-app mode
@@ -2534,37 +2304,10 @@ class PerAppModeManager {
     private var spotlightChecked = false
 
     func checkSpotlightOnce() {
-        // Skip if panel detection is disabled (advanced setting)
-        guard !(SettingsLayout.advancedSettingsApply(advancedMode: AppState.shared.advancedMode) && AppState.shared.disablePanelDetection) else { return } // LEANKEYS-HOOK: copy (copy audit I2)
-        // Skip if already checked in this session
-        guard !spotlightChecked else { return }
-        spotlightChecked = true
-        DetectionCache.expire() // LEANKEYS-HOOK: engine-dispatch
-
-        // Quick check: is Spotlight the focused element?
-        let systemWide = axSystemWideBounded()
-        var focusedElement: CFTypeRef?
-
-        guard AXUIElementCopyAttributeValue(systemWide, kAXFocusedUIElementAttribute as CFString, &focusedElement) == .success,
-              let element = focusedElement else { return }
-
-        var pid: pid_t = 0
-        // swiftlint:disable:next force_cast
-        guard AXUIElementGetPid(element as! AXUIElement, &pid) == .success, pid > 0,
-              let app = NSRunningApplication(processIdentifier: pid),
-              let bundleId = app.bundleIdentifier,
-              SpecialPanelAppDetector.isSpotlight(bundleId) else { return }
-
-        // Spotlight is active - handle app switch
-        Log.info("AX: spotlight sync")
-        SpecialPanelAppDetector.updateLastFrontMostApp(bundleId)
-        SpecialPanelAppDetector.invalidateCache()
-        // This fallback runs inside the event-tap callback. Keep the synchronous
-        // Secure Input query off that latency-sensitive path.
-        DispatchQueue.main.async {
-            KeyboardHookManager.shared.refreshSecureInputState()
-        }
-        handleAppSwitch(bundleId, refreshSecureInput: false)
+        // LEANKEYS-HOOK-BEGIN: engine-dispatch
+        // Removed synchronous AX IPC from keyDown hot path; Spotlight/panel focus is handled via FocusChangeObserver
+        // and DetectionCache expiry on Cmd+Space / Cmd+key / focus changes.
+        // LEANKEYS-HOOK-END
     }
 
     private func handleAppSwitch(_ bundleId: String, refreshSecureInput: Bool = true) {
@@ -2577,12 +2320,17 @@ class PerAppModeManager {
         // Reset spotlightChecked when leaving any app (for next Spotlight detection)
         spotlightChecked = false
         currentBundleId = bundleId
+        HotPathState.frontmostBundleID = bundleId // LEANKEYS-HOOK: engine-dispatch
 
         Log.refresh() // Re-check debug log file existence on app switch
         EngineRouter.shared.discardPending() // LEANKEYS-HOOK: engine-dispatch (R20: a phrase is never credited to the app switched to)
         RustBridge.clearBuffer()
         clearDetectionCache() // Clear injection method cache on app switch
-        KeyPassthrough.prepare(NSWorkspace.shared.frontmostApplication) // LEANKEYS-HOOK: engine-dispatch (audit M2: Electron sign-in fields readable)
+        // LEANKEYS-HOOK-BEGIN: engine-dispatch
+        let frontApp = NSWorkspace.shared.frontmostApplication
+        KeyPassthrough.prepare(frontApp) // audit M2: Electron sign-in fields readable
+        BrowserEditorInjection.prefetchElectronApp(bundleID: bundleId, bundleURL: frontApp?.bundleURL)
+        // LEANKEYS-HOOK-END
 
         // Snapshot per-app profile for keystroke hot path (thread-safe read)
         DetectionCache.activeProfile = SettingsLayout.advancedSettingsApply(advancedMode: AppState.shared.advancedMode) ? AppState.shared.perAppProfiles[bundleId] : nil // LEANKEYS-HOOK: copy
@@ -2636,3 +2384,308 @@ extension Notification.Name {
     static let shortcutRecorded = Notification.Name("shortcutRecorded")
     static let shortcutRecordingCancelled = Notification.Name("shortcutRecordingCancelled")
 }
+// LEANKEYS-HOOK-BEGIN: debug-log
+private extension Log {
+    static func readIsEnabledLocked() -> Bool {
+        lock.lock()
+        if let state = _enabled {
+            lock.unlock()
+            return state
+        }
+        let on = DebugLog.isOnAfterExpiry()
+        _enabled = on
+        lock.unlock()
+        if on {
+            startPerfLogging()
+        } else {
+            DispatchQueue.main.async {
+                lock.withLock {
+                    perfTimer?.invalidate()
+                    perfTimer = nil
+                }
+            }
+        }
+        return on
+    }
+}
+// LEANKEYS-HOOK-END
+// LEANKEYS-HOOK-BEGIN: engine-dispatch
+private extension DetectionCache {
+    static func getLocked() -> (InjectionMethod, (UInt32, UInt32, UInt32))? {
+        expiryLock.withLock {
+            guard let entry = _result,
+                  CFAbsoluteTimeGetCurrent() - _timestamp < ttl else { return nil }
+            return (entry.method, entry.delays)
+        }
+    }
+
+    static func setLocked(_ method: InjectionMethod, _ delays: (UInt32, UInt32, UInt32), logKey: String) {
+        let shouldLog: Bool = expiryLock.withLock {
+            _result = (method, delays)
+            _timestamp = generation == detectGeneration ? CFAbsoluteTimeGetCurrent() : 0
+            if method != .passthrough, logKey != _lastLoggedKey {
+                _lastLoggedKey = logKey
+                return true
+            }
+            return false
+        }
+        if shouldLog {
+            Log.method(logKey)
+        }
+    }
+
+    static func clearLocked() {
+        expiryLock.withLock {
+            _result = nil
+            _timestamp = 0
+        }
+    }
+}
+
+private extension KeyboardHookManager {
+    /// Spawns a dedicated `.userInteractive` Thread with its own `CFRunLoop` to host the `CGEventTap`
+    /// so Main Thread / SwiftUI / AXObserver work never stalls or times out keyboard callbacks.
+    func startDedicatedEventTap(useSessionTap: Bool, mask: CGEventMask) -> Bool {
+        let ready = DispatchSemaphore(value: 0)
+        var createdTap: CFMachPort?
+        var createdSource: CFRunLoopSource?
+        var createdRunLoop: CFRunLoop?
+
+        let thread = Thread {
+            let tap: CFMachPort? = if useSessionTap {
+                CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap,
+                                  options: .defaultTap, eventsOfInterest: mask,
+                                  callback: keyboardCallback, userInfo: nil)
+            } else {
+                CGEvent.tapCreate(tap: .cghidEventTap, place: .headInsertEventTap,
+                                  options: .defaultTap, eventsOfInterest: mask,
+                                  callback: keyboardCallback, userInfo: nil)
+                    ?? CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap,
+                                         options: .defaultTap, eventsOfInterest: mask,
+                                         callback: keyboardCallback, userInfo: nil)
+            }
+
+            guard let tap,
+                  let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0) else {
+                ready.signal()
+                return
+            }
+
+            let rl = CFRunLoopGetCurrent()
+            CFRunLoopAddSource(rl, source, .commonModes)
+            CGEvent.tapEnable(tap: tap, enable: true)
+
+            createdTap = tap
+            createdSource = source
+            createdRunLoop = rl
+            ready.signal()
+
+            CFRunLoopRun()
+        }
+        thread.name = "io.github.anlvdt.leankeys.eventtap"
+        thread.qualityOfService = .userInteractive
+        thread.start()
+        _ = ready.wait(timeout: .now() + 2.0)
+
+        guard let tap = createdTap, let source = createdSource, let rl = createdRunLoop else {
+            return false
+        }
+        tapLock.withLock {
+            eventTap = tap
+            runLoopSource = source
+            tapRunLoop = rl
+            tapThread = thread
+        }
+        return true
+    }
+
+    func installDefaultsObserver() {
+        defaultsObserver = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification, object: nil, queue: .main
+        ) { _ in
+            HotPathState.syncFromDefaults()
+        }
+    }
+
+    func stopDedicatedEventTap() {
+        let (tap, src, rl) = tapLock.withLock { () -> (CFMachPort?, CFRunLoopSource?, CFRunLoop?) in
+            let current = (eventTap, runLoopSource, tapRunLoop)
+            eventTap = nil
+            runLoopSource = nil
+            tapRunLoop = nil
+            tapThread = nil
+            return current
+        }
+        if let tap {
+            CGEvent.tapEnable(tap: tap, enable: false)
+            CFMachPortInvalidate(tap)
+        }
+        if let src, let rl {
+            CFRunLoopRemoveSource(rl, src, .commonModes)
+        }
+        if let rl {
+            CFRunLoopStop(rl)
+        }
+        if let obs = defaultsObserver {
+            NotificationCenter.default.removeObserver(obs)
+            defaultsObserver = nil
+        }
+    }
+
+    /// Verifies the active CGEventTap is still valid and enabled; recreates it if macOS invalidated it
+    /// (e.g. across sleep/wake, screen lock/unlock, or tap timeout).
+    func verifyOrRecreateTap(reason: String) {
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { [weak self] in self?.verifyOrRecreateTap(reason: reason) }
+            return
+        }
+        guard isRunning else { return }
+        guard let tap = getTap() else {
+            Log.info("\(reason): event tap missing → recreating")
+            restart()
+            return
+        }
+        if !CFMachPortIsValid(tap) {
+            Log.info("\(reason): event tap invalidated → recreating")
+            restart()
+            return
+        }
+        if !CGEvent.tapIsEnabled(tap: tap) {
+            CGEvent.tapEnable(tap: tap, enable: true)
+            Log.info("\(reason): event tap was disabled, re-enabled")
+        }
+    }
+}
+
+/// Bounded UTF-16 word-restore helper: strictly gated on GoNhanh + AXCircuitBreaker, reads ONLY the last <= 32
+/// UTF-16 code units via `kAXStringForRangeParameterizedAttribute` (never full `kAXValueAttribute`).
+private func getWordToRestoreBounded() -> String? {
+    if IsSecureEventInputEnabled() { return nil }
+    guard EngineRouter.shared.active == .gonhanh else { return nil }
+    let bundleID = DetectionCache.bundleID ?? HotPathState.frontmostBundleID
+    guard AXCircuitBreaker.shared.shouldAllow(bundleID: bundleID) else { return nil }
+
+    let sysWide = axSystemWideBounded()
+    var focusedRef: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(sysWide, kAXFocusedUIElementAttribute as CFString, &focusedRef) == .success,
+          let focusedObj = focusedRef else {
+        AXCircuitBreaker.shared.recordFailure(bundleID: bundleID)
+        return nil
+    }
+    let element = focusedObj as! AXUIElement
+
+    var rangeRef: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, &rangeRef) == .success,
+          let rv = rangeRef else {
+        AXCircuitBreaker.shared.recordFailure(bundleID: bundleID)
+        return nil
+    }
+    var selRange = CFRange(location: 0, length: 0)
+    guard AXValueGetValue(rv as! AXValue, .cfRange, &selRange),
+          let window = WordRestoreWindow.queryRange(cursorUTF16: selRange.location) else {
+        AXCircuitBreaker.shared.recordSuccess(bundleID: bundleID)
+        return nil
+    }
+
+    var cfWindowRange = CFRange(location: window.location, length: window.length)
+    guard let axWindowRange = AXValueCreate(.cfRange, &cfWindowRange) else { return nil }
+    var windowTextRef: CFTypeRef?
+    guard AXUIElementCopyParameterizedAttributeValue(
+        element,
+        kAXStringForRangeParameterizedAttribute as CFString,
+        axWindowRange,
+        &windowTextRef
+    ) == .success,
+          let windowText = windowTextRef as? String else {
+        AXCircuitBreaker.shared.recordFailure(bundleID: bundleID)
+        return nil
+    }
+
+    AXCircuitBreaker.shared.recordSuccess(bundleID: bundleID)
+    return WordRestoreWindow.extractWord(fromWindow: windowText)
+}
+
+/// Circuit-breaker-gated AX focused-element query for `detectMethod()`.
+private func queryFocusedElementBounded(frontBundleId: String?) -> (role: String?, bundleId: String?, focusedElement: AXUIElement?) {
+    guard AXCircuitBreaker.shared.shouldAllow(bundleID: frontBundleId) else {
+        return (nil, nil, nil)
+    }
+    let sysWide = axSystemWideBounded()
+    var focusedRef: CFTypeRef?
+    let axStart = CFAbsoluteTimeGetCurrent()
+    let focusStatus = AXUIElementCopyAttributeValue(sysWide, kAXFocusedUIElementAttribute as CFString, &focusedRef)
+    let axMs = (CFAbsoluteTimeGetCurrent() - axStart) * 1000
+    var detectedRole: String?
+    var detectedBundle: String?
+    var detectedElement: AXUIElement?
+
+    if focusStatus == .success, let el = focusedRef {
+        let axEl = el as! AXUIElement
+        detectedElement = axEl
+
+        var roleVal: CFTypeRef?
+        AXUIElementCopyAttributeValue(axEl, kAXRoleAttribute as CFString, &roleVal)
+        detectedRole = roleVal as? String
+
+        var pid: pid_t = 0
+        if AXUIElementGetPid(axEl, &pid) == .success,
+           let app = NSRunningApplication(processIdentifier: pid) {
+            detectedBundle = app.bundleIdentifier
+        }
+        if axMs > 80 {
+            AXCircuitBreaker.shared.recordFailure(bundleID: detectedBundle ?? frontBundleId)
+        } else {
+            AXCircuitBreaker.shared.recordSuccess(bundleID: detectedBundle ?? frontBundleId)
+        }
+    } else if focusStatus == .cannotComplete || focusStatus == .apiDisabled || focusStatus == .failure || axMs > 80 {
+        AXCircuitBreaker.shared.recordFailure(bundleID: frontBundleId)
+    }
+    if Log.isEnabled, axMs > 30 {
+        Log.info("AX detect slow: \(Int(axMs))ms app=\(detectedBundle ?? frontBundleId ?? "nil")")
+    }
+    return (detectedRole, detectedBundle, detectedElement)
+}
+
+/// Unified passthrough & compatibility profile resolution backed by `AppCompatibilityRegistry`.
+private func resolveRegistryProfile(
+    bundleId: String,
+    role: String?,
+    focusedElement: AXUIElement?
+) -> (InjectionMethod, (UInt32, UInt32, UInt32), String) {
+    if bundleId == "com.apple.ScreenContinuity" {
+        return (.passthrough, (0, 0, 0), "pass:iphone")
+    }
+    if let why = KeyPassthrough.reason(bundleID: bundleId, focused: focusedElement) {
+        return (.passthrough, (0, 0, 0), "pass:" + why)
+    }
+
+    let isOptInRemote = AppCompatibilityRegistry.remoteBundleIDs.contains(bundleId)
+        && KeyPassthrough.vietnameseRemotes().contains(bundleId)
+
+    var isProseMirror = false
+    if role == "AXTextArea", let el = focusedElement,
+       AppCompatibilityRegistry.browsers.contains(bundleId) || BrowserEditorInjection.isElectronAppCached(bundleID: bundleId) {
+        isProseMirror = BrowserEditorInjection.isProseMirror(role: role, domClasses: BrowserEditorInjection.domClasses(of: el))
+    }
+
+    let profile = AppCompatibilityRegistry.profile(
+        bundleID: bundleId,
+        role: role,
+        isProseMirror: isProseMirror,
+        isOptInRemote: isOptInRemote,
+        browserEditorMethod: BrowserEditorInjection.method()
+    )
+    let mappedMethod: InjectionMethod = switch profile.strategy {
+    case .fast: .fast
+    case .slow: .slow
+    case .charByChar: .charByChar
+    case .selection: .selection
+    case .axDirect: .axDirect
+    case .emptyCharPrefix: .emptyCharPrefix
+    case .syncProxy: .syncProxy
+    case .clipboard: .clipboard
+    case .passthrough: .passthrough
+    }
+    return (mappedMethod, profile.delays, profile.name)
+}
+// LEANKEYS-HOOK-END

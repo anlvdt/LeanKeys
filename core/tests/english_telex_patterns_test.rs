@@ -504,7 +504,12 @@ fn test_english_telex_patterns_restore() {
 
         // Write failures to file (same format as vietnamese_22k_failures.txt)
         use std::io::Write;
-        if let Ok(mut f) = std::fs::File::create("tests/data/english_100k_failures.txt") {
+        // LEANKEYS-HOOK-BEGIN: engine-dispatch
+        if let Some(mut f) = std::env::var("UPDATE_FAILURE_FILES")
+            .ok()
+            .and_then(|_| std::fs::File::create("tests/data/english_100k_failures.txt").ok())
+        {
+            // LEANKEYS-HOOK-END
             writeln!(f, "# English 100k Typing Variants Failures").ok();
             writeln!(
                 f,

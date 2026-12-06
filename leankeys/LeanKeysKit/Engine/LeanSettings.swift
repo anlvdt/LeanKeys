@@ -9,6 +9,7 @@ public enum EngineKind: String {
 public struct LeanSettings {
     public static let engineKey = "LeanKeys.engine"
     public static let autoFixKey = "LeanKeys.autoFix"
+    public static let autoSwitchKey = "LeanKeys.autoSwitch"
     public static let advancedTelexKey = "LeanKeys.advancedTelex"
 
     private let defaults: UserDefaults
@@ -23,12 +24,18 @@ public struct LeanSettings {
         nonmutating set { defaults.set(newValue.rawValue, forKey: Self.engineKey) }
     }
 
-    /// The master switch for every automatic fix (auto switch, restore of a wrong spelling, ⌫ repair of a doubled
+    /// The master switch for every automatic fix (restore of a wrong spelling, ⌫ repair of a doubled
     /// key, capitals, stray key at Enter, finishing a word at Return). Nothing stored reads as on. The sub-switches
     /// keep their own values whatever this is.
     public var autoFix: Bool {
         get { defaults.object(forKey: Self.autoFixKey) as? Bool ?? true }
         nonmutating set { defaults.set(newValue, forKey: Self.autoFixKey) }
+    }
+
+    /// Vikey automatic Vietnamese↔English language switching. Off by default for deterministic input (opt-in only).
+    public var autoSwitch: Bool {
+        get { defaults.object(forKey: Self.autoSwitchKey) as? Bool ?? false }
+        nonmutating set { defaults.set(newValue, forKey: Self.autoSwitchKey) }
     }
 
     /// Laban Key-style initial consonant doubling (`cc→ch`, `gg→gi`, `kk→kh`, `nn→ng`, `pp→ph`, `qq→qu`, `tt→th`).

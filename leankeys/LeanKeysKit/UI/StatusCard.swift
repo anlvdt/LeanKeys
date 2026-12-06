@@ -37,7 +37,7 @@ public extension StatusSnapshot {
 
     /// Tooltip of the auto-switch line: why it is paused and how to resume (`EngineRouter.setEnabled(explicit:)`).
     var autoSwitchHelp: String {
-        if !autoFix { return "Công tắc chính Tự sửa khi gõ đang tắt nên LeanKeys không tự chuyển Việt/Anh. Bật lại ở Cài đặt, trang Chung." }
+        if !autoFix { return "Công tắc chính Tự sửa khi gõ đang tắt nên LeanKeys không tự chuyển Việt/Anh. Bật lại ở Cài đặt › Nâng cao." }
         return autoSwitchOn
             ? "LeanKeys tự chuyển Việt/Anh theo từ bạn gõ."
             : "Bạn đã tự chọn English nên LeanKeys tạm không tự chuyển. Chọn Tiếng Việt để bật lại."
@@ -65,10 +65,10 @@ public struct StatusCard: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(snapshot.languageTitle)
-                .font(.system(size: 15, weight: .semibold))
+                .font(.headline)
             if let autoSwitchLine = snapshot.autoSwitchLine {
                 Text(autoSwitchLine)
-                    .font(.system(size: 11))
+                    .font(.subheadline)
                     .foregroundStyle(Color(NSColor.secondaryLabelColor))
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -110,11 +110,11 @@ struct WarningLine: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 4) {
             Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 11))
+                .font(.subheadline)
                 .foregroundStyle(.orange)
                 .accessibilityHidden(true)
             Text(Self.displayText(for: line))
-                .font(.system(size: 11))
+                .font(.subheadline)
                 .foregroundStyle(Color(NSColor.labelColor))
                 .lineLimit(1)
                 .truncationMode(.tail)

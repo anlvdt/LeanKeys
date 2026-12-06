@@ -35,7 +35,7 @@ struct LogViewerSection: View {
             ScrollView(.vertical, showsIndicators: true) {
                 if logLines.isEmpty {
                     Text("Gõ vài phím để xem nhật ký.") // LEANKEYS-HOOK: copy
-                        .font(.system(size: 11))
+                        .font(.subheadline) // LEANKEYS-HOOK: copy (type scale)
                         .foregroundColor(Color(NSColor.secondaryLabelColor)) // LEANKEYS-HOOK: copy (4.5:1 contrast)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 24)
@@ -43,7 +43,7 @@ struct LogViewerSection: View {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(Array(logLines.enumerated()), id: \.offset) { idx, line in
                             Text(line)
-                                .font(.system(size: 10, design: .monospaced))
+                                .font(.caption.monospaced()) // LEANKEYS-HOOK: copy (type scale)
                                 .foregroundColor(logColor(for: line))
                                 .padding(.vertical, 1)
                                 .id(idx)
@@ -97,10 +97,10 @@ struct LogViewerSection: View {
     private func logActionButton(icon: String, label: String, color: Color, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 3) {
-                Image(systemName: icon).font(.system(size: 9))
+                Image(systemName: icon).font(.caption) // LEANKEYS-HOOK: copy (type scale)
                 Text(label)
             }
-            .font(.system(size: 10))
+            .font(.caption) // LEANKEYS-HOOK: copy (type scale)
             .foregroundColor(color)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)

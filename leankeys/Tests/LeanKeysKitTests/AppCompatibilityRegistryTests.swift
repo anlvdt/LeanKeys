@@ -1,0 +1,227 @@
+@testable import LeanKeysKit
+import XCTest
+
+final class AppCompatibilityRegistryTests: XCTestCase {
+    func testCursorMapsToTunedCodeProfileNotClaude() {
+        let profile = AppCompatibilityRegistry.profile(bundleID: "com.todesktop.230313mzl4w4u92")
+        XCTAssertEqual(profile.strategy, .slow)
+        XCTAssertEqual(profile.name, "slow:code")
+        XCTAssertEqual([profile.delays.0, profile.delays.1, profile.delays.2], [1000, 3000, 1000])
+        XCTAssertEqual(profile.settle, 1000)
+        XCTAssertTrue(CodeApps.contains("com.todesktop.230313mzl4w4u92"))
+    }
+
+    func testClaudeDesktopProfileAndProseMirrorHandling() {
+        let base = AppCompatibilityRegistry.profile(bundleID: "com.anthropic.claudefordesktop")
+        XCTAssertEqual(base.strategy, .slow)
+        XCTAssertEqual(base.name, "slow:claude")
+        XCTAssertEqual([base.delays.0, base.delays.1, base.delays.2], [3000, 8000, 3000])
+        XCTAssertEqual(base.settle, 3000)
+
+        let pm = AppCompatibilityRegistry.profile(
+            bundleID: "com.anthropic.claudefordesktop",
+            role: "AXTextArea",
+            isProseMirror: true,
+            browserEditorMethod: .selection
+        )
+        XCTAssertEqual(pm.strategy, .selection)
+        XCTAssertEqual(pm.name, "sel:prosemirror")
+
+        let pmOverride = AppCompatibilityRegistry.profile(
+            bundleID: "com.anthropic.claudefordesktop",
+            role: "AXTextArea",
+            isProseMirror: true,
+            browserEditorMethod: .fast
+        )
+        XCTAssertEqual(pmOverride.strategy, .fast)
+        XCTAssertEqual(pmOverride.name, "fast:prosemirror")
+    }
+
+    func testAntigravityAndVSCodeFamilyProfiles() {
+        for id in [
+            "com.google.antigravity",
+            "com.google.antigravity-ide",
+            "com.microsoft.VSCode",
+            "com.microsoft.VSCodeInsiders",
+            "com.exafunction.windsurf",
+            "com.vscodium",
+        ] {
+            let p = AppCompatibilityRegistry.profile(bundleID: id)
+            XCTAssertEqual(p.strategy, .slow, id)
+            XCTAssertEqual(p.name, "slow:code", id)
+            XCTAssertEqual([p.delays.0, p.delays.1, p.delays.2], [1000, 3000, 1000], id)
+            XCTAssertEqual(p.settle, 1000, id)
+            XCTAssertTrue(CodeApps.contains(id), id)
+        }
+    }
+
+    func testGPUTerminalsAndModernIDEsHaveLowerLatencyProfiles() {
+        for term in [
+            "com.mitchellh.ghostty",
+            "com.googlecode.iterm2",
+            "dev.warp.Warp-Stable",
+            "net.kovidgoyal.kitty",
+            "com.github.wez.wezterm",
+            "org.alacritty",
+            "io.alacritty",
+        ] {
+            let p = AppCompatibilityRegistry.profile(bundleID: term)
+            XCTAssertEqual(p.strategy, .slow, term)
+            XCTAssertEqual(p.name, "slow:terminal", term)
+            XCTAssertLessThan(p.delays.1, 25000, "\(term) should be faster than legacy 25ms")
+            XCTAssertEqual([p.delays.0, p.delays.1, p.delays.2], [2000, 6000, 2000], term)
+        }
+
+        for zed in ["dev.zed.Zed", "dev.zed.Zed-Preview"] {
+            let p = AppCompatibilityRegistry.profile(bundleID: zed)
+            XCTAssertEqual([p.delays.0, p.delays.1, p.delays.2], [1500, 4000, 1500], zed)
+            XCTAssertTrue(CodeApps.contains(zed), zed)
+        }
+
+        for jb in ["com.jetbrains.intellij", "com.google.android.studio"] {
+            let editor = AppCompatibilityRegistry.profile(bundleID: jb, role: "AXTextArea")
+            XCTAssertEqual(editor.name, "slow:jb", jb)
+            XCTAssertEqual([editor.delays.0, editor.delays.1, editor.delays.2], [3000, 8000, 3000], jb)
+            let field = AppCompatibilityRegistry.profile(bundleID: jb, role: "AXTextField")
+            XCTAssertEqual(field.strategy, .selection, jb)
+            XCTAssertEqual(field.name, "sel:jb", jb)
+        }
+
+        let notion = AppCompatibilityRegistry.profile(bundleID: "notion.id")
+        XCTAssertEqual(notion.name, "slow:notion")
+        XCTAssertEqual([notion.delays.0, notion.delays.1, notion.delays.2], [4000, 10000, 4000])
+        XCTAssertEqual(notion.settle, 3000)
+    }
+
+    func testAddedProductivityChatOfficeAndRemoteApps() {
+        let expected: [(String, String)] = [
+            ("com.tinyspeck.slackmacgap", "slow:slack"),
+            ("com.hnc.Discord", "slow:discord"),
+            ("com.hnc.DiscordPTB", "slow:discord"),
+            ("com.hnc.DiscordCanary", "slow:discord"),
+            ("com.figma.Desktop", "slow:figma"),
+            ("md.obsidian", "slow:obsidian"),
+            ("com.linear", "slow:linear"),
+            ("com.microsoft.teams2", "slow:teams"),
+            ("com.microsoft.Powerpoint", "slow:powerpoint"),
+            ("com.microsoft.onenote.mac", "slow:onenote"),
+            ("com.vng.zalo", "slow:zalo"),
+        ]
+        for (bundleID, name) in expected {
+            let p = AppCompatibilityRegistry.profile(bundleID: bundleID)
+            XCTAssertEqual(p.name, name, bundleID)
+            XCTAssertEqual(p.strategy, .slow, bundleID)
+        }
+
+        for remote in [
+            "dev.macviewer.app",
+            "com.deskin.client",
+            "com.omnissa.horizon.client.mac",
+            "com.moonlight-stream.Moonlight",
+            "org.tigervnc.tigervnc",
+            "com.amazon.workspaces",
+        ] {
+            XCTAssertTrue(AppCompatibilityRegistry.remoteBundleIDs.contains(remote), remote)
+            XCTAssertTrue(KeyPassthrough.remoteBundleIDs.contains(remote), remote)
+            let optIn = AppCompatibilityRegistry.profile(bundleID: remote, isOptInRemote: true)
+            XCTAssertEqual(optIn.strategy, .slow, remote)
+            XCTAssertEqual(optIn.name, "slow:remote", remote)
+            XCTAssertEqual([optIn.delays.0, optIn.delays.1, optIn.delays.2], [5000, 15000, 5000], remote)
+        }
+    }
+
+    func testChromePreservesEmptyCharPrefixWithTunedDelays() {
+        let chrome = AppCompatibilityRegistry.profile(bundleID: "com.google.Chrome", role: "AXTextArea")
+        XCTAssertEqual(chrome.strategy, .emptyCharPrefix)
+        XCTAssertEqual(chrome.name, "emptyChar:browser")
+        XCTAssertEqual([chrome.delays.0, chrome.delays.1, chrome.delays.2], [1000, 2000, 1000])
+        XCTAssertEqual(chrome.settle, 1000)
+    }
+
+    func testIsDiscordCachedBundleIDCheck() {
+        XCTAssertTrue(AppCompatibilityRegistry.isDiscord(bundleID: "com.hnc.Discord"))
+        XCTAssertTrue(AppCompatibilityRegistry.isDiscord(bundleID: "com.hnc.DiscordPTB"))
+        XCTAssertTrue(AppCompatibilityRegistry.isDiscord(bundleID: "com.hnc.DiscordCanary"))
+        XCTAssertFalse(AppCompatibilityRegistry.isDiscord(bundleID: "com.google.Chrome"))
+        XCTAssertFalse(AppCompatibilityRegistry.isDiscord(bundleID: nil))
+    }
+
+    // MARK: - AXTextReplacement (Mid-text & NFD cursor correctness)
+
+    func testAXTextReplacementMidTextDoesNotDuplicateSuffix() {
+        // Cursor after "hello " in "hello world", deleting 1 char (" ") or editing "helo| world"
+        let r = AXTextReplacement.apply(
+            fullText: "helo world",
+            cursorUTF16: 4,
+            selectionUTF16: 0,
+            backspace: 1,
+            insert: "lo"
+        )
+        XCTAssertEqual(r.newText, "hello world")
+        XCTAssertEqual(r.newCursorUTF16, 5)
+    }
+
+    func testAXTextReplacementHandlesEmojiAndNFDCombiningMarks() {
+        // Leading emoji (2 UTF-16 code units) + NFD "tieng" with combining mark
+        let nfdPrefix = "😀 " + "tie\u{0302}" // "😀 tiê" in NFD: 2 + 1 + 4 = 7 UTF-16 units
+        let full = nfdPrefix + "ng viet"
+        let cursor = nfdPrefix.utf16.count
+        let r = AXTextReplacement.apply(
+            fullText: full,
+            cursorUTF16: cursor,
+            selectionUTF16: 0,
+            backspace: 1, // deletes "ê" grapheme cluster
+            insert: "ế"
+        )
+        XCTAssertEqual(r.newText, "😀 tiếng viet")
+        // Post-NFC prefix + insert = "😀 tiế": 2 (emoji) + 1 (space) + 3 ("tiế") = 6 UTF-16 units
+        XCTAssertEqual(r.newCursorUTF16, ("😀 tiế" as String).utf16.count)
+    }
+
+    func testAXTextReplacementDropsTrailingAutocompleteSuggestion() {
+        let r = AXTextReplacement.apply(
+            fullText: "arc://chrome-urls",
+            cursorUTF16: 1,
+            selectionUTF16: 16,
+            backspace: 1,
+            insert: "á"
+        )
+        XCTAssertEqual(r.newText, "á")
+        XCTAssertEqual(r.newCursorUTF16, 1)
+    }
+
+    func testAXTextReplacementPreservesSuffixAfterMidTextSelection() {
+        let r = AXTextReplacement.apply(
+            fullText: "foo bar baz",
+            cursorUTF16: 4,
+            selectionUTF16: 3,
+            backspace: 0,
+            insert: "qux"
+        )
+        XCTAssertEqual(r.newText, "foo qux baz")
+        XCTAssertEqual(r.newCursorUTF16, 7)
+    }
+
+    // MARK: - WordRestoreWindow (Bounded UTF-16 window)
+
+    func testWordRestoreWindowQueryRangeBoundedAt32UTF16() {
+        XCTAssertNil(WordRestoreWindow.queryRange(cursorUTF16: 0))
+        let short = WordRestoreWindow.queryRange(cursorUTF16: 10)
+        XCTAssertEqual(short?.location, 0)
+        XCTAssertEqual(short?.length, 10)
+
+        let long = WordRestoreWindow.queryRange(cursorUTF16: 5000)
+        XCTAssertEqual(long?.location, 5000 - 32)
+        XCTAssertEqual(long?.length, 32)
+    }
+
+    func testWordRestoreWindowExtractsWordAfterSingleSpaceOnly() {
+        XCTAssertEqual(WordRestoreWindow.extractWord(fromWindow: "xin chào "), "chào")
+        XCTAssertEqual(WordRestoreWindow.extractWord(fromWindow: "😀 tiếng "), "tiếng")
+        XCTAssertEqual(WordRestoreWindow.extractWord(fromWindow: "hello."), "hello")
+        XCTAssertNil(WordRestoreWindow.extractWord(fromWindow: "chào  "), "two spaces: do not restore yet")
+        XCTAssertNil(WordRestoreWindow.extractWord(fromWindow: "chào"), "not at space/punctuation")
+        XCTAssertNil(WordRestoreWindow.extractWord(fromWindow: "12345 "), "digits are not Vietnamese/ASCII letters")
+        XCTAssertNil(WordRestoreWindow.extractWord(fromWindow: ""))
+    }
+}

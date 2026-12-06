@@ -100,22 +100,117 @@ public enum SafeInstaller {
         return .valid(app)
     }
 
-    /// Whether `candidate` is a higher dotted version than `current` ("1.10" > "1.9", "1.2.0" == "1.2"). A leading
-    /// "v" and a pre-release suffix ("-beta") are ignored; anything else not made of numbers is never newer.
+    /// Whether `candidate` is a higher semver version than `current` ("1.10" > "1.9", "1.2.0" == "1.2",
+    /// "1.15.0-pre.2" > "1.15.0-pre.1", "1.15.0" > "1.15.0-pre.2"). A leading "v" and build metadata ("+...") are
+    /// stripped; anything whose core is not made of non-negative integers is never newer.
     public static func isNewer(_ candidate: String, than current: String) -> Bool {
-        func parts(_ v: String) -> [Int]? {
-            var trimmed = v.hasPrefix("v") ? String(v.dropFirst()) : v
-            if let dash = trimmed.firstIndex(of: "-") { trimmed = String(trimmed[..<dash]) }
-            let numbers = trimmed.split(separator: ".", omittingEmptySubsequences: false).map { Int($0) }
-            guard !numbers.isEmpty, numbers.allSatisfy({ $0 != nil }) else { return nil }
-            return numbers.map { $0! }
+        struct Parsed {
+            let core: [Int]
+            let prerelease: [String]?
         }
-        guard let a = parts(candidate), let b = parts(current) else { return false }
-        for i in 0 ..< max(a.count, b.count) {
-            let x = i < a.count ? a[i] : 0, y = i < b.count ? b[i] : 0
+        func parse(_ v: String) -> Parsed? {
+            var trimmed = v
+            if trimmed.hasPrefix("v") || trimmed.hasPrefix("V") { trimmed = String(trimmed.dropFirst()) }
+            if let plus = trimmed.firstIndex(of: "+") { trimmed = String(trimmed[..<plus]) }
+            let corePart: Substring
+            let prePart: [String]?
+            if let dash = trimmed.firstIndex(of: "-") {
+                corePart = trimmed[..<dash]
+                let rest = trimmed[trimmed.index(after: dash)...]
+                guard !rest.isEmpty else { return nil }
+                let ids = rest.split(separator: ".", omittingEmptySubsequences: false).map(String.init)
+                guard !ids.contains(where: \.isEmpty) else { return nil }
+                prePart = ids
+            } else {
+                corePart = trimmed[...]
+                prePart = nil
+            }
+            let numbers = corePart.split(separator: ".", omittingEmptySubsequences: false).map { Int($0) }
+            guard !numbers.isEmpty, numbers.allSatisfy({ ($0 ?? -1) >= 0 }) else { return nil }
+            return Parsed(core: numbers.map { $0! }, prerelease: prePart)
+        }
+        guard let a = parse(candidate), let b = parse(current) else { return false }
+        for i in 0 ..< max(a.core.count, b.core.count) {
+            let x = i < a.core.count ? a.core[i] : 0
+            let y = i < b.core.count ? b.core[i] : 0
             if x != y { return x > y }
         }
-        return false
+        switch (a.prerelease, b.prerelease) {
+        case (nil, nil): return false
+        case (nil, .some): return true   // 1.15.0 > 1.15.0-pre.2
+        case (.some, nil): return false  // 1.15.0-pre.2 < 1.15.0
+        case let (.some(pa), .some(pb)):
+            for i in 0 ..< min(pa.count, pb.count) {
+                if pa[i] == pb[i] { continue }
+                switch (Int(pa[i]), Int(pb[i])) {
+                case let (.some(na), .some(nb)): return na > nb
+                case (.some, nil): return false  // numeric < alphanumeric (SemVer §11.4.3)
+                case (nil, .some): return true
+                case (nil, nil): return pa[i] > pb[i]
+                }
+            }
+            return pa.count > pb.count
+        }
+    }
+
+    /// Current CPU architecture string used to prefer matching DMG assets.
+    public static var currentArchitecture: String {
+        #if arch(arm64)
+            return "arm64"
+        #elseif arch(x86_64)
+            return "x86_64"
+        #else
+            return ""
+        #endif
+    }
+
+    /// Picks the best trusted `.dmg` asset from a release: prefers an explicit match for `arch`, then a universal or
+    /// arch-neutral DMG, and avoids assets explicitly built only for a different architecture.
+    public static func preferredDMGAsset(from assets: [(name: String, url: URL)],
+                                         arch: String = currentArchitecture) -> URL?
+    {
+        let valid = assets.filter {
+            $0.name.lowercased().hasSuffix(".dmg") && isTrustedDownloadURL($0.url)
+        }
+        guard !valid.isEmpty else { return nil }
+        let armTokens = ["arm64", "aarch64", "apple-silicon", "applesilicon"]
+        let x86Tokens = ["x86_64", "x64", "amd64", "intel"]
+        let ownTokens: [String]
+        let otherTokens: [String]
+        switch arch.lowercased() {
+        case "arm64", "aarch64":
+            ownTokens = armTokens
+            otherTokens = x86Tokens
+        case "x86_64", "x64", "intel":
+            ownTokens = x86Tokens
+            otherTokens = armTokens
+        default:
+            ownTokens = []
+            otherTokens = []
+        }
+        func containsAny(_ lower: String, _ tokens: [String]) -> Bool {
+            tokens.contains { lower.contains($0) }
+        }
+        if !ownTokens.isEmpty, let match = valid.first(where: {
+            let lower = $0.name.lowercased()
+            return containsAny(lower, ownTokens) && !containsAny(lower, otherTokens)
+        }) {
+            return match.url
+        }
+        if let universal = valid.first(where: { $0.name.lowercased().contains("universal") }) {
+            return universal.url
+        }
+        if let neutral = valid.first(where: { !containsAny($0.name.lowercased(), otherTokens) }) {
+            return neutral.url
+        }
+        return nil
+    }
+
+    /// Whether the folder containing `installedApp` can be written to (fails on mounted DMGs or read-only folders),
+    /// checked before quitting to run `swap-update.sh`.
+    public static func isParentDirectoryWritable(for installedApp: URL) -> Bool {
+        let parent = installedApp.deletingLastPathComponent()
+        return FileManager.default.isWritableFile(atPath: parent.path)
     }
 
     /// Hosts a release asset may come from: GitHub, and the storage it redirects downloads to.

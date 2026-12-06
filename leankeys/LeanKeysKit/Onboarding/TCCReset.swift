@@ -17,8 +17,23 @@ public enum TCCReset {
         return runner(tccutilURL, arguments(bundleID: bundleID)) == 0
     }
 
-    /// Runs the tool and waits for it. `tccutil` returns fast, so the wait is short and acceptable on the main
-    /// thread. A missing binary or a launch error returns a non-zero status and never throws.
+    /// Runs `tccutil` off the main thread and delivers the result on `DispatchQueue.main`.
+    public static func runAsync(bundleID: String,
+                                runner: @escaping (URL, [String]) -> Int32 = defaultRunner,
+                                completion: @escaping (Bool) -> Void)
+    {
+        guard !bundleID.isEmpty else {
+            DispatchQueue.main.async { completion(false) }
+            return
+        }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let ok = run(bundleID: bundleID, runner: runner)
+            DispatchQueue.main.async { completion(ok) }
+        }
+    }
+
+    /// Runs the tool and waits for it. Call off the main thread (via `runAsync`).
+    /// A missing binary or a launch error returns a non-zero status and never throws.
     public static func defaultRunner(_ url: URL, _ args: [String]) -> Int32 {
         guard FileManager.default.isExecutableFile(atPath: url.path) else { return 127 }
         let process = Process()

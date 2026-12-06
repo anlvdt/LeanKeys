@@ -1,28 +1,19 @@
 import AppKit
 
-/// Crossfades the menu bar icon when its letter changes (V to E, or Telex to a non-ABC character).
+/// Zero-lag menu bar icon updates: frequent actions (V <-> E, repeated 100+ times/day) never animate.
 public enum MenuBarIconAnimator {
     static let key = "leankeys.icon"
 
-    /// The fade to run before an icon change. nil when Reduce Motion is on, so the icon changes at once.
-    public static func transition(reduceMotion: Bool) -> CATransition? {
-        guard !reduceMotion else { return nil }
-        let transition = CATransition()
-        transition.type = .fade
-        transition.duration = 0.15
-        return transition
+    /// Always nil so V <-> E switches instantaneously with zero transition lag.
+    public static func transition(reduceMotion _: Bool) -> CATransition? {
+        nil
     }
 
-    /// Call right before setting `button.image`. Adds the fade to the button's layer for the next change.
+    /// Clears any lingering animation on `button` before setting `button.image`.
     public static func prepare(
         _ button: NSStatusBarButton,
-        reduceMotion: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        reduceMotion _: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     ) {
-        button.wantsLayer = true
-        guard let transition = transition(reduceMotion: reduceMotion) else {
-            button.layer?.removeAnimation(forKey: key)
-            return
-        }
-        button.layer?.add(transition, forKey: key)
+        button.layer?.removeAnimation(forKey: key)
     }
 }

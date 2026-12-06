@@ -83,6 +83,7 @@ final class UndoShimTests: XCTestCase {
         var undo = lk_undo()
         while lk_vikey_take_undo(&undo) == 1 {}
         VikeyEngine.setDoubleKeyFix(true)
+        VikeyEngine()?.setAutoSwitch(true)
         lk_vikey_set_language(1)
         lk_vikey_reset_context()
     }

@@ -250,7 +250,7 @@ struct ConverterView: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title).font(.headline)
             TextEditor(text: text)
-                .font(.system(size: 13))
+                .font(.body)
                 .padding(4)
                 .background(Color(NSColor.textBackgroundColor))
                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color(NSColor.separatorColor)))

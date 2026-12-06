@@ -117,15 +117,16 @@ final class KeyPassthroughTests: XCTestCase {
     func testSignInFieldsAreCredentials() {
         let cases: [[String: String]] = [
             field(placeholder: "Username"),
-            field(placeholder: "Email address"),
+            field(placeholder: "Passcode"),
             field(placeholder: "Mật khẩu"),
             field(description: "Tên đăng nhập"),
-            field(title: "Tài khoản"),
+            field(title: "Secret key"),
             field(identifier: "login-field"),
             field(dom: "user_password"),
             field("AXComboBox", placeholder: "Apple ID"),
             field(placeholder: "Nhập mã OTP"),
             field(placeholder: "Enter PIN"),
+            field(placeholder: "TOTP code"),
         ]
         for a in cases { XCTAssertTrue(KeyPassthrough.isCredentialField(attributes: a), "\(a)") }
     }
@@ -138,6 +139,16 @@ final class KeyPassthroughTests: XCTestCase {
             field(description: "To"),
             field(placeholder: "Opinion"),
             field("AXTextArea", placeholder: "Email body"), // a text area is never a sign-in box
+            // Narrowed credentialWords: everyday email/account/phone/mobile forms must NOT break Vietnamese!
+            field(placeholder: "Email address"),
+            field(placeholder: "E-mail"),
+            field(title: "Tài khoản"),
+            field(placeholder: "Account name"),
+            field(placeholder: "Phone"),
+            field(placeholder: "Mobile number"),
+            field(placeholder: "Số điện thoại"),
+            field(placeholder: "SĐT"),
+            field(dom: "useremail"),
             [:],
         ]
         for a in cases { XCTAssertFalse(KeyPassthrough.isCredentialField(attributes: a), "\(a)") }
@@ -161,17 +172,16 @@ final class KeyPassthroughTests: XCTestCase {
             field(identifier: "otpCode"),
             field(dom: "identifierId"),              // Google's sign-in box
             field(identifier: "userpassword"),
-            field(dom: "useremail"),
+            field(dom: "usertotp"),
             field(identifier: "txt.Username"),
         ]
         for a in cases { XCTAssertTrue(KeyPassthrough.isCredentialField(attributes: a), "\(a)") }
     }
 
     func testMoreWordsAreCredentials() {
-        let labels = ["Tên người dùng", "Ten nguoi dung", "Mã xác thực", "Xác thực", "Mã xác minh", "Mã bảo mật",
-                      "Mật mã", "Mã kích hoạt", "Verification code", "Verify", "Security code", "2FA", "Authenticator",
-                      "Token", "Passphrase", "Secret", "CVV", "CVC", "Số điện thoại", "So dien thoai", "SĐT", "SDT",
-                      "Phone", "Mobile number"]
+        let labels = ["Mã xác thực", "Mã xác minh", "Mã bảo mật", "Mật mã", "Mã kích hoạt",
+                      "Verification code", "Security code", "2FA", "TOTP", "Authenticator",
+                      "Passphrase", "Secret key", "API key", "CVV", "CVC"]
         for label in labels {
             XCTAssertTrue(KeyPassthrough.isCredentialField(attributes: field(placeholder: label)), label)
         }
@@ -184,7 +194,7 @@ final class KeyPassthroughTests: XCTestCase {
 
     func testHelpAndLinkedLabelAreRead() {
         XCTAssertTrue(KeyPassthrough.isCredentialField(attributes: field(help: "Enter your password")))
-        XCTAssertTrue(KeyPassthrough.isCredentialField(attributes: field(label: "Tên người dùng:")))
+        XCTAssertTrue(KeyPassthrough.isCredentialField(attributes: field(label: "Mật khẩu:")))
         XCTAssertFalse(KeyPassthrough.isCredentialField(attributes: field(label: "Ghi chú")))
     }
 
@@ -203,8 +213,8 @@ final class KeyPassthroughTests: XCTestCase {
     func testLearningSkipsCredentialFieldsAndUnreadableOnes() {
         XCTAssertTrue(LearnContextReader.isExcludedField(attributes: nil))      // timeout or AX error
         XCTAssertTrue(LearnContextReader.isExcludedField(attributes: field(subrole: "AXSecureTextField")))
-        XCTAssertTrue(LearnContextReader.isExcludedField(attributes: field(placeholder: "Email")))
-        XCTAssertTrue(LearnContextReader.isExcludedField(attributes: field(placeholder: "Số điện thoại")))
+        XCTAssertTrue(LearnContextReader.isExcludedField(attributes: field(placeholder: "Password")))
+        XCTAssertTrue(LearnContextReader.isExcludedField(attributes: field(placeholder: "Mã OTP")))
         XCTAssertFalse(LearnContextReader.isExcludedField(attributes: field(placeholder: "Nhập tin nhắn")))
         XCTAssertFalse(LearnContextReader.isExcludedField(attributes: [:]))     // no attributes: an ordinary element
     }
@@ -241,15 +251,15 @@ final class KeyPassthroughTests: XCTestCase {
 
     func testMoreRemoteAppsPassThrough() {
         for id in ["com.deskin.client", "com.citrix.receiver.icaviewer.mac", "com.citrix.receiver.nomas",
-                   "com.vmware.horizon", "com.lemonmojo.RoyalTSX.App"] {
+                   "com.vmware.horizon", "com.omnissa.horizon.client.mac", "com.lemonmojo.RoyalTSX.App",
+                   "com.moonlight-stream.Moonlight", "org.tigervnc.tigervnc", "com.amazon.workspaces"] {
             XCTAssertEqual(KeyPassthrough.reason(bundleID: id, focused: nil), "remote", id)
         }
     }
 
     // Security review I-1: a hyphenated label keeps its hyphen for the word list.
     func testHyphenatedLabelsAreCredentials() {
-        for a in [field(placeholder: "E-mail"), field(title: "E-mail:"), field(label: "Địa chỉ e-mail"),
-                  field(description: "Log-in")] {
+        for a in [field(placeholder: "Log-in"), field(title: "Sign-in:"), field(description: "Log-in")] {
             XCTAssertTrue(KeyPassthrough.isCredentialField(attributes: a), "\(a)")
         }
         XCTAssertFalse(KeyPassthrough.isCredentialField(attributes: field(placeholder: "Tìm kiếm")))

@@ -158,6 +158,90 @@ pub extern "C" fn ime_key_with_char(
     }
 }
 
+// LEANKEYS-HOOK-BEGIN: engine-dispatch
+/// C-ABI alias for `engine::Result` used by stack-allocated FFI entrypoints.
+pub type ImeResult = Result;
+
+/// Write an engine `Result` into a caller-provided stack buffer with zero heap allocations.
+/// When `action == 0` (`Action::None`), only the metadata header fields are written.
+#[inline]
+unsafe fn write_result_into(out: *mut ImeResult, r: Result) -> u8 {
+    let action = r.action;
+    if !out.is_null() {
+        if action == 0 {
+            std::ptr::addr_of_mut!((*out).action).write(0);
+            std::ptr::addr_of_mut!((*out).backspace).write(0);
+            std::ptr::addr_of_mut!((*out).count).write(0);
+            std::ptr::addr_of_mut!((*out).flags).write(r.flags);
+        } else {
+            out.write(r);
+        }
+    }
+    action
+}
+
+/// Process a key event and write the result directly into a caller-provided stack buffer.
+///
+/// Zero heap allocations on every keystroke (including `Action::None`).
+///
+/// # Returns
+/// * `action` code: 0 = None (pass through), 1 = Send, 2 = Restore
+/// * 0 if engine is not initialized
+///
+/// # Safety
+/// If `out` is non-null, it must point to valid, writable memory for an `ImeResult`.
+#[no_mangle]
+pub unsafe extern "C" fn ime_key_into(
+    key: u16,
+    caps: bool,
+    ctrl: bool,
+    shift: bool,
+    out: *mut ImeResult,
+) -> u8 {
+    let mut guard = lock_engine();
+    if let Some(ref mut e) = *guard {
+        let r = e.on_key_ext(key, caps, ctrl, shift);
+        write_result_into(out, r)
+    } else {
+        write_result_into(out, Result::none())
+    }
+}
+
+/// Process a key event with an optional Unicode character (e.g. Option-modified keys)
+/// and write the result directly into a caller-provided stack buffer.
+///
+/// Zero heap allocations on every keystroke.
+///
+/// # Returns
+/// * `action` code: 0 = None (pass through), 1 = Send, 2 = Restore
+/// * 0 if engine is not initialized
+///
+/// # Safety
+/// If `out` is non-null, it must point to valid, writable memory for an `ImeResult`.
+#[no_mangle]
+pub unsafe extern "C" fn ime_key_ext_into(
+    key: u16,
+    caps: bool,
+    ctrl: bool,
+    shift: bool,
+    shift_char: u32,
+    out: *mut ImeResult,
+) -> u8 {
+    let mut guard = lock_engine();
+    if let Some(ref mut e) = *guard {
+        let ch = if shift_char > 0 {
+            char::from_u32(shift_char)
+        } else {
+            None
+        };
+        let r = e.on_key_with_char(key, caps, ctrl, shift, ch);
+        write_result_into(out, r)
+    } else {
+        write_result_into(out, Result::none())
+    }
+}
+
+// LEANKEYS-HOOK-END
 /// Set the input method.
 ///
 /// # Arguments

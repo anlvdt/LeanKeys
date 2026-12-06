@@ -26,6 +26,7 @@ copy	platforms/macos/RustBridge.swift
 copy	platforms/macos/MenuBar.swift
 copy	platforms/macos/PerAppConfigModels.swift
 copy	platforms/macos/AppPickerSheet.swift
+settings-engine	platforms/macos/AppPickerSheet.swift
 copy	platforms/macos/UpdateManager.swift
 copy	platforms/macos/UpdateChecker.swift
 # The Sponsor button pointed at Gõ Nhanh's author (khaphanspace); LeanKeys has none, so the file is deleted.
@@ -34,3 +35,21 @@ auto-fix	platforms/macos/RustBridge.swift
 auto-fix	platforms/macos/MainSettingsView.swift
 auto-fix	platforms/macos/AdvancedSettingsView.swift
 settings-engine	platforms/macos/App.swift
+engine-dispatch	platforms/macos/InputSourceManager.swift
+engine-dispatch	platforms/macos/PerAppConfigModels.swift
+engine-dispatch	core/src/engine/mod.rs
+engine-dispatch	core/src/engine/transform.rs
+engine-dispatch	core/src/lib.rs
+engine-dispatch	core/tests/english_100k_test.rs
+engine-dispatch	core/tests/english_telex_patterns_test.rs
+engine-dispatch	core/tests/vietnamese_22k_test.rs
+engine-dispatch	core/tests/vietnamese_dict_test.rs
+FILE	platforms/macos/Assets.xcassets/AppIcon.appiconset/icon_1024.png
+FILE	platforms/macos/Assets.xcassets/AppIcon.appiconset/icon_128.png
+FILE	platforms/macos/Assets.xcassets/AppIcon.appiconset/icon_16.png
+FILE	platforms/macos/Assets.xcassets/AppIcon.appiconset/icon_256.png
+FILE	platforms/macos/Assets.xcassets/AppIcon.appiconset/icon_32.png
+FILE	platforms/macos/Assets.xcassets/AppIcon.appiconset/icon_512.png
+FILE	platforms/macos/Assets.xcassets/AppIcon.appiconset/icon_64.png
+FILE	platforms/macos/Assets.xcassets/AppLogo.imageset/AppLogo.png
+FILE	platforms/macos/Assets.xcassets/AppLogo.imageset/AppLogo@2x.png

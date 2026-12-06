@@ -67,6 +67,13 @@ final class EngineRouterTests: XCTestCase {
     }
 
     override func tearDown() {
+        // Restore process-wide Vikey C++ globals so standalone Vikey/UndoShim test suites start clean.
+        if let engine = VikeyEngine() {
+            engine.setPureTelex(false)
+            engine.setAutoSwitch(true)
+            engine.setVietnamese(true)
+            engine.resetContext()
+        }
         defaults.removePersistentDomain(forName: suiteName)
         super.tearDown()
     }
@@ -288,17 +295,30 @@ final class EngineRouterTests: XCTestCase {
         fake.scripted = nil
     }
 
+    func testAutoSwitchDefaultsOffAndStaysOffOnEnable() {
+        let router = makeRouter()
+        XCTAssertFalse(router.autoSwitchOn, "autoSwitch must default OFF for deterministic bilingual typing")
+        XCTAssertFalse(router.autoSwitchEnabled)
+        XCTAssertEqual(fake.setAutoSwitchCalls.last, false)
+        router.setEnabled(true)
+        XCTAssertFalse(router.autoSwitchOn, "enabling Vietnamese must not silently flip autoSwitch back ON")
+        XCTAssertEqual(fake.setAutoSwitchCalls.last, false)
+    }
+
     func testExplicitOffPausesAutoSwitch() {
         let router = makeRouter()
+        router.autoSwitchEnabled = true
         router.setEnabled(false, explicit: true)
         XCTAssertEqual(fake.setAutoSwitchCalls.last, false)
         XCTAssertEqual(fake.setVietnameseCalls.last, false)
     }
 
     /// The echo of Vikey's switch, and any later replay of that off (input source change, launch), leave auto
-    /// switch on.
+    /// switch on when the user opted into autoSwitch.
     func testOffAfterAnAutoSwitchWithoutExplicitKeepsAutoSwitch() {
         let router = makeRouter()
+        router.autoSwitchEnabled = true
+        fake.setAutoSwitchCalls.removeAll()
         selfSwitchToEnglish(router)
         router.setEnabled(false) // the app mirroring the switch
         router.setEnabled(false) // e.g. InputSourceManager replaying AppState later
@@ -306,8 +326,9 @@ final class EngineRouterTests: XCTestCase {
         XCTAssertEqual(fake.setVietnameseCalls.last, false)
     }
 
-    func testOnAlwaysRestoresAutoSwitch() {
+    func testOnAlwaysRestoresAutoSwitchWhenOptedIn() {
         let router = makeRouter()
+        router.autoSwitchEnabled = true
         router.setEnabled(false, explicit: true)
         router.setEnabled(true) // not explicit: launch, input source, per-app "Bật"
         XCTAssertEqual(fake.setAutoSwitchCalls.last, true)
@@ -350,6 +371,7 @@ final class EngineRouterTests: XCTestCase {
 
     func testRouterAutoSwitchFollowsExplicitOff() {
         let router = makeRouter()
+        router.autoSwitchEnabled = true
         router.setEnabled(false, explicit: true)
         XCTAssertFalse(router.autoSwitchOn)
         router.setEnabled(true)
@@ -431,6 +453,7 @@ final class EngineRouterTests: XCTestCase {
     func testConvertLastWordStillConvertsAfterAnAutomaticOff() {
         let (router, _, learning) = convertRouter()
         defer { learning.uninstall() }
+        router.autoSwitchEnabled = true
         router.setEnabled(false)   // not explicit: auto switch stays on
         typeKeys(router, cosKeys)
         XCTAssertNotNil(router.convertLastWord())
@@ -450,5 +473,93 @@ final class EngineRouterTests: XCTestCase {
     func testConvertLastWordIsNilForGoNhanh() {
         let router = makeRouter(stored: .gonhanh)
         XCTAssertNil(router.convertLastWord())
+    }
+
+    // MARK: - Mirrored settings, Enter AX gating, and Option/immediate shortcuts
+
+    func testMirroredSettingsAreStoredAndAppliedWithoutSilentDrops() {
+        let (router, _, learning) = convertRouter()
+        defer { learning.uninstall() }
+
+        router.setSkipWShortcut(true)
+        router.setBracketShortcut(false)
+        router.setFreeTone(true)
+        router.setAllowForeignConsonants(true)
+        router.setEnglishAutoRestore(false)
+        router.setAutoCapitalize(true)
+
+        XCTAssertTrue(router.skipWShortcut)
+        XCTAssertFalse(router.bracketShortcut)
+        XCTAssertTrue(router.freeTone)
+        XCTAssertTrue(router.allowForeignConsonants)
+        XCTAssertFalse(router.englishAutoRestore)
+        XCTAssertTrue(router.autoCapitalizeSetting)
+
+        // Standalone 'w' (0x0D) passes through as raw 'w' when skipWShortcut is enabled.
+        guard case .handled(let wResult) = router.intercept(keyCode: 13, caps: false, ctrl: false, shift: false) else {
+            return XCTFail("expected Vikey handled")
+        }
+        XCTAssertNil(wResult, "skipWShortcut keeps standalone w raw")
+
+        // ']' (0x1E) stays literal when bracketShortcut is false.
+        router.clear()
+        guard case .handled(let bracketResult) = router.intercept(keyCode: 30, caps: false, ctrl: false, shift: false) else {
+            return XCTFail("expected Vikey handled")
+        }
+        XCTAssertNil(bracketResult, "bracketShortcut=false keeps ] literal")
+    }
+
+    func testReturnDoesNotQueryFocusedFieldUnlessStrayEnterExplicitlyEnabled() {
+        let engine = VikeyEngine()!
+        engine.resetContext()
+        let learning = UndoLearning(book: UndoRuleBook(store: nil), defaults: defaults,
+                                    context: { LearnContext(bundleID: "com.apple.Notes", secureInput: false,
+                                                            secureField: false, now: Date()) })
+        defer { learning.uninstall() }
+        var returnQueries = 0
+        let router = EngineRouter(defaults: defaults, makeVikey: { engine }, undoLearning: { learning },
+                                  frontmostBundleID: { "com.apple.Notes" },
+                                  fieldAllowsFixAtReturn: { returnQueries += 1; return true })
+
+        // Default (strayEnter not explicitly set): Return must NOT invoke FocusedField AX query.
+        typeKeys(router, [8, 31, 1, 36]) // c o s Return
+        XCTAssertEqual(returnQueries, 0, "no synchronous AX IPC on Enter by default")
+
+        // Explicitly opt into strayEnter: Return may query FocusedField.
+        learning.strayEnter = true
+        router.clear()
+        typeKeys(router, [8, 31, 1, 36])
+        XCTAssertEqual(returnQueries, 1)
+    }
+
+    func testOptionAndImmediateSymbolShortcutsExpandUnderVikey() {
+        let (router, _, learning) = convertRouter()
+        defer { learning.uninstall() }
+        router.setShortcuts([
+            ("√√", "✅"),
+            ("->", "→"),
+        ])
+
+        // Option+V ('√') twice: first passes through, second expands to "✅" deleting the first '√'.
+        guard case .handled(let opt1) = router.intercept(keyCode: 9, caps: false, ctrl: false, shift: false, option: true, char: "√") else {
+            return XCTFail("expected handled")
+        }
+        XCTAssertNil(opt1)
+        guard case .handled(let opt2?) = router.intercept(keyCode: 9, caps: false, ctrl: false, shift: false, option: true, char: "√") else {
+            return XCTFail("expected Option shortcut expansion")
+        }
+        XCTAssertEqual(opt2.0, 1)
+        XCTAssertEqual(String(opt2.1), "✅")
+        XCTAssertTrue(opt2.2)
+
+        // Immediate symbol shortcut "->" (minus 27, Shift+dot 47 = '>').
+        router.clear()
+        _ = router.intercept(keyCode: 27, caps: false, ctrl: false, shift: false)
+        guard case .handled(let arrow?) = router.intercept(keyCode: 47, caps: true, ctrl: false, shift: true) else {
+            return XCTFail("expected immediate symbol shortcut expansion")
+        }
+        XCTAssertEqual(arrow.0, 1)
+        XCTAssertEqual(String(arrow.1), "→")
+        XCTAssertTrue(arrow.2)
     }
 }

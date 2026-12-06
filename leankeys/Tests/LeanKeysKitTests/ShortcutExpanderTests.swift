@@ -131,13 +131,15 @@ final class ShortcutExpanderTests: XCTestCase {
     }
 
     func testCaseRules() {
-        let expander = ShortcutExpander([("vn", "Việt Nam"), ("ko", "không")])
+        let expander = ShortcutExpander([("vn", "Việt Nam"), ("ko", "không"), ("a", "anh em")])
         XCTAssertEqual(expander.expand(word: "vn"), "Việt Nam")
         XCTAssertEqual(expander.expand(word: "Vn"), "Việt Nam")
         XCTAssertEqual(expander.expand(word: "VN"), "VIỆT NAM")
         XCTAssertEqual(expander.expand(word: "vN"), "Việt Nam", "lowercase first letter: replacement as is")
         XCTAssertEqual(expander.expand(word: "Ko"), "Không")
         XCTAssertEqual(expander.expand(word: "KO"), "KHÔNG")
+        XCTAssertEqual(expander.expand(word: "a"), "anh em")
+        XCTAssertEqual(expander.expand(word: "A"), "Anh em", "1-letter uppercase trigger uses Title Case, not ALL CAPS")
 
         let router = makeRouter()
         type("VN", into: router)

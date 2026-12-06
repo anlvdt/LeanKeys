@@ -84,17 +84,25 @@ final class InjectionTuningTests: XCTestCase {
     }
 
     func testTuningOnlyInListedApps() {
-        let ghostty = InjectionTuning.delays(for: "slow:code", bundleID: "com.mitchellh.ghostty", (8000, 25000, 8000),
+        let unlisted = InjectionTuning.delays(for: "slow:code", bundleID: "com.example.unlisted", (8000, 25000, 8000),
+                                              defaults: defaults)
+        XCTAssertEqual([unlisted.0, unlisted.1, unlisted.2], [8000, 25000, 8000], "an unlisted app keeps fallback delays")
+        let ghostty = InjectionTuning.delays(for: "slow:terminal", bundleID: "com.mitchellh.ghostty", (8000, 25000, 8000),
                                              defaults: defaults)
-        XCTAssertEqual([ghostty.0, ghostty.1, ghostty.2], [8000, 25000, 8000], "an unmeasured terminal keeps Gõ Nhanh's")
+        XCTAssertEqual([ghostty.0, ghostty.1, ghostty.2], [2000, 6000, 2000], "GPU terminal uses lower-latency profile")
+        let cursor = InjectionTuning.delays(for: "slow:code", bundleID: "com.todesktop.230313mzl4w4u92", (8000, 25000, 8000),
+                                            defaults: defaults)
+        XCTAssertEqual([cursor.0, cursor.1, cursor.2], [1000, 3000, 1000], "Cursor uses tuned fast code delays")
         let firefox = InjectionTuning.delays(for: "emptyChar:browser", bundleID: "org.mozilla.firefox-unlisted",
                                              (3000, 8000, 3000), defaults: defaults)
         XCTAssertEqual([firefox.0, firefox.1, firefox.2], [3000, 8000, 3000])
-        XCTAssertEqual(InjectionTuning.settleMicros(.slow, name: "slow:code", bundleID: "com.mitchellh.ghostty",
+        XCTAssertEqual(InjectionTuning.settleMicros(.slow, name: "slow:code", bundleID: "com.example.unlisted",
                                                     defaults: defaults), 8000)
+        XCTAssertEqual(InjectionTuning.settleMicros(.slow, name: "slow:terminal", bundleID: "com.mitchellh.ghostty",
+                                                    defaults: defaults), 2000)
         XCTAssertEqual(InjectionTuning.settleMicros(.other, name: "emptyChar:browser", bundleID: nil, defaults: defaults), 5000)
         defaults.set("2000,4000,2000", forKey: "LeanKeys.delays.slow:code")
-        let overridden = InjectionTuning.delays(for: "slow:code", bundleID: "com.mitchellh.ghostty", (8000, 25000, 8000),
+        let overridden = InjectionTuning.delays(for: "slow:code", bundleID: "com.example.unlisted", (8000, 25000, 8000),
                                                 defaults: defaults)
         XCTAssertEqual([overridden.0, overridden.1, overridden.2], [2000, 4000, 2000], "the user's override applies anywhere")
     }

@@ -142,17 +142,13 @@ class UpdateChecker {
             // Find DMG download URL
             var downloadURL: URL?
             if let assets = release["assets"] as? [[String: Any]] {
-                for asset in assets {
-                    if let name = asset["name"] as? String,
-                       name.lowercased().hasSuffix(".dmg"),
-                       let urlString = asset["browser_download_url"] as? String,
-                       let url = URL(string: urlString), // LEANKEYS-HOOK: branding
-                       SafeInstaller.isTrustedDownloadURL(url) // LEANKEYS-HOOK: branding
-                    {
-                        downloadURL = url
-                        break
-                    }
-                }
+                let dmgAssets: [(name: String, url: URL)] = assets.compactMap { asset in // LEANKEYS-HOOK: branding
+                    guard let name = asset["name"] as? String, // LEANKEYS-HOOK: branding
+                          let urlString = asset["browser_download_url"] as? String, // LEANKEYS-HOOK: branding
+                          let url = URL(string: urlString) else { return nil } // LEANKEYS-HOOK: branding
+                    return (name: name, url: url) // LEANKEYS-HOOK: branding
+                } // LEANKEYS-HOOK: branding
+                downloadURL = SafeInstaller.preferredDMGAsset(from: dmgAssets) // LEANKEYS-HOOK: branding
             }
 
             guard let finalDownloadURL = downloadURL else {

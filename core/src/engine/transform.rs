@@ -57,6 +57,19 @@ impl TransformResult {
 ///
 /// Pattern-based: scans buffer for matching vowels
 pub fn apply_tone(buf: &mut Buffer, key: u16, tone_value: u8, method: u8) -> TransformResult {
+    // LEANKEYS-HOOK-BEGIN: engine-dispatch
+    apply_tone_with_style(buf, key, tone_value, method, true)
+}
+
+/// Apply tone diacritic transformation (^, ơ, ư, ă) with explicit tone-placement style.
+pub fn apply_tone_with_style(
+    buf: &mut Buffer,
+    key: u16,
+    tone_value: u8,
+    method: u8,
+    modern: bool,
+) -> TransformResult {
+    // LEANKEYS-HOOK-END
     // Find target vowels based on key and method
     let targets = find_tone_targets(buf, key, tone_value, method);
 
@@ -79,7 +92,7 @@ pub fn apply_tone(buf: &mut Buffer, key: u16, tone_value: u8, method: u8) -> Tra
         TransformResult::none()
     } else {
         // After adding tone, reposition mark if needed
-        reposition_mark_if_needed(buf);
+        reposition_mark_if_needed(buf, modern); // LEANKEYS-HOOK: engine-dispatch
         TransformResult::success(positions)
     }
 }
@@ -289,7 +302,9 @@ pub fn revert_stroke(buf: &mut Buffer) -> TransformResult {
 }
 
 /// Reposition mark after tone change if needed
-fn reposition_mark_if_needed(buf: &mut Buffer) {
+// LEANKEYS-HOOK-BEGIN: engine-dispatch
+fn reposition_mark_if_needed(buf: &mut Buffer, modern: bool) {
+    // LEANKEYS-HOOK-END
     // Find current mark
     let mark_info: Option<(usize, u8)> = buf
         .iter()
@@ -307,7 +322,7 @@ fn reposition_mark_if_needed(buf: &mut Buffer) {
         let has_final = utils::has_final_consonant(buf, last_vowel_pos);
         let has_qu = utils::has_qu_initial(buf);
         let has_gi = utils::has_gi_initial(buf);
-        let new_pos = Phonology::find_tone_position(&vowels, has_final, true, has_qu, has_gi);
+        let new_pos = Phonology::find_tone_position(&vowels, has_final, modern, has_qu, has_gi); // LEANKEYS-HOOK: engine-dispatch
 
         if new_pos != old_pos {
             // Clear old mark
@@ -383,4 +398,23 @@ mod tests {
         assert_eq!(buf.get(1).unwrap().tone, tone::HORN); // u
         assert_eq!(buf.get(2).unwrap().tone, tone::HORN); // o
     }
+    // LEANKEYS-HOOK-BEGIN: engine-dispatch
+
+    #[test]
+    fn test_reposition_mark_respects_modern_flag() {
+        // Traditional (modern = false): "hòa" places mark on 'o' (pos 1)
+        let mut buf_trad = setup_buffer("hoa");
+        buf_trad.get_mut(2).unwrap().mark = mark::HUYEN;
+        reposition_mark_if_needed(&mut buf_trad, false);
+        assert_eq!(buf_trad.get(1).unwrap().mark, mark::HUYEN);
+        assert_eq!(buf_trad.get(2).unwrap().mark, mark::NONE);
+
+        // Modern (modern = true): "hoà" places mark on 'a' (pos 2)
+        let mut buf_mod = setup_buffer("hoa");
+        buf_mod.get_mut(1).unwrap().mark = mark::HUYEN;
+        reposition_mark_if_needed(&mut buf_mod, true);
+        assert_eq!(buf_mod.get(1).unwrap().mark, mark::NONE);
+        assert_eq!(buf_mod.get(2).unwrap().mark, mark::HUYEN);
+    }
+    // LEANKEYS-HOOK-END
 }

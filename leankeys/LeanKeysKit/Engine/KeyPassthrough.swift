@@ -4,52 +4,17 @@ import Foundation
 
 /// Where LeanKeys lets every key through untouched: no Vietnamese, no gõ tắt, no learning.
 ///
-/// - **Remote control and virtual machines.** These apps send the physical keys to another computer, which has its
-///   own input method. Synthetic edits (Backspace + Vietnamese letters) are not forwarded the same way, so typing
-///   there would be composed twice or garbled. Unless the user chose Vietnamese for that app (`vietnameseRemotes`,
-///   for a remote computer with no Vietnamese input method of its own).
-/// - **Terminals** (`CodeApps.terminals`, ruling R22): sudo, ssh, passwd and git prompts take passwords there with no
-///   secure field, and commands are not Vietnamese. Unless the user chose Vietnamese for that terminal
-///   (`vietnameseTerminals`, for agent CLIs). Code editors keep Vietnamese: their integrated terminals cannot be told
-///   apart from the editor.
+/// - **Remote control and virtual machines** (`AppCompatibilityRegistry.remoteBundleIDs`): pass through unless opted in
+///   via `vietnameseRemotes`.
+/// - **Terminals** (`AppCompatibilityRegistry.terminals`, ruling R22): pass through unless opted in via
+///   `vietnameseTerminals`.
 /// - **Password managers and macOS sign-in dialogs** (`credentialAppBundleIDs`): every field there.
-/// - **Sign-in fields.** A user name, email or password must be typed exactly as the keys say. macOS hides real
-///   password fields behind Secure Input (LeanKeys then never sees the keys), but many sign-in boxes are plain text
-///   fields, and a user name or email field never is secure.
-///
-/// Called from Gõ Nhanh's `detectMethod()` slow path (at most every 200 ms, when the focus may have changed), which
-/// already has the focused element and the owning app's bundle ID. One AX round trip, bounded by `axTimeout`.
+/// - **Strict auth/secret fields**: `AXSecureTextField` and single-line fields explicitly labeled for passwords,
+///   passcodes, OTP/2FA/TOTP codes, PINs, CVV/CVC, or secret keys — without falsely blocking ordinary email,
+///   phone, or account fields in everyday apps.
 public enum KeyPassthrough {
-    /// Remote-control clients and virtual machines (bundle IDs). Gõ Nhanh already passes RustDesk, AnyDesk and
-    /// TeamViewer through; they are listed here too so this list stands on its own.
-    public static let remoteBundleIDs: Set<String> = [
-        "com.carriez.rustdesk",            // RustDesk
-        "com.philandro.anydesk",           // AnyDesk
-        "com.teamviewer.TeamViewer",       // TeamViewer
-        "dev.macviewer.app",               // MacViewer (UltraViewer-compatible)
-        "vn.ultraviewer.mac.launcher",     // UltraViewer for Mac
-        "com.microsoft.rdc.macos",         // Windows App / Microsoft Remote Desktop
-        "com.microsoft.rdc.mac",           // Microsoft Remote Desktop 8
-        "tv.parsec.www",                   // Parsec
-        "com.realvnc.vncviewer",           // RealVNC Viewer
-        "com.p5sys.jump.mac.viewer",       // Jump Desktop
-        "com.edovia.screens.mac",          // Screens 4
-        "com.edovia.screens5.mac",         // Screens 5
-        "com.apple.ScreenSharing",         // Screen Sharing
-        "com.splashtop.Splashtop-Business", // Splashtop Business
-        "com.splashtop.Splashtop-Personal", // Splashtop Personal
-        "com.nomachine.nxplayer",          // NoMachine
-        "com.vmware.fusion",               // VMware Fusion
-        "com.parallels.desktop.console",   // Parallels Desktop
-        "com.utmapp.UTM",                  // UTM
-        "org.virtualbox.app.VirtualBoxVM", // VirtualBox
-        // Security audit LOW-4.
-        "com.deskin.client",               // DeskIn
-        "com.citrix.receiver.icaviewer.mac", // Citrix Workspace session viewer
-        "com.citrix.receiver.nomas",       // Citrix Workspace
-        "com.vmware.horizon",              // VMware Horizon Client
-        "com.lemonmojo.RoyalTSX.App",      // Royal TSX
-    ]
+    /// Remote-control clients and virtual machines (delegated to `AppCompatibilityRegistry`).
+    public static var remoteBundleIDs: Set<String> { AppCompatibilityRegistry.remoteBundleIDs }
 
     /// Password managers, and the macOS dialogs that ask for a user name and password (authorization prompts, the
     /// login window). Their user name, TOTP secret and recovery-code fields are plain text fields (MEDIUM-3).
@@ -60,27 +25,29 @@ public enum KeyPassthrough {
         "com.apple.loginwindow",
     ])
 
-    /// Single-line fields only: a sign-in box is never a text area.
+    /// Single-line fields only: an auth/secret box is never a text area.
     static let fieldRoles: Set<String> = ["AXTextField", "AXComboBox"]
 
-    /// Words naming a sign-in field, matched as whole words (NFC, lowercased; identifiers split at camelCase and
-    /// `_ - .`) in the field's placeholder, label, title, help, identifier or the text of its linked label.
-    /// Vietnamese with and without diacritics. Phone numbers too: Vietnamese banks and e-wallets sign in with one.
+    /// Words naming a strict authentication or secret field, matched as whole words (NFC, lowercased; identifiers split
+    /// at camelCase and `_ - .`) in the field's placeholder, label, title, help, identifier or the text of its linked
+    /// label. Overly broad everyday form words ("email", "account", "phone", "mobile", "tài khoản", "sđt") are
+    /// deliberately excluded so Vietnamese typing works normally in mail, contacts, CRM, and search forms.
     static let credentialWords: [String] = [
-        "password", "passwd", "passcode", "passphrase", "pin", "otp", "2fa", "username", "user name", "userid",
-        "user id", "login", "log in", "sign in", "signin", "email", "e-mail", "account", "apple id", "identifier id",
-        "verification", "verify", "security code", "authenticator", "token", "secret", "cvv", "cvc", "phone",
-        "mobile",
-        "mật khẩu", "mat khau", "mật mã", "mat ma", "tên đăng nhập", "ten dang nhap", "tên người dùng",
-        "ten nguoi dung", "đăng nhập", "dang nhap", "tài khoản", "tai khoan", "mã xác nhận", "ma xac nhan", "mã otp",
-        "mã xác thực", "ma xac thuc", "xác thực", "xac thuc", "mã xác minh", "ma xac minh", "mã bảo mật",
-        "ma bao mat", "mã kích hoạt", "ma kich hoat", "số điện thoại", "so dien thoai", "sđt", "sdt",
+        "password", "passwd", "passcode", "passphrase", "pin", "otp", "2fa", "totp",
+        "username", "user name", "userid", "user id", "login", "log in", "sign in", "signin",
+        "apple id", "identifier id", "verification code", "security code", "authenticator",
+        "secret key", "api key", "cvv", "cvc",
+        "mật khẩu", "mat khau", "mật mã", "mat ma",
+        "tên đăng nhập", "ten dang nhap", "đăng nhập", "dang nhap",
+        "mã xác nhận", "ma xac nhan", "mã otp", "ma otp",
+        "mã xác thực", "ma xac thuc", "mã xác minh", "ma xac minh",
+        "mã bảo mật", "ma bao mat", "mã kích hoạt", "ma kich hoat",
     ]
 
-    /// Words also found inside an identifier written as one run ("userpassword", "loginemail"). Only words long and
-    /// odd enough not to sit inside ordinary words ("pin" is in "shipping", "otp" in "hotpot").
+    /// Words also found inside an identifier written as one run ("userpassword", "loginid"). Only words long and
+    /// specific enough not to sit inside ordinary words ("pin" is in "shipping", "otp" in "hotpot").
     static let identifierRunWords: [String] = [
-        "password", "passwd", "passcode", "passphrase", "username", "userid", "login", "signin", "email",
+        "password", "passwd", "passcode", "passphrase", "username", "userid", "login", "signin", "totp",
     ]
 
     static let axTimeout: Float = 0.025
@@ -127,7 +94,7 @@ public enum KeyPassthrough {
                               defaults: UserDefaults = .standard) -> String? {
         if let bundleID, remoteBundleIDs.contains(bundleID),
            !vietnameseRemotes(defaults: defaults).contains(bundleID) { return "remote" }
-        if let bundleID, CodeApps.terminals.contains(bundleID),
+        if let bundleID, AppCompatibilityRegistry.terminals.contains(bundleID),
            !vietnameseTerminals(defaults: defaults).contains(bundleID) { return "terminal" }
         if let bundleID, credentialAppBundleIDs.contains(bundleID) { return "credential-app" }
         guard let focused else { return nil }
@@ -141,7 +108,7 @@ public enum KeyPassthrough {
         guard let role = a[kAXRoleAttribute as String], fieldRoles.contains(role) else { return false }
         let labels = [kAXPlaceholderValueAttribute as String, kAXDescriptionAttribute as String,
                       kAXTitleAttribute as String, kAXHelpAttribute as String, titleLabelKey]
-            .compactMap { a[$0] }.flatMap { [normalized($0), normalized($0, splitWords: false)] } // "E-mail" stays whole
+            .compactMap { a[$0] }.flatMap { [normalized($0), normalized($0, splitWords: false)] }
         let identifiers = [kAXIdentifierAttribute as String, "AXDOMIdentifier"].compactMap { a[$0] }
         if (labels + identifiers.map { normalized($0) }).contains(where: { text in
             credentialWords.contains { containsWord(text, $0) }

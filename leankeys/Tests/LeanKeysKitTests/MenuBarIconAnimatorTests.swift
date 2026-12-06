@@ -7,9 +7,7 @@ final class MenuBarIconAnimatorTests: XCTestCase {
         XCTAssertNil(MenuBarIconAnimator.transition(reduceMotion: true))
     }
 
-    func testFadeTransition() {
-        let transition = MenuBarIconAnimator.transition(reduceMotion: false)
-        XCTAssertEqual(transition?.type, .fade)
-        XCTAssertEqual(transition?.duration, 0.15)
+    func testAlwaysReturnsNilForZeroLag() {
+        XCTAssertNil(MenuBarIconAnimator.transition(reduceMotion: false))
     }
 }

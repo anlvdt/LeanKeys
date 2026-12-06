@@ -231,6 +231,7 @@ final class LearnedNamesTests: XCTestCase {
         first.flush()
         let second = LearnedNames(store: store, hmacKey: try? store.hmacKey(), titles: Self.titles,
                                   isDictionaryWord: { _ in false })
+        second.flush()
         second.observe(word: "Shopee", previous: nil)
         XCTAssertEqual(second.name(after: nil, word: "shopee"), "Shopee", "the hidden count matched after a restart")
     }
@@ -342,6 +343,7 @@ final class LearnedNamesTests: XCTestCase {
         first.flush()
 
         let second = names(store)
+        second.flush()
         XCTAssertEqual(second.names, first.names)
         XCTAssertEqual(second.name(after: nil, word: "shopee"), "Shopee")
         XCTAssertNil(second.name(after: "anh", word: "hùng"))
@@ -354,6 +356,7 @@ final class LearnedNamesTests: XCTestCase {
         second.flush()
         let otherKey = LearnedNames(store: store, hmacKey: Data(repeating: 9, count: 32), titles: Self.titles,
                                     isDictionaryWord: { _ in true })
+        otherKey.flush()
         otherKey.observe(word: "Lan", previous: "chị")
         XCTAssertNil(otherKey.name(after: "chị", word: "lan"))
 
@@ -385,6 +388,7 @@ final class LearnedNamesTests: XCTestCase {
         n.flush()
         // The saved snapshot has no hidden count left: one more sighting after a reload is still below the threshold.
         let reloaded = names(store)
+        reloaded.flush()
         XCTAssertTrue(reloaded.names.isEmpty)
         reloaded.observe(word: "Lan", previous: "chị")
         XCTAssertNil(reloaded.name(after: "chị", word: "lan"), "removeAll forgot the hidden counts on disk too")
@@ -416,7 +420,9 @@ final class LearnedNamesTests: XCTestCase {
         n.observe(word: "Shopee", previous: nil)
         n.observe(word: "Shopee", previous: nil)
         n.flush()
-        XCTAssertEqual(names(store).names.map(\.form), ["Shopee"])
+        let reloaded = names(store)
+        reloaded.flush()
+        XCTAssertEqual(reloaded.names.map(\.form), ["Shopee"])
     }
 
     /// Task 2 minor 1: a lookup marks the name used in memory but starts no save of the whole file; the new

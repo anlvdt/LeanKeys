@@ -95,53 +95,90 @@ public final class UndoRuleBook {
     /// Lowercase word → the word as pasted.
     private var pins: [String: String] = [:]
     private var savePending = false
+    /// Set by `removeAll` so an in-flight async load at startup never resurrects wiped rules.
+    private var clearedBeforeLoad = false
+    /// True once the initial async load (if any) has finished on `saveQueue`.
+    private var loadCompleted: Bool
     /// The store could not be read or decoded at launch: nothing is saved this session, so its file is never
     /// overwritten, until "Xoá tất cả" erases it (`removeAll`; ruling R16).
     private var persistent: Bool
     private var _onChange: (() -> Void)?
 
-    /// Loads the saved rules synchronously. `store == nil` keeps them in memory only.
+    /// Loads saved rules asynchronously off the calling thread (`saveQueue`). `store == nil` keeps them in memory only.
     public init(store: LearnStore?, now: @escaping () -> Date = Date.init) {
         self.store = store
         self.now = now
         persistent = store != nil
+        loadCompleted = store == nil
         guard let store else { return }
+        saveQueue.async { [self] in
+            self.loadFromStore(store)
+        }
+    }
+
+    private func loadFromStore(_ store: LearnStore) {
+        let data: Data?
         do {
-            if let data = try store.load() {
-                // A file that cannot be decoded (corrupt, or from a later version) is never overwritten (R16).
-                guard let snapshot = try? JSONDecoder().decode(Snapshot.self, from: data) else {
-                    persistent = false
-                    return
-                }
-                var purged = false
-                for rule in snapshot.rules where !rule.text.isEmpty && rule.count > 0 {
-                    // Saved before the secret check (security audit MEDIUM-4): dropped, and the file rewritten below.
-                    if Self.isSecretShaped(rule.text) || Exclusions.looksLikeSecret(rule.previous) {
-                        purged = true
-                        continue
-                    }
-                    entries[Key(previous: rule.previous, text: rule.text)] = rule
-                }
-                blocked = snapshot.blocked.filter { $0.value > 0 && !Self.isSecretShaped($0.key) }
-                purged = purged || blocked.count != snapshot.blocked.filter { $0.value > 0 }.count
-                for rule in snapshot.convert ?? [] where rule.kind == .convert && !rule.text.isEmpty && rule.count > 0 {
-                    if Self.isSecretShaped(rule.text) || Exclusions.looksLikeSecret(rule.previous) {
-                        purged = true
-                        continue
-                    }
-                    guard let toRaw = rule.toRaw else { continue }
-                    convertEntries[ConvertKey(previous: rule.previous, keys: rule.text, toRaw: toRaw)] = rule
-                }
-                convertBlocked = (snapshot.convertBlocked ?? [:]).filter { $0.value > 0 }
-                for word in snapshot.pinned ?? [] {
-                    guard Self.pinnable(word), pins.count < Self.pinCapacity else { purged = true; continue }
-                    pins[word.lowercased()] = word
-                }
-                evictOverCapacity()
-                if purged { scheduleSave() }
-            }
+            data = try store.load()
         } catch {
-            persistent = false
+            lock.withLock {
+                persistent = false
+                loadCompleted = true
+            }
+            return
+        }
+        guard let data else {
+            lock.withLock { loadCompleted = true }
+            return
+        }
+        // A file that cannot be decoded (corrupt, or from a later version) is never overwritten (R16).
+        guard let snapshot = try? JSONDecoder().decode(Snapshot.self, from: data) else {
+            lock.withLock {
+                persistent = false
+                loadCompleted = true
+            }
+            return
+        }
+        let outcome: (purged: Bool, changed: Bool) = lock.withLock {
+            loadCompleted = true
+            guard !clearedBeforeLoad else { return (false, false) }
+            var purged = false
+            for rule in snapshot.rules where !rule.text.isEmpty && rule.count > 0 {
+                // Saved before the secret check (security audit MEDIUM-4): dropped, and the file rewritten below.
+                if Self.isSecretShaped(rule.text) || Exclusions.looksLikeSecret(rule.previous) {
+                    purged = true
+                    continue
+                }
+                let key = Key(previous: rule.previous, text: rule.text)
+                if entries[key] == nil { entries[key] = rule }
+            }
+            let loadedBlocked = snapshot.blocked.filter { $0.value > 0 && !Self.isSecretShaped($0.key) }
+            purged = purged || loadedBlocked.count != snapshot.blocked.filter { $0.value > 0 }.count
+            for (k, v) in loadedBlocked where blocked[k] == nil { blocked[k] = v }
+            for rule in snapshot.convert ?? [] where rule.kind == .convert && !rule.text.isEmpty && rule.count > 0 {
+                if Self.isSecretShaped(rule.text) || Exclusions.looksLikeSecret(rule.previous) {
+                    purged = true
+                    continue
+                }
+                guard let toRaw = rule.toRaw else { continue }
+                let key = ConvertKey(previous: rule.previous, keys: rule.text, toRaw: toRaw)
+                if convertEntries[key] == nil { convertEntries[key] = rule }
+            }
+            for (k, v) in (snapshot.convertBlocked ?? [:]) where v > 0 && convertBlocked[k] == nil {
+                convertBlocked[k] = v
+            }
+            for word in snapshot.pinned ?? [] {
+                guard Self.pinnable(word), pins.count < Self.pinCapacity else { purged = true; continue }
+                let lower = word.lowercased()
+                if pins[lower] == nil { pins[lower] = word }
+            }
+            evictOverCapacity()
+            let hasVisible = !entries.isEmpty || !convertEntries.isEmpty || !pins.isEmpty
+            return (purged, hasVisible)
+        }
+        if outcome.purged { scheduleSave() }
+        if outcome.changed {
+            DispatchQueue.main.async { [weak self] in self?.onChange?() }
         }
     }
 
@@ -191,11 +228,12 @@ public final class UndoRuleBook {
         didChange()
     }
 
-    /// Whether to leave `before` (typed after `previous`) as typed. A hit marks the deciding rule used.
+    /// Whether to leave `before` (typed after `previous`) as typed. A hit marks the deciding rule used in memory
+    /// (riding along on the next write; read-only lookups never trigger disk writes).
     public func shouldKeep(before: String, previous: String) -> Bool {
         let text = before.lowercased()
         let previous = previous.lowercased()
-        let hit: Bool = lock.withLock {
+        return lock.withLock {
             guard blocked[text] == nil else { return false }
             if !previous.isEmpty, markUsed(Key(previous: previous, text: text)) { return true }
             guard let rule = entries[Key(previous: "", text: text)], rule.count >= 2 else {
@@ -203,9 +241,6 @@ public final class UndoRuleBook {
             }
             return markUsed(Key(previous: "", text: text))
         }
-        // The new `lastUsed` is saved, but the UI is not told: only the order of `rules` moved.
-        if hit { scheduleSave() }
-        return hit
     }
 
     /// One manual ⌃⌫ convert of the raw keys `keys` (typed after `previous`), in direction `toRaw`. `reverse` marks the
@@ -234,19 +269,18 @@ public final class UndoRuleBook {
         didChange()
     }
 
-    /// Whether to convert the raw keys `keys` (typed after `previous`) in direction `toRaw`. A hit marks the rule used.
+    /// Whether to convert the raw keys `keys` (typed after `previous`) in direction `toRaw`. A hit marks the rule
+    /// used in memory (riding along on the next write; read-only lookups never trigger disk writes).
     public func shouldConvert(keys: String, previous: String, toRaw: Bool) -> Bool {
         let text = keys.lowercased()
         let previous = previous.lowercased()
-        let hit: Bool = lock.withLock {
+        return lock.withLock {
             guard convertBlocked[Self.blockKey(text, toRaw)] == nil else { return false }
             if !previous.isEmpty, markConvertUsed(ConvertKey(previous: previous, keys: text, toRaw: toRaw)) { return true }
             let any = ConvertKey(previous: "", keys: text, toRaw: toRaw)
             guard let rule = convertEntries[any], rule.count >= 2 else { return false }
             return markConvertUsed(any)
         }
-        if hit { scheduleSave() }
-        return hit
     }
 
     /// Adds pasted words (one per line) to "Từ của tôi": ASCII letters only, 2–38 of them, at most 500 words, no
@@ -314,25 +348,36 @@ public final class UndoRuleBook {
     /// Forgets every rule, hidden count and block. A file this session could not read is erased, so its rules do
     /// not come back at the next launch; from then on changes are saved (ruling R16).
     public func removeAll() {
-        let eraseUnreadable: Bool = lock.withLock {
+        let checkErase: Bool = lock.withLock {
+            clearedBeforeLoad = true
             entries = [:]
             blocked = [:]
             convertEntries = [:]
             convertBlocked = [:]
             pins = [:]
-            return !persistent && store != nil
+            return store != nil && (!loadCompleted || !persistent)
         }
-        if eraseUnreadable {
+        if checkErase {
             saveQueue.async { [self] in
+                let stillUnreadable = lock.withLock { !persistent }
+                guard stillUnreadable else {
+                    scheduleSave()
+                    return
+                }
                 guard (try? store?.erase()) != nil else { return }
                 lock.withLock { persistent = true }
             }
+            DispatchQueue.main.async { [weak self] in self?.onChange?() }
+        } else {
+            didChange()
         }
-        didChange()
     }
 
-    /// Waits for queued saves, for tests.
-    func flush() { saveQueue.sync {} }
+    /// Waits for initial async load and any queued saves (double barrier catches saves enqueued by load), for tests.
+    func flush() {
+        saveQueue.sync {}
+        saveQueue.sync {}
+    }
 
     // MARK: Under the lock
 
@@ -414,11 +459,13 @@ public final class UndoRuleBook {
         }
         guard schedule else { return }
         saveQueue.async { [self] in
-            // Copy-on-write copies: the lock is held for no real work.
-            let (saved, savedBlocks, savedConverts, savedConvertBlocks, savedPins) = lock.withLock {
+            // Copy-on-write copies: the lock is held for no real work. Re-check `persistent` after async load (R16).
+            let payload: ([Key: UndoRule], [String: Int], [ConvertKey: UndoRule], [String: Int], [String])? = lock.withLock {
                 savePending = false
+                guard persistent else { return nil }
                 return (entries, blocked, convertEntries, convertBlocked, Array(pins.values))
             }
+            guard let (saved, savedBlocks, savedConverts, savedConvertBlocks, savedPins) = payload else { return }
             let snapshot = Snapshot(rules: Array(saved.values), blocked: savedBlocks,
                                     convert: Array(savedConverts.values), convertBlocked: savedConvertBlocks,
                                     pinned: savedPins)

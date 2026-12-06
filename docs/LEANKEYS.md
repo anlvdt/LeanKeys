@@ -47,11 +47,22 @@ Sau đó git chạy `.githooks/pre-push` trước mỗi lần push. Chạy tay: 
 
 ## Ảnh giao diện
 
+Ảnh Cài đặt chụp từ chính app (trang thật, cài đặt thật của máy), không mở cửa sổ nào và không bật bộ gõ:
+
+```sh
+leankeys/build.sh
+LEANKEYS_SNAPSHOT_DIR="$PWD/docs/ui" dist/LeanKeys.app/Contents/MacOS/LeanKeys
+```
+
+App vẽ từng tab (Gõ, Gõ tắt, Ứng dụng), trang Nâng cao và Giới thiệu ở nền sáng và tối, ghi `settings-*.png` rồi thoát. Cửa sổ chụp ngoài màn hình không phải cửa sổ đang dùng, nên công tắc đang bật hiện màu xám thay vì màu nhấn.
+
+Biểu tượng thanh menu và mục Tự động hoá vẽ bằng test:
+
 ```sh
 LEANKEYS_SNAPSHOTS=1 LEANKEYS_SKIP_KEYCHAIN_TESTS=1 swift test --filter UISnapshotTests
 ```
 
-Ghi ảnh sáng và tối vào `docs/ui/`. Xem từng ảnh đã đổi. Nếu chỉ muốn xem mà không commit, trả lại bằng `git checkout -- docs/ui`.
+Xem từng ảnh đã đổi. Nếu chỉ muốn xem mà không commit, trả lại bằng `git checkout -- docs/ui`.
 
 ## Đo đạc
 
