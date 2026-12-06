@@ -55,6 +55,11 @@ public enum InjectionTuning {
             settle: 1000,
             apps: AppCompatibilityRegistry.vsCodeFamilyEditors.union(["com.apple.Terminal"])
         ),
+        "slow:monaco": Tuned(
+            delays: (0, 0, 0),
+            settle: 0,
+            apps: AppCompatibilityRegistry.vsCodeFamilyEditors
+        ),
         "slow:terminal": Tuned(
             delays: (2000, 6000, 2000),
             settle: 2000,

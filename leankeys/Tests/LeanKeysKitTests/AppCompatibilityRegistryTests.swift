@@ -15,16 +15,16 @@ final class AppCompatibilityRegistryTests: XCTestCase {
 
     func testKiroIsAVSCodeEditor() {
         let profile = AppCompatibilityRegistry.profile(bundleID: "dev.kiro.desktop")
-        XCTAssertEqual(profile, AppInjectionProfile(strategy: .slow, delays: (1000, 3000, 1000), settle: 1000, name: "slow:code"))
+        XCTAssertEqual(profile, AppInjectionProfile(strategy: .slow, delays: (0, 0, 0), settle: 0, name: "slow:monaco"))
         XCTAssertTrue(CodeApps.contains("dev.kiro.desktop"))
     }
 
     func testCursorMapsToTunedCodeProfileNotClaude() {
         let profile = AppCompatibilityRegistry.profile(bundleID: "com.todesktop.230313mzl4w4u92")
         XCTAssertEqual(profile.strategy, .slow)
-        XCTAssertEqual(profile.name, "slow:code")
-        XCTAssertEqual([profile.delays.0, profile.delays.1, profile.delays.2], [1000, 3000, 1000])
-        XCTAssertEqual(profile.settle, 1000)
+        XCTAssertEqual(profile.name, "slow:monaco")
+        XCTAssertEqual([profile.delays.0, profile.delays.1, profile.delays.2], [0, 0, 0])
+        XCTAssertEqual(profile.settle, 0)
         XCTAssertTrue(CodeApps.contains("com.todesktop.230313mzl4w4u92"))
     }
 
@@ -65,11 +65,15 @@ final class AppCompatibilityRegistryTests: XCTestCase {
         ] {
             let p = AppCompatibilityRegistry.profile(bundleID: id)
             XCTAssertEqual(p.strategy, .slow, id)
-            XCTAssertEqual(p.name, "slow:code", id)
-            XCTAssertEqual([p.delays.0, p.delays.1, p.delays.2], [1000, 3000, 1000], id)
-            XCTAssertEqual(p.settle, 1000, id)
+            XCTAssertEqual(p.name, "slow:monaco", id)
+            XCTAssertEqual([p.delays.0, p.delays.1, p.delays.2], [0, 0, 0], id)
+            XCTAssertEqual(p.settle, 0, id)
+            XCTAssertEqual(InjectionTuning.settleMicros(.slow, name: p.name, bundleID: id,
+                                                        defaults: UserDefaults(suiteName: "monaco-\(UUID().uuidString)")!), 0, id)
             XCTAssertTrue(CodeApps.contains(id), id)
         }
+        let terminal = AppCompatibilityRegistry.profile(bundleID: "com.apple.Terminal")
+        XCTAssertEqual(terminal, AppInjectionProfile(strategy: .slow, delays: (1000, 3000, 1000), settle: 1000, name: "slow:code"))
     }
 
     func testGPUTerminalsAndModernIDEsHaveLowerLatencyProfiles() {

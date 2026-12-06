@@ -347,8 +347,13 @@ public enum AppCompatibilityRegistry {
             return AppInjectionProfile(strategy: .slow, delays: (3000, 8000, 3000), settle: 3000, name: "slow:jb")
         }
 
-        // 9. VS Code family (VS Code, Insiders, VSCodium, Cursor, Windsurf, Antigravity, Kiro) & Terminal.app.
-        if vsCodeFamilyEditors.contains(bundleID) || bundleID == "com.apple.Terminal" {
+        // 9. VS Code family (VS Code, Insiders, VSCodium, Cursor, Windsurf, Antigravity, Kiro): Monaco took every edit
+        //    with no waits (2026-12-06: 40 typed sentences at 15 ms in VS Code, Cursor and Kiro, output identical to
+        //    the 1 + 3 + 1 ms waits and 1 ms settle). Terminal.app was not measured and keeps them.
+        if vsCodeFamilyEditors.contains(bundleID) {
+            return AppInjectionProfile(strategy: .slow, delays: (0, 0, 0), settle: 0, name: "slow:monaco")
+        }
+        if bundleID == "com.apple.Terminal" {
             return AppInjectionProfile(strategy: .slow, delays: (1000, 3000, 1000), settle: 1000, name: "slow:code")
         }
 
