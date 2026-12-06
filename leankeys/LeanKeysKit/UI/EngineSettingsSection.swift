@@ -112,7 +112,7 @@ public struct EngineSettingsSection: View {
                 isOn: $model.advancedTelex
             )
         } header: {
-            Text(Self.title)
+            Text(Self.title).leanHeader()
         } footer: {
             if model.showsVikeyNote {
                 Text(Self.vikeyNote).leanSecondary()

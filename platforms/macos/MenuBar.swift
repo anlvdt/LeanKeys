@@ -765,7 +765,7 @@ struct MenuBarToggle: View {
                 SoundManager.shared.playToggleSound(enabled: newValue)
             }
         ))
-        .toggleStyle(.switch)
+        .toggleStyle(.leanSwitchOnly) // LEANKEYS-HOOK: settings-engine
         .labelsHidden()
     }
 }

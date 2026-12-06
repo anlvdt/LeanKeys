@@ -200,7 +200,7 @@ struct SettingsPageContainer: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            page.frame(maxWidth: .infinity, maxHeight: .infinity)
+            page.frame(maxWidth: .infinity, maxHeight: .infinity).leanPageFont()
             Divider()
             SettingsFooter(versionBadge: versionBadge, about: about, openAdvanced: openAdvanced)
         }

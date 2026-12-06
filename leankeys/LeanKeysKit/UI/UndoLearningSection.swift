@@ -100,7 +100,7 @@ public struct UndoLearningSection: View {
             }
             .disabled(autoFixOff)
         } header: {
-            Text(Self.title)
+            Text(Self.title).leanHeader()
         } footer: {
             if autoFixOff {
                 Text(Self.autoFixOffNote).leanSecondary()
@@ -176,10 +176,10 @@ public struct UndoLearningSection: View {
             Image(systemName: "pin.fill")
                 .font(.caption)
                 .foregroundColor(Color(NSColor.secondaryLabelColor))
-            Text(word).font(.callout).lineLimit(1)
+            Text(word).font(.system(size: 13)).lineLimit(1)
             Spacer()
             Text(Self.kindLabel(.keep))
-                .font(.subheadline)
+                .font(LeanType.secondary)
                 .foregroundColor(Color(NSColor.secondaryLabelColor))
             Button { model.unpin(word); pinResult = nil } label: {
                 Image(systemName: "pin.slash")
@@ -195,7 +195,7 @@ public struct UndoLearningSection: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(Self.pinSheetTitle).font(.headline)
             Text(Self.pinSheetHint)
-                .font(.subheadline)
+                .font(LeanType.secondary)
                 .foregroundColor(Color(NSColor.secondaryLabelColor))
                 .lineLimit(1)
                 .help(Self.pinSheetHint)
@@ -223,7 +223,7 @@ public struct UndoLearningSection: View {
     /// A titled Form section of rows; `empty` when there are none. Past `maxListHeight` the rows scroll.
     private func list<Item: Identifiable, Row: View>(_ title: String, empty: String, items: [Item],
                                                      row: @escaping (Item) -> Row) -> some View {
-        Section(title) {
+        Section(header: Text(title).leanHeader()) {
             if items.isEmpty {
                 Text(empty).leanSecondary()
             } else {
@@ -242,21 +242,21 @@ public struct UndoLearningSection: View {
     private func ruleRow(_ rule: UndoRule) -> some View {
         let text = Self.displayText(rule)
         return HStack(spacing: 6) {
-            Text(text).font(.callout).lineLimit(1)
+            Text(text).font(.system(size: 13)).lineLimit(1)
                 .help(Self.convertHelp(rule) ?? text)
             if !rule.previous.isEmpty {
                 Text("sau “\(rule.previous)”")
-                    .font(.subheadline)
+                    .font(LeanType.secondary)
                     .foregroundColor(Color(NSColor.secondaryLabelColor))
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
             Spacer()
             Text(Self.kindLabel(rule.kind))
-                .font(.subheadline)
+                .font(LeanType.secondary)
                 .foregroundColor(Color(NSColor.secondaryLabelColor))
             Text("\(rule.count) lần")
-                .font(.subheadline)
+                .font(LeanType.secondary)
                 .foregroundColor(Color(NSColor.secondaryLabelColor))
                 .monospacedDigit()
             Button { model.remove(rule) } label: {
@@ -270,10 +270,10 @@ public struct UndoLearningSection: View {
 
     private func nameRow(_ name: LearnedName) -> some View {
         HStack(spacing: 6) {
-            Text(name.form).font(.callout).lineLimit(1)
+            Text(name.form).font(.system(size: 13)).lineLimit(1)
             Spacer()
             Text("\(name.count) lần")
-                .font(.subheadline)
+                .font(LeanType.secondary)
                 .foregroundColor(Color(NSColor.secondaryLabelColor))
                 .monospacedDigit()
             Button { model.remove(name) } label: {
