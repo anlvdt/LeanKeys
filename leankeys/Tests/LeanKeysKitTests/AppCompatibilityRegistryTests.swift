@@ -2,6 +2,17 @@
 import XCTest
 
 final class AppCompatibilityRegistryTests: XCTestCase {
+    /// TextEdit's AppKit text view takes an edit with no waits; other unknown apps keep the default.
+    func testZeroWaitAppsUseFastWithNoWaits() {
+        let textEdit = AppCompatibilityRegistry.profile(bundleID: "com.apple.TextEdit", role: "AXTextArea")
+        XCTAssertEqual(textEdit, AppInjectionProfile(strategy: .fast, delays: (0, 0, 0), settle: 0, name: "fast:appkit"))
+        XCTAssertEqual(InjectionTuning.settleMicros(.fast, name: "fast:appkit", bundleID: "com.apple.TextEdit",
+                                                    defaults: UserDefaults(suiteName: "zero-wait-\(UUID().uuidString)")!), 0)
+        XCTAssertEqual(AppCompatibilityRegistry.profile(bundleID: "com.example.unknown").name, "default")
+        // A search field in TextEdit's find bar still uses selection.
+        XCTAssertEqual(AppCompatibilityRegistry.profile(bundleID: "com.apple.TextEdit", role: "AXSearchField").name, "sel:search")
+    }
+
     func testCursorMapsToTunedCodeProfileNotClaude() {
         let profile = AppCompatibilityRegistry.profile(bundleID: "com.todesktop.230313mzl4w4u92")
         XCTAssertEqual(profile.strategy, .slow)

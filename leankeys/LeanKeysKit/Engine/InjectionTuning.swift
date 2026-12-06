@@ -132,6 +132,9 @@ public enum InjectionTuning {
         if name == "slow:outlook", bundleID == "com.microsoft.Outlook" {
             return Tuned(delays: (5000, 12000, 5000), settle: 4000, apps: [bundleID])
         }
+        if name == "fast:appkit", AppCompatibilityRegistry.zeroWaitApps.contains(bundleID) {
+            return Tuned(delays: (0, 0, 0), settle: 0, apps: [bundleID])
+        }
         if name == "sel:prosemirror" || name == "sel:jb" {
             return Tuned(delays: (0, 0, 0), settle: 2000, apps: [bundleID])
         }

@@ -150,6 +150,13 @@ public enum AppCompatibilityRegistry {
         "com.amazon.workspaces",             // AWS WorkSpaces
     ]
 
+    /// Apps whose text views are AppKit's own, measured to take an edit with no waits (2026-12-06, 86-sentence corpus
+    /// typed at 15 and 30 ms per key, output identical to the waited path, three repeats). They keep the `.fast`
+    /// strategy: posting through the tap's proxy (`.syncProxy`) instead doubled and misplaced letters in TextEdit.
+    public static let zeroWaitApps: Set<String> = [
+        "com.apple.TextEdit",
+    ]
+
     /// Safari browsers.
     public static let safariBrowsers: Set<String> = [
         "com.apple.Safari",
@@ -425,7 +432,12 @@ public enum AppCompatibilityRegistry {
             return AppInjectionProfile(strategy: .syncProxy, delays: (0, 0, 0), settle: 1000, name: "sync:game")
         }
 
-        // 18. Default fast profile.
+        // 18. AppKit text views measured to need no waits between the backspaces, the text and the next key.
+        if zeroWaitApps.contains(bundleID) {
+            return AppInjectionProfile(strategy: .fast, delays: (0, 0, 0), settle: 0, name: "fast:appkit")
+        }
+
+        // 19. Default fast profile.
         return AppInjectionProfile(strategy: .fast, delays: (1000, 3000, 1500), settle: 1000, name: "default")
     }
 }
