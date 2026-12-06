@@ -1,5 +1,6 @@
 // Draws LeanKeys' app icon (a light squircle key with a deep blue "ê") and writes AppIcon.icns next to this file,
 // plus assets/leankeys-logo.png (256 px) for the README and the Xcode asset catalog's AppIcon and AppLogo.
+// Also writes LeanKeysIcon.icon, the Icon Composer bundle macOS 26 uses for its light, dark and tinted icons.
 // Run from anywhere: swift leankeys/Branding/make-icon.swift
 import AppKit
 import CoreText
@@ -166,3 +167,98 @@ for px in [16, 32, 64, 128, 256, 512, 1024] {
 try render(128).write(to: assets.appendingPathComponent("AppLogo.imageset/AppLogo.png"))
 try render(256).write(to: assets.appendingPathComponent("AppLogo.imageset/AppLogo@2x.png"))
 print("wrote \(assets.path)")
+
+// macOS 26 icon: an Icon Composer bundle (LeanKeysIcon.icon) with one glass "ê" layer over a gradient fill, each
+// with a dark specialization. The system draws the squircle, the Liquid Glass and the tinted/clear variants itself.
+// build.sh compiles it with actool; AppIcon.icns stays as CFBundleIconFile for macOS 13 to 15.
+func svgPathData(_ path: CGPath) -> String {
+    var d = ""
+    func p(_ pt: CGPoint) -> String { String(format: "%.2f %.2f", pt.x, 1024 - pt.y) }
+    path.applyWithBlock { element in
+        let e = element.pointee
+        switch e.type {
+        case .moveToPoint: d += "M\(p(e.points[0]))"
+        case .addLineToPoint: d += "L\(p(e.points[0]))"
+        case .addQuadCurveToPoint: d += "Q\(p(e.points[0])) \(p(e.points[1]))"
+        case .addCurveToPoint: d += "C\(p(e.points[0])) \(p(e.points[1])) \(p(e.points[2]))"
+        case .closeSubpath: d += "Z"
+        @unknown default: break
+        }
+    }
+    return d
+}
+
+func glyphSVG() -> String {
+    func line(_ size: CGFloat) -> CTLine {
+        var font = NSFont.systemFont(ofSize: size, weight: .semibold)
+        if let rounded = font.fontDescriptor.withDesign(.rounded), let f = NSFont(descriptor: rounded, size: size) {
+            font = f
+        }
+        return CTLineCreateWithAttributedString(NSAttributedString(string: "ê", attributes: [.font: font]))
+    }
+    // The same proportions as the large .icns drawing: ink 60 % of the key, nudged 12/824 of it below centre.
+    let probe = CTLineGetBoundsWithOptions(line(100), .useGlyphPathBounds)
+    let glyphLine = line(100 * 1024 * 0.60 / probe.height)
+    let ink = CTLineGetBoundsWithOptions(glyphLine, .useGlyphPathBounds)
+    let combined = CGMutablePath()
+    for run in CTLineGetGlyphRuns(glyphLine) as! [CTRun] {
+        let runFont = (CTRunGetAttributes(run) as NSDictionary)[kCTFontAttributeName] as! CTFont
+        let count = CTRunGetGlyphCount(run)
+        var glyphs = [CGGlyph](repeating: 0, count: count)
+        var positions = [CGPoint](repeating: .zero, count: count)
+        CTRunGetGlyphs(run, CFRange(), &glyphs)
+        CTRunGetPositions(run, CFRange(), &positions)
+        for i in 0 ..< count {
+            guard let glyph = CTFontCreatePathForGlyph(runFont, glyphs[i], nil) else { continue }
+            let move = CGAffineTransform(translationX: 512 - ink.midX + positions[i].x,
+                                         y: 512 - 15 - ink.midY + positions[i].y)
+            combined.addPath(glyph, transform: move)
+        }
+    }
+    return """
+    <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+    <path fill="#1D4ED8" d="\(svgPathData(combined))"/>
+    </svg>
+
+    """
+}
+
+func srgb(_ hex: UInt32) -> String {
+    let c = color(hex)
+    return String(format: "srgb:%.5f,%.5f,%.5f,1.00000", c.redComponent, c.greenComponent, c.blueComponent)
+}
+
+func gradient(_ top: UInt32, _ bottom: UInt32) -> [String: Any] {
+    ["linear-gradient": [srgb(top), srgb(bottom)],
+     "orientation": ["start": ["x": 0.5, "y": 0.0], "stop": ["x": 0.5, "y": 1.0]]]
+}
+
+let iconBundle = here.appendingPathComponent("LeanKeysIcon.icon")
+try? FileManager.default.removeItem(at: iconBundle)
+try FileManager.default.createDirectory(at: iconBundle.appendingPathComponent("Assets"), withIntermediateDirectories: true)
+try glyphSVG().write(to: iconBundle.appendingPathComponent("Assets/glyph.svg"), atomically: true, encoding: .utf8)
+let iconJSON: [String: Any] = [
+    "fill-specializations": [
+        ["value": gradient(0xF7FAFF, 0xDCE6F7)],
+        ["appearance": "dark", "value": gradient(0x2A3552, 0x121A2E)],
+    ],
+    "groups": [[
+        "layers": [[
+            "name": "glyph",
+            "image-name": "glyph.svg",
+            "glass": true,
+            "fill-specializations": [
+                ["value": ["solid": srgb(0x1D4ED8)]],
+                ["appearance": "dark", "value": ["solid": srgb(0x8FB4FF)]],
+                // Tinted and clear icons are made from luminance: a white letter keeps it readable over any tint.
+                ["appearance": "tinted", "value": ["solid": srgb(0xFFFFFF)]],
+            ],
+        ]],
+        "shadow": ["kind": "neutral", "opacity": 0.5],
+        "translucency": ["enabled": true, "value": 0.4],
+    ]],
+    "supported-platforms": ["squares": ["macOS"]],
+]
+try JSONSerialization.data(withJSONObject: iconJSON, options: [.prettyPrinted, .sortedKeys])
+    .write(to: iconBundle.appendingPathComponent("icon.json"))
+print("wrote \(iconBundle.path)")
