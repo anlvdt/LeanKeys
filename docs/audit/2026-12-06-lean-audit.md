@@ -17,6 +17,7 @@ Kim chỉ nam: chính xác, nhanh, tương thích, không tự động hoá.
 | `Set` dựng trong `isBreakKey` | 271 ns và 1 lần cấp phát mỗi phím | 30 ns, không cấp phát | micro-bench `-O`, 1 triệu phím |
 | `swift test` | 569 test, 3 bỏ qua | 570 test, 3 bỏ qua, 0 lỗi | |
 | `sync/check-divergence.sh v1.0.165` | exit 0 | exit 0 | |
+| `tests/build/test_signing_identity.sh`, `tests/sync/test_release.sh` | | 10/10, 18/18 pass | |
 
 Bộ nhớ khi chạy nền đo trên bản mới vừa cài vào `/Applications`:
 
@@ -24,7 +25,19 @@ Bộ nhớ khi chạy nền đo trên bản mới vừa cài vào `/Applications
 - Sau khi gõ 69 phím trong TextEdit và mở menu thanh menu: 26,5 MB, CPU tổng 0,97 s.
 - Khi rảnh, `top` cho 0,0 % CPU. Watchdog 2 s chỉ gọi `IsSecureEventInputEnabled` và kiểm tra tap; `CGWindowList` chỉ chạy khi AssistiveControl đang mở.
 
-Thiếu số "trước" cho bộ nhớ lúc vừa mở app. Xem mục 5.
+So A/B bằng `LEANKEYS_SNAPSHOT_DIR` (dựng Cài đặt offscreen rồi thoát, không bật event tap), 3 lần mỗi bản, đo bằng `/usr/bin/time -l`:
+
+| | Thời gian thực | CPU user | RSS tối đa |
+|---|---|---|---|
+| Trước | 11,6–12,8 s | 1,86–1,89 s | 343–344 MB |
+| Sau | 11,5–12,3 s | 1,84–1,87 s | 340–344 MB |
+
+- Không có khác biệt đáng kể, vì việc dựng SwiftUI chiếm gần hết thời gian.
+- Phép đo này không chạy `MenuBarController`, nên không phản ánh thay đổi ở mục 2.5.
+- Phép đo này xác nhận bản đã `strip -x` vẫn dựng đủ 17 ảnh Cài đặt.
+- 15 ảnh giống hệt từng byte. Hai ảnh About khác ở mức byte nhưng nhìn bằng mắt thì giống nhau.
+
+Thiếu số "trước" cho bộ nhớ lúc vừa mở app ở chế độ thật. Xem mục 5.
 
 ## 2. Danh sách vấn đề, xếp theo mức ảnh hưởng
 
@@ -32,10 +45,10 @@ Thiếu số "trước" cho bộ nhớ lúc vừa mở app. Xem mục 5.
 |---|---|---|---|
 | 1 | Bản Release được biên dịch kèm đo coverage (`-profile-generate -profile-coverage-mapping`) cho cả GoNhanh lẫn LeanKeysKit. Nguyên nhân là test plan tự tạo của scheme. Hệ quả: mỗi hàm trên đường gõ phím đều tăng một bộ đếm; binary to thêm khoảng 620 KB mỗi kiến trúc. | Nhanh, kích thước | **Đã sửa** (`build.sh`) |
 | 2 | Binary chưa strip, mang 5,6 MB ký hiệu cục bộ mỗi kiến trúc | Kích thước, thời gian nạp | **Đã sửa** (`strip -x` trước khi ký) |
-| 3 | `detectMethod` có TTL 200 ms. Sau mỗi lần ngừng gõ quá 200 ms, phím đầu tiên chạy AX IPC đồng bộ trên luồng event tap (`AXFocusedUIElement`, role, có thể cả DOM class và kiểm tra ô mật khẩu). Mỗi lượt khoảng 1–5 ms, tối đa 100 ms (timeout). Bộ đệm đã được xoá khi click chuột, chuyển app, Tab, Return, ⌘+phím và khi Spotlight/Raycast nhận focus. | Nhanh (độ trễ đuôi) | **Cần người dùng quyết** (mục 4) |
+| 3 | `detectMethod` có TTL 200 ms. Sau mỗi lần ngừng gõ quá 200 ms, phím đầu tiên chạy AX IPC đồng bộ trên luồng event tap (`AXFocusedUIElement`, role, có thể cả DOM class và kiểm tra ô mật khẩu). Theo comment cạnh `axSystemWideBounded` (chưa đo trên máy này), mỗi lượt khoảng 1–5 ms, tối đa 100 ms (timeout). Bộ đệm đã được xoá khi click chuột, chuyển app, Tab, Return, ⌘+phím và khi Spotlight/Raycast nhận focus. | Nhanh (độ trễ đuôi) | **Cần người dùng quyết** (mục 4) |
 | 4 | `isBreakKey` và `keyboardCallback` dựng `Set` literal ngay trong hàm, tức mỗi phím cấp phát heap | Nhanh | **Đã sửa** |
-| 5 | `MenuBarController.setupMenu` dựng menu cũ của Gõ Nhanh (có header SwiftUI `MenuBarToggle`) mỗi lần mở app, nhưng không bao giờ hiển thị | Khởi động, bộ nhớ | **Đã sửa** |
-| 6 | `EngineRouter` dựng `AutoCapitalizer` (nạp luật tên riêng) ngay khi Vikey khởi động, kể cả khi tính năng đang tắt. Mỗi lần ngắt từ còn quét cả cụm từ. | Nhanh (mỗi từ), khởi động | **Đã sửa**; có test `testCapitalizerBuiltOnlyWhileAutoCapitalizeIsOn` |
+| 5 | `MenuBarController.setupMenu` dựng menu cũ của Gõ Nhanh (có header SwiftUI `MenuBarToggle`) mỗi lần mở app, nhưng không bao giờ hiển thị | Khởi động, bộ nhớ | **Đã sửa**, chưa có số đo riêng |
+| 6 | `EngineRouter` dựng `AutoCapitalizer` (nạp luật tên riêng) ngay khi Vikey khởi động, kể cả khi tính năng đang tắt. Mỗi lần ngắt từ còn quét cả cụm từ. | Nhanh (mỗi từ), khởi động | **Đã sửa**; có test `testCapitalizerBuiltOnlyWhileAutoCapitalizeIsOn`; chưa có số đo riêng |
 | 7 | Các tính năng tự động/học vẫn nằm trên đường nóng, chỉ đang tắt sẵn: UndoLearning (⌫⌫ học luật), LearnedNames, AutoCapitalizer, StrayEnterFilter, TextMirror (cập nhật mỗi phím) | Không tự động hoá, nhanh | **Cần người dùng quyết** (mục 4) |
 | 8 | Comment còn nhắc PhraseLearner (đã gỡ) trong `LearnStore`, `Exclusions` | Code sạch | **Đã sửa** |
 | 9 | `isDiscordFocusedContext` gọi `lowercased()` mỗi lần Enter | Rất nhỏ | Để nguyên |
