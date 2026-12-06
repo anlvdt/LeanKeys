@@ -141,6 +141,9 @@ public enum InjectionTuning {
         if name == "slow:code", AppCompatibilityRegistry.gpuTerminals.contains(bundleID) {
             return Tuned(delays: (2000, 6000, 2000), settle: 2000, apps: [bundleID])
         }
+        if name == "slow:word" && bundleID == "com.microsoft.Word" || name == "slow:excel" && bundleID == "com.microsoft.Excel" {
+            return Tuned(delays: (0, 0, 0), settle: 0, apps: [bundleID])
+        }
         if name == "slow:excel" || name == "slow:word" || name == "slow:powerpoint" || name == "slow:onenote" {
             return Tuned(delays: (3000, 8000, 3000), settle: 3000, apps: [bundleID])
         }

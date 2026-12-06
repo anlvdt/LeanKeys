@@ -36,6 +36,20 @@ final class AppCompatibilityRegistryTests: XCTestCase {
         XCTAssertTrue(CodeApps.contains("com.apple.dt.Xcode"))
     }
 
+    func testWordAndExcelUseNoWaitsRestOfOfficeKeepsThem() {
+        XCTAssertEqual(AppCompatibilityRegistry.profile(bundleID: "com.microsoft.Word"),
+                       AppInjectionProfile(strategy: .slow, delays: (0, 0, 0), settle: 0, name: "slow:word"))
+        let fresh = UserDefaults(suiteName: "word-\(UUID().uuidString)")!
+        let d = InjectionTuning.delays(for: "slow:word", bundleID: "com.microsoft.Word", (8000, 25000, 8000), defaults: fresh)
+        XCTAssertEqual([d.0, d.1, d.2], [0, 0, 0])
+        XCTAssertEqual(InjectionTuning.settleMicros(.slow, name: "slow:word", bundleID: "com.microsoft.Word", defaults: fresh), 0)
+        let excel = InjectionTuning.delays(for: "slow:excel", bundleID: "com.microsoft.Excel", (8000, 25000, 8000), defaults: fresh)
+        XCTAssertEqual([excel.0, excel.1, excel.2], [0, 0, 0])
+        XCTAssertEqual(AppCompatibilityRegistry.profile(bundleID: "com.microsoft.Excel").settle, 0)
+        let ppt = InjectionTuning.delays(for: "slow:powerpoint", bundleID: "com.microsoft.Powerpoint", (8000, 25000, 8000), defaults: fresh)
+        XCTAssertEqual([ppt.0, ppt.1, ppt.2], [3000, 8000, 3000])
+    }
+
     func testKiroIsAVSCodeEditor() {
         let profile = AppCompatibilityRegistry.profile(bundleID: "dev.kiro.desktop")
         XCTAssertEqual(profile, AppInjectionProfile(strategy: .slow, delays: (0, 0, 0), settle: 0, name: "slow:monaco"))
