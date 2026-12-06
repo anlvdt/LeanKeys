@@ -2,7 +2,7 @@ import CryptoKit
 import Foundation
 import Security
 
-/// Where PhraseLearner keeps its counts. `save` receives the plaintext; a store that writes to disk encrypts it.
+/// Where the opt-in learners (UndoRuleBook, LearnedNames) keep their data. `save` receives the plaintext; a store that writes to disk encrypts it.
 public protocol LearnStore {
     func load() throws -> Data?
     func save(_ data: Data) throws

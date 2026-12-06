@@ -29,6 +29,7 @@ class MenuBarController: NSObject, NSWindowDelegate {
     private var nativeMenuController: LeanNativeMenuController?
     private var isShowingNativeMenu = false
     private var cachedStatusIcons: [String: NSImage] = [:]
+    private static let buildsGoNhanhMenu = false
     // LEANKEYS-HOOK-END
 
     override init() {
@@ -110,6 +111,16 @@ class MenuBarController: NSObject, NSWindowDelegate {
     }
 
     private func setupMenu() {
+        // LEANKEYS-HOOK-BEGIN: menubar-popover
+        // The status item opens LeanNativeMenu (handleStatusClick). Gõ Nhanh's menu below was built at every launch,
+        // with a SwiftUI hosting view in its header, and never shown: only the update item it owned is still read.
+        updateMenuItem = NSMenuItem(title: "Kiểm tra cập nhật…", action: #selector(handleUpdateAction), keyEquivalent: "")
+        updateMenuItem.target = self
+        statusItem.button?.target = self
+        statusItem.button?.action = #selector(handleStatusClick(_:))
+        _ = statusItem.button?.sendAction(on: [.leftMouseUp, .rightMouseUp, .otherMouseUp])
+        guard Self.buildsGoNhanhMenu else { return }
+        // LEANKEYS-HOOK-END
         let menu = NSMenu()
 
         // Header with toggle

@@ -118,6 +118,19 @@ final class AutoCapitalizerTests: XCTestCase {
         learning?.flush()
     }
 
+    /// 2026-12-06 audit: with auto-capitalisation off no capitaliser is built and words stay as typed; turning it on
+    /// builds one at the next word break and capitalises from then on.
+    func testCapitalizerBuiltOnlyWhileAutoCapitalizeIsOn() {
+        defaults.set(false, forKey: UndoLearning.autoCapitalizeKey)
+        let router = makeRouter()
+        XCTAssertEqual(line(router).type("tooi owr haf nooij "), "tôi ở hà nội ")
+        XCTAssertFalse(router.hasBuiltCapitalizer)
+
+        learning?.autoCapitalize = true
+        XCTAssertEqual(line(router).type("tooi owr haf nooij "), "tôi ở Hà Nội ")
+        XCTAssertTrue(router.hasBuiltCapitalizer)
+    }
+
     func testCapitalisesPlaceAtSpace() {
         let router = makeRouter()
         XCTAssertEqual(line(router).type("tooi owr haf nooij "), "tôi ở Hà Nội ")

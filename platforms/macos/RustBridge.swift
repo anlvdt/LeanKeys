@@ -169,30 +169,33 @@ private enum KeyCode {
 /// Check if key is a break key (space, punctuation, arrows, etc.)
 /// When shift=true, also treat number keys as break (they produce !@#$%^&*())
 private func isBreakKey(_ keyCode: CGKeyCode, shift: Bool) -> Bool {
-    // Standard break keys: space, tab, return, arrows, punctuation
-    let standardBreak: Set<CGKeyCode> = [
-        KeyCode.space, KeyCode.tab, KeyCode.returnKey, KeyCode.enter, KeyCode.esc,
-        KeyCode.leftArrow, KeyCode.rightArrow, KeyCode.upArrow, KeyCode.downArrow,
-        KeyCode.dot, KeyCode.comma, KeyCode.slash, KeyCode.semicolon, KeyCode.quote,
-        KeyCode.lbracket, KeyCode.rbracket, KeyCode.backslash, KeyCode.minus,
-        KeyCode.equal, KeyCode.backquote,
-    ]
-
-    if standardBreak.contains(keyCode) {
+    if standardBreakKeys.contains(keyCode) { // LEANKEYS-HOOK: engine-dispatch (file-scope set: no allocation per key)
         return true
     }
 
     // Shifted number keys produce symbols: !@#$%^&*()
     if shift {
-        let numberKeys: Set<CGKeyCode> = [
-            KeyCode.n0, KeyCode.n1, KeyCode.n2, KeyCode.n3, KeyCode.n4,
-            KeyCode.n5, KeyCode.n6, KeyCode.n7, KeyCode.n8, KeyCode.n9,
-        ]
-        return numberKeys.contains(keyCode)
+        return numberKeys.contains(keyCode) // LEANKEYS-HOOK: engine-dispatch (file-scope set: no allocation per key)
     }
 
     return false
 }
+// LEANKEYS-HOOK-BEGIN: engine-dispatch
+// Built once: Gõ Nhanh built both sets inside isBreakKey, which runs on every key the engine answers.
+/// Standard break keys: space, tab, return, arrows, punctuation.
+private let standardBreakKeys: Set<CGKeyCode> = [
+    KeyCode.space, KeyCode.tab, KeyCode.returnKey, KeyCode.enter, KeyCode.esc,
+    KeyCode.leftArrow, KeyCode.rightArrow, KeyCode.upArrow, KeyCode.downArrow,
+    KeyCode.dot, KeyCode.comma, KeyCode.slash, KeyCode.semicolon, KeyCode.quote,
+    KeyCode.lbracket, KeyCode.rbracket, KeyCode.backslash, KeyCode.minus,
+    KeyCode.equal, KeyCode.backquote,
+]
+/// Number keys: with Shift they type !@#$%^&*().
+private let numberKeys: Set<CGKeyCode> = [
+    KeyCode.n0, KeyCode.n1, KeyCode.n2, KeyCode.n3, KeyCode.n4,
+    KeyCode.n5, KeyCode.n6, KeyCode.n7, KeyCode.n8, KeyCode.n9,
+]
+// LEANKEYS-HOOK-END
 
 // MARK: - Injection Method
 
@@ -1576,6 +1579,22 @@ private var restoreRepeatSwallowed = false // LEANKEYS-HOOK: engine-dispatch (th
     return true // LEANKEYS-HOOK: engine-dispatch
 }
 
+// LEANKEYS-HOOK-BEGIN: engine-dispatch
+// Gõ Nhanh built these sets inside keyboardCallback, a heap allocation on every key that reached them.
+/// Arrows and Home/End/PageUp/PageDown: with ⌘, ⌥ or ⇧ they move or select, so the word being composed ends.
+private let navigationKeys: Set<UInt16> = [
+    UInt16(KeyCode.leftArrow), UInt16(KeyCode.rightArrow), UInt16(KeyCode.upArrow), UInt16(KeyCode.downArrow),
+    UInt16(KeyCode.home), UInt16(KeyCode.end), UInt16(KeyCode.pageUp), UInt16(KeyCode.pageDown),
+]
+/// Keys that still do their job after the restore shortcut (Esc closes, Tab moves focus, arrows move the cursor).
+private let restorePassthroughKeys: Set<CGKeyCode> = [
+    KeyCode.esc, KeyCode.tab, KeyCode.returnKey, KeyCode.enter,
+    KeyCode.leftArrow, KeyCode.rightArrow, KeyCode.upArrow, KeyCode.downArrow,
+    KeyCode.home, KeyCode.end, KeyCode.pageUp, KeyCode.pageDown,
+    KeyCode.forwardDelete,
+]
+
+// LEANKEYS-HOOK-END
 private func keyboardCallback(
     proxy: CGEventTapProxy, type: CGEventType, event: CGEvent, refcon _: UnsafeMutableRawPointer?
 ) -> Unmanaged<CGEvent>? {
@@ -1775,13 +1794,7 @@ private func keyboardCallback(
         // Only pass through special keys that should still function after restore
         // (ESC closes dialogs, Tab moves focus, Enter submits, etc.)
         // For letter/number keys with modifiers (Shift-Z, Option-Z), consume the event
-        let specialPassthroughKeys: Set<CGKeyCode> = [
-            KeyCode.esc, KeyCode.tab, KeyCode.returnKey, KeyCode.enter,
-            KeyCode.leftArrow, KeyCode.rightArrow, KeyCode.upArrow, KeyCode.downArrow,
-            KeyCode.home, KeyCode.end, KeyCode.pageUp, KeyCode.pageDown,
-            KeyCode.forwardDelete,
-        ]
-        if specialPassthroughKeys.contains(keyCode) {
+        if restorePassthroughKeys.contains(keyCode) { // LEANKEYS-HOOK: engine-dispatch (set built once, not per key)
             if EngineRouter.shared.active == .vikey { EngineRouter.shared.clear() } // LEANKEYS-HOOK: engine-dispatch (the key moves focus or the cursor: the word is gone)
             return Unmanaged.passUnretained(event) // Pass through special keys
         }
@@ -1805,18 +1818,9 @@ private func keyboardCallback(
     // Cmd+Arrow: move by line, Option+Arrow: move by word, Shift+Arrow: select
     // Also: Shift+Home/End/PageUp/PageDown for text selection (Issue #251)
     // All of these invalidate the current composition context
-    let navigationKeys: Set<UInt16> = [
-        UInt16(KeyCode.leftArrow), // 0x7B
-        UInt16(KeyCode.rightArrow), // 0x7C
-        UInt16(KeyCode.upArrow), // 0x7E
-        UInt16(KeyCode.downArrow), // 0x7D
-        UInt16(KeyCode.home), // 0x73
-        UInt16(KeyCode.end), // 0x77
-        UInt16(KeyCode.pageUp), // 0x74
-        UInt16(KeyCode.pageDown), // 0x79
-    ]
+    // LEANKEYS-HOOK: engine-dispatch (navigationKeys moved to file scope, built once)
     let hasModifier = flags.contains(.maskCommand) || flags.contains(.maskAlternate) || flags.contains(.maskShift)
-    if navigationKeys.contains(keyCode), hasModifier {
+    if hasModifier, navigationKeys.contains(keyCode) { // LEANKEYS-HOOK: engine-dispatch (file-scope set: no allocation per key)
         RustBridge.clearBuffer()
         return Unmanaged.passUnretained(event)
     }

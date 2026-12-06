@@ -1,6 +1,6 @@
 import Foundation
 
-/// What PhraseLearner never learns from: password managers, and phrases holding a card number or an OTP.
+/// What the opt-in learners (UndoLearning, LearnedNames) never learn from: password managers, and phrases holding a card number or an OTP.
 public enum Exclusions {
     /// Password managers. Every key passes straight through there too (`KeyPassthrough`, security audit MEDIUM-3):
     /// user names, TOTP secrets and recovery codes are plain text fields.

@@ -36,8 +36,11 @@ public final class EngineRouter {
     /// `vikey` when it is the real engine, with the undo learner (spec 12.2) that drains its undo events.
     private var vikeyEngine: VikeyEngine?
     private var undoLearning: UndoLearning?
-    /// Spec 17.1, with the real engine only (built with `undoLearning`).
+    /// Spec 17.1, with the real engine only: built the first time auto-capitalisation is on (`enabledCapitalizerLocked`),
+    /// so a user who never turns it on never loads the proper-noun rules.
     private var capitalizer: AutoCapitalizer?
+    /// The learned names `capitalizer` is built with; set with `undoLearning`.
+    private var capitalizerNames: LearnedNameLookup?
     /// The word being typed began with a letter key the user typed as a capital (Shift or Caps Lock).
     private var wordStartsWithUserCapital = false
     /// The phrase text right after a ⌫ undo of a capitalisation: while it stands unchanged, the words it gave back
@@ -460,8 +463,20 @@ public final class EngineRouter {
         let userCapital: Bool
     }
 
+    /// The capitaliser while auto-capitalisation is on (building it the first time), else nil.
+    private func enabledCapitalizerLocked() -> AutoCapitalizer? {
+        guard let undoLearning, undoLearning.autoCapitalize, let capitalizerNames else { return nil }
+        if capitalizer == nil { capitalizer = AutoCapitalizer(learned: capitalizerNames) }
+        return capitalizer
+    }
+
+    /// Whether a capitaliser has been built. For tests.
+    var hasBuiltCapitalizer: Bool { lock.withLock { capitalizer != nil } }
+
+    /// The committed word's context, only while auto-capitalisation is on: both of its readers (`learnNameLocked`,
+    /// `capitalizeLocked`) act only then, so every other word break skips the phrase scan.
     private func committedWordLocked() -> CommittedWordContext? {
-        guard capitalizer != nil else { return nil }
+        guard enabledCapitalizerLocked() != nil else { return nil }
         let word = mirror.currentWord
         guard !word.isEmpty, !mirror.currentWordFollowsBreak, let phraseText = mirror.phraseText else { return nil }
         let before = phraseText.dropLast(word.count)
@@ -716,7 +731,7 @@ public final class EngineRouter {
                 let learning = makeUndoLearning()
                 undoLearning = learning
                 learning.install()
-                capitalizer = AutoCapitalizer(learned: learning.activeLearnedNames)
+                capitalizerNames = learning.activeLearnedNames
             }
             vikey?.setVietnamese(vietnamese)
             vikey?.setAutoSwitch(autoSwitch)
