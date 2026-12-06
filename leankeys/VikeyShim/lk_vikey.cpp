@@ -75,7 +75,23 @@ static bool doubledKeyFlip = false;       // the current word switched to Englis
 // Scores are 10*log10(occurrences per million): 15 = the Vietnamese reading is at least about 30 times as common.
 static const int kComebackMargin = 15;
 
-static void resetModel() { model = ScreenModel(); doubledKeyFlip = false; }
+// ⌃⌫ with auto switch off converted the word being typed to the other language: the rest of the word is typed in that
+// language ("pus" ⌃ h -> "push"), and this is the user's language, which comes back when the word ends (endWordLanguage),
+// on a reset or a language change. -1: none. With auto switch off nothing else would switch back.
+static int wordOnlyLanguage = -1;
+
+static void endWordLanguage() {
+    if (wordOnlyLanguage < 0) return;
+    if (vLanguage != wordOnlyLanguage) {
+        // As VikeyDriver::switchTo does, without counting as one of its switches: the next word starts fresh.
+        vLanguage = wordOnlyLanguage;
+        startNewSession();
+        vAutoSwitchForget();
+    }
+    wordOnlyLanguage = -1;
+}
+
+static void resetModel() { endWordLanguage(); model = ScreenModel(); doubledKeyFlip = false; }
 
 static bool isLetterKey(Uint16 key) {
     for (Uint16 k : kLetterKeys) if (k == key) return true;
@@ -295,9 +311,16 @@ static bool repairDoubleKey(const ScreenModel& before, double now, VKEdit& e) {
     // (c): the word it left is not Vietnamese.
     const std::u16string screenBefore = wordOf(before.line);
     if (isVietnameseWord(screenBefore)) return false;
-    // (d): it switched a word begun in Vietnamese to English, or it marked an all-ASCII word.
+    // (d): it switched a word begun in Vietnamese to English, or it marked an all-ASCII word. With auto switch off
+    // (the app's default) Vikey cannot switch: a doubled tone key, the key that makes Vikey switch when it can (D19),
+    // undoes the tone and stays Vietnamese ("học" + j -> "hocj", still VI). That stands in for the switch, so the
+    // repair works whatever the setting, on the same words (not "ooo⌫" or "ddd⌫", which Vikey never switches on).
     const bool flipped = before.languageAfterLastKey == 0 && model.wordStartLanguage == 1;
-    if (!flipped && !isAscii(snapshot)) return false;
+    const Uint16 k = before.lastKey;
+    const bool toneKey = k == kLetterKeys['s' - 'a'] || k == kLetterKeys['f' - 'a'] || k == kLetterKeys['r' - 'a'] ||
+                         k == kLetterKeys['x' - 'a'] || k == kLetterKeys['j' - 'a'];
+    const bool undidTone = !vAutoSwitchByTyping && toneKey && before.languageAfterLastKey == 1;
+    if (!flipped && !undidTone && !isAscii(snapshot)) return false;
     // (e): an English word on screen stays unless the word before is at least as common in Vietnamese.
     const int english = englishScore(screenBefore);
     if (english != LK_VIKEY_NOT_A_WORD) {
@@ -1074,8 +1097,33 @@ static bool undoLastFix(const std::u16string& target, const std::u16string& brea
     return true;
 }
 
+static bool convertLastWordInLanguage(double now, VKEdit& e);
+
 // ⌃⌫: the word before the break characters at the end of the line, converted as above. false when there is none.
+// With auto switch off (the app's default) the conversion is the word's alone: nothing would switch back, so the user's
+// language stays for the words after it and the app hears of no switch (before, "cos " ⌃⌫ left the whole line in
+// English: the next word came out as raw keys, and the next ⌃⌫ went the other way). A word still being typed goes on in
+// its new language until it ends (wordOnlyLanguage). With auto switch on, Vikey decides the next words, as before.
 static bool convertLastWord(double now, VKEdit& e) {
+    const int userLanguage = wordOnlyLanguage >= 0 ? wordOnlyLanguage : vLanguage;
+    if (!convertLastWordInLanguage(now, e)) return false;
+    if (driver->autoSwitch) return true;
+    wordOnlyLanguage = -1;
+    if (vLanguage != userLanguage) {
+        if (currentWord().empty()) {
+            vLanguage = userLanguage;
+            startNewSession();
+            vAutoSwitchForget();
+            model.languageAfterLastKey = vLanguage;
+        } else {
+            wordOnlyLanguage = userLanguage;
+        }
+    }
+    e.languageChanged = false;
+    return true;
+}
+
+static bool convertLastWordInLanguage(double now, VKEdit& e) {
     // Right after a learned rule converted the word: ⌃⌫ is a change of mind (spec 5.3).
     if (ruleConvert.active && reverseRuleConvert(now, 0, e)) return true;
     ruleConvert = RuleConvert();
@@ -1278,7 +1326,13 @@ static VKEdit pressUser(uint16_t macKeyCode, int shift, double now) {
         else if (isLetterKey(macKeyCode) && editAfterUndo(now, edit)) return composeEdits(edit, pressUserKey(macKeyCode, shift, now));
         else releaseHeldUndo();
     }
-    return pressUserKey(macKeyCode, shift, now);
+    VKEdit e = pressUserKey(macKeyCode, shift, now);
+    // The word ⌃⌫ converted mid-word has ended (a break, or Backspace took it): the user's language is back.
+    if (wordOnlyLanguage >= 0 && currentWord().empty()) {
+        endWordLanguage();
+        model.languageAfterLastKey = vLanguage;
+    }
+    return e;
 }
 
 static VKEdit pressUserKey(uint16_t macKeyCode, int shift, double now) {

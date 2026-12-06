@@ -136,8 +136,34 @@ final class DoubleKeyFixTests: XCTestCase {
         XCTAssertEqual(on.type("⌫"), vikey)
     }
 
+    /// The app's default: "Tự chuyển Việt/Anh" off (EngineRouter). Vikey then keeps Vietnamese at the doubled key
+    /// ("học" + j + j -> "hocj", still VI); the repair works the same, as the switch's subtitle promises.
+    func testAutoSwitchOff() {
+        engine.setAutoSwitch(false)
+        defer { engine.setAutoSwitch(true) }
+        XCTAssertEqual(typed("hocjj⌫"), "học")
+        XCTAssertEqual(typed("tieengss⌫"), "tiếng")
+        XCTAssertEqual(typed("ddaxx⌫"), "đã")
+        XCTAssertEqual(typed("quaa⌫"), "qua")
+        XCTAssertEqual(typed("Hocjj⌫"), "Học")
+        XCTAssertEqual(typed("hocjj⌫⌫"), "họ")
+        XCTAssertEqual(typed("hocjj⌫ ddi"), "học đi")
+        XCTAssertTrue(engine.isVietnamese)
+        XCTAssertEqual(typed("hocjj"), "hocj")
+        XCTAssertEqual(typed("coss⌫"), "có")
+        // Only a doubled tone key, as with auto switch on: Vikey never switches on a doubled vowel or d.
+        XCTAssertEqual(typed("ooo⌫"), "o")
+        XCTAssertEqual(typed("ddd⌫"), "d")
+        XCTAssertEqual(typed("uww⌫"), "u")
+        XCTAssertEqual(typed("rofif⌫"), "roi")
+        VikeyEngine.setDoubleKeyFix(false)
+        XCTAssertEqual(typed("hocjj⌫"), "hoc")
+        VikeyEngine.setDoubleKeyFix(true)
+    }
+
     func testSwitchOff() {
         VikeyEngine.setDoubleKeyFix(false)
         XCTAssertEqual(typed("hocjj⌫"), "hoc")
     }
+
 }

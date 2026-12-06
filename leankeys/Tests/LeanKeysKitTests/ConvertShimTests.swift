@@ -504,4 +504,94 @@ final class ConvertShimTests: XCTestCase {
         XCTAssertNil(takeEvent())
         XCTAssertEqual(l.type("cos "), longWord + " có ")
     }
+    // MARK: Auto switch off (the app's default): ⌃⌫ changes the word, never the language
+
+    /// Auto switch off for `body`, then back on (the shim's default, which the tests above assume).
+    private func withAutoSwitchOff(_ body: () -> Void) {
+        lk_vikey_set_options(1, 0, 0)
+        defer { lk_vikey_set_options(1, 1, 0) }
+        body()
+    }
+
+    /// Nothing would switch back: the word after a ⌃⌫ is typed in the user's language, and the app is not told of a
+    /// switch (the menu bar stays). Before the fix the line stayed English: "cos ddi" raw, and the next ⌃⌫ went the
+    /// other way ("cos " -> "có "), so ⌃⌫ looked flaky in TextEdit.
+    func testAutoSwitchOffFinishedWordKeepsLanguage() {
+        withAutoSwitchOff {
+            let l = line(1)
+            XCTAssertEqual(l.type("cos "), "có ")
+            XCTAssertEqual(l.type("⌃"), "cos ")
+            XCTAssertEqual(l.lastConvertResult, 1)
+            XCTAssertEqual(l.edits.last?.languageChanged, false)
+            XCTAssertEqual(lk_vikey_language(), 1)
+            XCTAssertEqual(l.type("ddi "), "cos đi ")
+            // The same keys again convert the same way.
+            XCTAssertEqual(l.type("cos ⌃"), "cos đi cos ")
+            XCTAssertEqual(lk_vikey_language(), 1)
+        }
+    }
+
+    func testAutoSwitchOffEnglishLineStaysEnglish() {
+        withAutoSwitchOff {
+            let l = line(0)
+            XCTAssertEqual(l.type("pus ⌃"), "pú ")
+            XCTAssertEqual(l.edits.last?.languageChanged, false)
+            XCTAssertEqual(lk_vikey_language(), 0)
+            XCTAssertEqual(l.type("cos "), "pú cos ")
+        }
+    }
+
+    func testAutoSwitchOffToggleBack() {
+        withAutoSwitchOff {
+            let l = line(1)
+            XCTAssertEqual(l.type("cos ⌃⌃"), "có ")
+            XCTAssertEqual(l.edits.last?.languageChanged, false)
+            XCTAssertEqual(lk_vikey_language(), 1)
+            XCTAssertEqual(l.type("ddi"), "có đi")
+        }
+    }
+
+    /// Mid-word the word goes on in the other language ("pus" ⌃ h -> "push"); the user's language comes back at the
+    /// break, silently.
+    func testAutoSwitchOffWordBeingTyped() {
+        withAutoSwitchOff {
+            let l = line(1)
+            XCTAssertEqual(l.type("pus⌃"), "pus")
+            XCTAssertEqual(l.edits.last?.languageChanged, false)
+            XCTAssertEqual(l.type("h "), "push ")
+            XCTAssertEqual(l.edits.last?.languageChanged, false)
+            XCTAssertEqual(lk_vikey_language(), 1)
+            XCTAssertEqual(l.type("ddi"), "push đi")
+        }
+    }
+
+    func testAutoSwitchOffWordBeingTypedToggleBack() {
+        withAutoSwitchOff {
+            let l = line(1)
+            XCTAssertEqual(l.type("pus⌃⌃"), "pú")
+            XCTAssertEqual(lk_vikey_language(), 1)
+            XCTAssertEqual(l.type("r ddi"), "pủ đi")
+        }
+    }
+
+    /// A reset (click, arrow, app switch) mid-word after ⌃⌫ gives the user's language back too.
+    func testAutoSwitchOffResetMidWordRestoresLanguage() {
+        withAutoSwitchOff {
+            let l = line(1)
+            XCTAssertEqual(l.type("pus⌃"), "pus")
+            lk_vikey_reset_context()
+            XCTAssertEqual(lk_vikey_language(), 1)
+            XCTAssertEqual(l.type(" ddi"), "pus đi")
+        }
+    }
+
+    /// Backspace through the converted word ends it: the user's language is back for what is typed in its place.
+    func testAutoSwitchOffBackspaceOverWordRestoresLanguage() {
+        withAutoSwitchOff {
+            let l = line(1)
+            XCTAssertEqual(l.type("pus⌃⌫⌫⌫"), "")
+            XCTAssertEqual(lk_vikey_language(), 1)
+            XCTAssertEqual(l.type("ddi"), "đi")
+        }
+    }
 }
