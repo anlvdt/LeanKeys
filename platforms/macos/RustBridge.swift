@@ -1731,8 +1731,13 @@ private func keyboardCallback(
     // LEANKEYS-HOOK-BEGIN: engine-dispatch
     // Expire DetectionCache on Tab, Return, or Cmd+Space / Cmd+key so Spotlight & focus switches re-detect cleanly.
     let isCmdSpace = flags.contains(.maskCommand) && keyCode == UInt16(KeyCode.space)
-    if isCmdSpace { DetectionCache.expire() }
-    defer { if keyCode == UInt16(KeyCode.tab) || keyCode == 0x24 || keyCode == 0x4C || isCmdSpace { DetectionCache.expire() } }
+    // A ⌘ or ⌃ chord, or ⌥Space, may be a global hotkey that opens a non-activating panel (Alfred ⌥Space, the
+    // Character Viewer ⌃⌘Space): focus leaves the frontmost app without an app switch or a focus event that
+    // FrontmostFocusWatcher sees, so the cache would otherwise outlive the field for up to liveTTL.
+    let mayOpenPanel = isCmdSpace || flags.contains(.maskCommand) || flags.contains(.maskControl)
+        || (flags.contains(.maskAlternate) && keyCode == UInt16(KeyCode.space))
+    if mayOpenPanel { DetectionCache.expire() }
+    defer { if keyCode == UInt16(KeyCode.tab) || keyCode == 0x24 || keyCode == 0x4C || mayOpenPanel { DetectionCache.expire() } }
     // LEANKEYS-HOOK-END
 
     // Custom shortcut to toggle Vietnamese (default: Ctrl+Space)
