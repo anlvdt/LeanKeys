@@ -13,6 +13,17 @@ final class AppCompatibilityRegistryTests: XCTestCase {
         XCTAssertEqual(AppCompatibilityRegistry.profile(bundleID: "com.apple.TextEdit", role: "AXSearchField").name, "sel:search")
     }
 
+    /// Safari content areas wait 1 + 3 + 1 ms and settle 1 ms; its address bar keeps the longer emptyChar waits.
+    func testSafariContentUsesShorterWaits() {
+        let content = AppCompatibilityRegistry.profile(bundleID: "com.apple.Safari", role: "AXTextArea")
+        XCTAssertEqual(content, AppInjectionProfile(strategy: .charByChar, delays: (1000, 3000, 1000), settle: 1000, name: "char:safari"))
+        let fresh = UserDefaults(suiteName: "safari-\(UUID().uuidString)")!
+        let d = InjectionTuning.delays(for: "char:safari", bundleID: "com.apple.Safari", (3000, 8000, 3000), defaults: fresh)
+        XCTAssertEqual([d.0, d.1, d.2], [1000, 3000, 1000])
+        XCTAssertEqual(InjectionTuning.settleMicros(.other, name: "char:safari", bundleID: "com.apple.Safari", defaults: fresh), 1000)
+        XCTAssertEqual(AppCompatibilityRegistry.profile(bundleID: "com.apple.Safari", role: "AXTextField").name, "emptyChar:safari")
+    }
+
     func testKiroIsAVSCodeEditor() {
         let profile = AppCompatibilityRegistry.profile(bundleID: "dev.kiro.desktop")
         XCTAssertEqual(profile, AppInjectionProfile(strategy: .slow, delays: (0, 0, 0), settle: 0, name: "slow:monaco"))

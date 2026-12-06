@@ -312,7 +312,9 @@ public enum AppCompatibilityRegistry {
             if role == "AXTextField" {
                 return AppInjectionProfile(strategy: .emptyCharPrefix, delays: (3000, 8000, 3000), settle: 5000, name: "emptyChar:safari")
             }
-            return AppInjectionProfile(strategy: .charByChar, delays: (3000, 8000, 3000), settle: 5000, name: "char:safari")
+            // Content areas: 1 + 3 + 1 ms and a 1 ms settle (2026-12-06 webbench: p95 92 → 67 ms, same accuracy; with
+            // no waits a restored English word doubled, "useruser", 8 times in 40).
+            return AppInjectionProfile(strategy: .charByChar, delays: (1000, 3000, 1000), settle: 1000, name: "char:safari")
         }
 
         // 6. ProseMirror editors (both browsers AND Electron apps respect BrowserEditorInjection.method() uniformly).
