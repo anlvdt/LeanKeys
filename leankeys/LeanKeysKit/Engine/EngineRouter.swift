@@ -135,7 +135,7 @@ public final class EngineRouter {
             }
 
             // Option+key (without Cmd/Ctrl) outside Return/Enter: bypass Telex transforms, still match shortcuts (e.g. √√ → ✅).
-            if option, !Self.returnKeys.contains(keyCode) {
+            if option, !Self.isReturnKey(keyCode) {
                 skippingLeadingWWord = false
                 return .handled(handleOptionKeyLocked(vikey: vikey, keyCode: keyCode, shift: shift, char: char))
             }
@@ -181,10 +181,10 @@ public final class EngineRouter {
         if skippingLeadingWWord {
             if keyCode == Self.backspaceKey {
                 mirror.apply(deleteCount: 1, insert: [])
-                if mirror.currentWord.isEmpty { skippingLeadingWWord = false }
+                if mirror.isCurrentWordEmpty { skippingLeadingWWord = false }
                 return nil
             }
-            if keyCode == Self.spaceKey || Self.keyFollowsEdit(keyCode, shift: shift) || Self.cursorKeys.contains(keyCode) {
+            if keyCode == Self.spaceKey || Self.keyFollowsEdit(keyCode, shift: shift) || Self.isCursorKey(keyCode) {
                 skippingLeadingWWord = false
                 if let result = expandShortcutLocked(keyCode: keyCode, shift: shift) {
                     vikey.resetContext()
@@ -213,7 +213,7 @@ public final class EngineRouter {
         }
         // Honor `skipWShortcut`: when standalone `w` starts a word and skip-w is enabled, let raw `w` and the rest
         // of that word pass through without feeding Vikey mid-word.
-        if _skipWShortcut, vietnamese, keyCode == Self.wKey, mirror.currentWord.isEmpty {
+        if _skipWShortcut, vietnamese, keyCode == Self.wKey, mirror.isCurrentWordEmpty {
             skippingLeadingWWord = true
             vikey.resetContext()
             observeLocked(keyCode: keyCode, shift: shift, caps: caps, result: nil)
@@ -339,7 +339,7 @@ public final class EngineRouter {
         switch keyCode {
         case Self.backspaceKey: mirror.apply(deleteCount: 1, insert: [])
         case Self.tabKey: mirror.typed("\t")
-        case _ where Self.cursorKeys.contains(keyCode): mirror.reset()
+        case _ where Self.isCursorKey(keyCode): mirror.reset()
         default:
             if let c = VikeyEngine.typedCharacter(keyCode: keyCode, shift: shift, caps: caps) {
                 mirror.typed(c)
@@ -354,20 +354,57 @@ public final class EngineRouter {
     private static let rbracketKey: UInt16 = 30
     private static let backspaceKey: UInt16 = 51
     private static let tabKey: UInt16 = 48
-    private static let cursorKeys: Set<UInt16> = [123, 124, 125, 126, 115, 119, 116, 121, 53]
-    private static let breakKeys: Set<UInt16> = [48, 36, 76, 53, 123, 124, 125, 126, 47, 43, 44, 41, 39, 33, 30, 42, 27, 24, 50]
-    private static let digitKeys: Set<UInt16> = [29, 18, 19, 20, 21, 23, 22, 26, 28, 25]
-
     private static let spaceKey: UInt16 = 49
-    private static let returnKeys: Set<UInt16> = [36, 76]
-    private static let shortcutBreakKeys = breakKeys.subtracting([48, 53, 123, 124, 125, 126])
 
-    private static func triggersShortcut(_ keyCode: UInt16, shift: Bool) -> Bool {
-        shortcutBreakKeys.contains(keyCode) || (shift && digitKeys.contains(keyCode))
+    @inline(__always)
+    private static func isCursorKey(_ keyCode: UInt16) -> Bool {
+        switch keyCode {
+        case 53, 115, 116, 119, 121, 123, 124, 125, 126: return true
+        default: return false
+        }
     }
 
+    @inline(__always)
+    private static func isReturnKey(_ keyCode: UInt16) -> Bool {
+        keyCode == 36 || keyCode == 76
+    }
+
+    @inline(__always)
+    private static func isDigitKey(_ keyCode: UInt16) -> Bool {
+        switch keyCode {
+        case 18, 19, 20, 21, 22, 23, 25, 26, 28, 29: return true
+        default: return false
+        }
+    }
+
+    @inline(__always)
+    private static func isBreakKey(_ keyCode: UInt16) -> Bool {
+        switch keyCode {
+        case 24, 27, 30, 33, 36, 39, 41, 42, 43, 44, 47, 48, 50, 53, 76, 123, 124, 125, 126:
+            return true
+        default:
+            return false
+        }
+    }
+
+    @inline(__always)
+    private static func isShortcutBreakKey(_ keyCode: UInt16) -> Bool {
+        switch keyCode {
+        case 24, 27, 30, 33, 36, 39, 41, 42, 43, 44, 47, 50, 76:
+            return true
+        default:
+            return false
+        }
+    }
+
+    @inline(__always)
+    private static func triggersShortcut(_ keyCode: UInt16, shift: Bool) -> Bool {
+        isShortcutBreakKey(keyCode) || (shift && isDigitKey(keyCode))
+    }
+
+    @inline(__always)
     private static func keyFollowsEdit(_ keyCode: UInt16, shift: Bool) -> Bool {
-        breakKeys.contains(keyCode) || (shift && digitKeys.contains(keyCode))
+        isBreakKey(keyCode) || (shift && isDigitKey(keyCode))
     }
 
     /// Drops the mirror's pending word and phrase without emitting them.

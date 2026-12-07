@@ -20,7 +20,9 @@ public final class TextMirror {
     /// so reading the word never scans.
     private var wordStart = 0
 
-    public init() {}
+    public init() {
+        recent.reserveCapacity(Self.limit * 2 + 4)
+    }
 
     /// What the mirror saw typed since the cursor last moved or the line began, as on screen; at most `limit * 2`
     /// characters, empty right after a move. Option symbol shortcuts match its end.
@@ -28,7 +30,10 @@ public final class TextMirror {
         String(recent)
     }
 
-    /// The word being typed: everything since the last word break. Empty right after a break or a move, and while
+    /// True when no current word is tracked (equivalent to `currentWord.isEmpty` without allocating a `String`).
+    public var isCurrentWordEmpty: Bool {
+        (wordStart == 0 && !startKnown) || wordStart >= recent.count
+    }
     /// its start is unknown.
     public var currentWord: String {
         wordStart == 0 && !startKnown ? "" : String(recent[wordStart...])
@@ -49,7 +54,7 @@ public final class TextMirror {
                 // Deleted back into the previous word, which is current again.
                 if wordStart > recent.count { wordStart = (recent.lastIndex(where: Self.isWordBreak) ?? -1) + 1 }
             } else {
-                recent.removeAll()
+                recent.removeAll(keepingCapacity: true)
                 wordStart = 0
                 startKnown = false
             }

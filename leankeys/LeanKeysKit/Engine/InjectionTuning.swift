@@ -170,11 +170,45 @@ public enum InjectionTuning {
         return nil
     }
 
+    private static let cacheLock = NSLock()
+    private static var standardSettleOverrides: [SettleClass: UInt32?] = [:]
+    private static let observeStandardDefaults: Void = {
+        NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification,
+            object: UserDefaults.standard,
+            queue: nil
+        ) { _ in
+            cacheLock.withLock { standardSettleOverrides.removeAll(keepingCapacity: true) }
+        }
+    }()
+
+    private static func cachedSettleOverride(_ c: SettleClass) -> UInt32? {
+        _ = observeStandardDefaults
+        if let cached = cacheLock.withLock({ standardSettleOverrides[c] }) {
+            return cached
+        }
+        let key: String
+        switch c {
+        case .fast: key = fastOverrideKey
+        case .slow: key = slowOverrideKey
+        case .other: key = otherOverrideKey
+        }
+        let parsed: UInt32? = (UserDefaults.standard.object(forKey: key) as? NSNumber).map {
+            UInt32(min(max($0.intValue, 0), Int(maxSettleMicros)))
+        }
+        cacheLock.withLock { standardSettleOverrides[c] = parsed }
+        return parsed
+    }
+
     /// The settle for `c` after an edit made under detection `name` in `bundleID`: the user's class override
     /// (`defaults write <bundle id> LeanKeys.settleMicros.fast -int N`, clamped to 0…30000) if set, else the tuned
     /// settle, else the class default. A missing or non-numeric override means no override.
     public static func settleMicros(_ c: SettleClass, name: String?, bundleID: String?,
                                     defaults: UserDefaults = .standard) -> UInt32 {
+        if defaults === UserDefaults.standard {
+            if let override = cachedSettleOverride(c) { return override }
+            return tuning(for: name, bundleID: bundleID)?.settle ?? defaultSettleMicros(c)
+        }
         let key: String
         switch c {
         case .fast: key = fastOverrideKey
@@ -188,6 +222,9 @@ public enum InjectionTuning {
     /// The default for `c`, or the user's override (`defaults write <bundle id> LeanKeys.settleMicros.fast -int N`)
     /// clamped to 0…30000. A missing or non-numeric value means no override.
     public static func settleMicros(_ c: SettleClass, defaults: UserDefaults = .standard) -> UInt32 {
+        if defaults === UserDefaults.standard {
+            return cachedSettleOverride(c) ?? defaultSettleMicros(c)
+        }
         let key: String
         switch c {
         case .fast: key = fastOverrideKey
@@ -255,8 +292,27 @@ public enum BrowserEditorInjection {
     public static let overrideKey = "LeanKeys.browserEditorMethod"
     public static let defaultMethod: Method = .selection
 
+    private static let methodCacheLock = NSLock()
+    private static var cachedStandardMethod: Method?
+    private static let observeStandardDefaults: Void = {
+        NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification,
+            object: UserDefaults.standard,
+            queue: nil
+        ) { _ in
+            methodCacheLock.withLock { cachedStandardMethod = nil }
+        }
+    }()
+
     public static func method(defaults: UserDefaults = .standard) -> Method {
-        defaults.string(forKey: overrideKey).flatMap(Method.init(rawValue:)) ?? defaultMethod
+        if defaults === UserDefaults.standard {
+            _ = observeStandardDefaults
+            if let cached = methodCacheLock.withLock({ cachedStandardMethod }) { return cached }
+            let resolved = defaults.string(forKey: overrideKey).flatMap(Method.init(rawValue:)) ?? defaultMethod
+            methodCacheLock.withLock { cachedStandardMethod = resolved }
+            return resolved
+        }
+        return defaults.string(forKey: overrideKey).flatMap(Method.init(rawValue:)) ?? defaultMethod
     }
 }
 

@@ -100,6 +100,7 @@ xcodebuild -project "$ROOT/platforms/macos/GoNhanh.xcodeproj" -scheme GoNhanh -c
     MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$VERSION" \
     CODE_SIGNING_ALLOWED=NO \
     CLANG_COVERAGE_MAPPING=NO CLANG_ENABLE_CODE_COVERAGE=NO \
+    DEAD_CODE_STRIPPING=YES \
     build
 BUILT="$DERIVED/Build/Products/Release/GoNhanh.app"
 [[ -d "$BUILT" ]] || { echo "build.sh: xcodebuild produced no $BUILT" >&2; exit 1; }
@@ -131,6 +132,7 @@ $PB -c "Set :NSHumanReadableCopyright © 2025 Kha Phan (Gõ Nhanh) · © 2026 $N
 ACTOOL_OUT="$ROOT/build/actool"
 rm -rf "$ACTOOL_OUT" && mkdir -p "$ACTOOL_OUT"
 xcrun actool --compile "$ACTOOL_OUT" --platform macosx --minimum-deployment-target 13.0 \
+    --optimization space \
     --app-icon LeanKeysIcon --accent-color AccentColor --output-partial-info-plist "$ACTOOL_OUT/partial.plist" \
     --errors --output-format human-readable-text \
     "$ROOT/platforms/macos/Assets.xcassets" "$GLASS_ICON" >/dev/null

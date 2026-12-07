@@ -56,12 +56,36 @@ public enum KeyPassthrough {
     /// (`kAXTitleUIElementAttribute` → its `kAXValueAttribute`): native forms put "Mật khẩu:" in a separate static text.
     static let titleLabelKey = "AXTitleUIElement.value"
 
+    private static let cacheLock = NSLock()
+    private static var cachedTerminals: Set<String>?
+    private static var cachedRemotes: Set<String>?
+    private static let observeStandardDefaults: Void = {
+        NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification,
+            object: UserDefaults.standard,
+            queue: nil
+        ) { _ in
+            cacheLock.withLock {
+                cachedTerminals = nil
+                cachedRemotes = nil
+            }
+        }
+    }()
+
     /// The terminals the user chose to type Vietnamese in (Cài đặt › Nâng cao): bundle IDs, none by default.
     public static let terminalVietnameseKey = "LeanKeys.terminalVietnamese"
 
     /// The chosen terminals that are terminals (`AppCompatibilityRegistry.terminals`); anything else stored there is ignored.
     public static func vietnameseTerminals(defaults: UserDefaults = .standard) -> Set<String> {
-        Set(defaults.stringArray(forKey: terminalVietnameseKey) ?? []).intersection(AppCompatibilityRegistry.terminals)
+        if defaults === UserDefaults.standard {
+            _ = observeStandardDefaults
+            if let cached = cacheLock.withLock({ cachedTerminals }) { return cached }
+            let resolved = Set(defaults.stringArray(forKey: terminalVietnameseKey) ?? [])
+                .intersection(AppCompatibilityRegistry.terminals)
+            cacheLock.withLock { cachedTerminals = resolved }
+            return resolved
+        }
+        return Set(defaults.stringArray(forKey: terminalVietnameseKey) ?? []).intersection(AppCompatibilityRegistry.terminals)
     }
 
     /// Chooses (or no longer chooses) a terminal for Vietnamese typing.
@@ -69,6 +93,10 @@ public enum KeyPassthrough {
         var chosen = Set(defaults.stringArray(forKey: terminalVietnameseKey) ?? [])
         if on { chosen.insert(bundleID) } else { chosen.remove(bundleID) }
         defaults.set(chosen.sorted(), forKey: terminalVietnameseKey)
+        if defaults === UserDefaults.standard {
+            let resolved = chosen.intersection(AppCompatibilityRegistry.terminals)
+            cacheLock.withLock { cachedTerminals = resolved }
+        }
     }
 
     /// The remote-control clients and virtual machines the user chose to type Vietnamese in (Cài đặt › Nâng cao):
@@ -77,7 +105,14 @@ public enum KeyPassthrough {
 
     /// The chosen apps that are remote-control clients (`remoteBundleIDs`); anything else stored there is ignored.
     public static func vietnameseRemotes(defaults: UserDefaults = .standard) -> Set<String> {
-        Set(defaults.stringArray(forKey: remoteVietnameseKey) ?? []).intersection(remoteBundleIDs)
+        if defaults === UserDefaults.standard {
+            _ = observeStandardDefaults
+            if let cached = cacheLock.withLock({ cachedRemotes }) { return cached }
+            let resolved = Set(defaults.stringArray(forKey: remoteVietnameseKey) ?? []).intersection(remoteBundleIDs)
+            cacheLock.withLock { cachedRemotes = resolved }
+            return resolved
+        }
+        return Set(defaults.stringArray(forKey: remoteVietnameseKey) ?? []).intersection(remoteBundleIDs)
     }
 
     /// Chooses (or no longer chooses) a remote-control client for Vietnamese typing.
@@ -85,6 +120,10 @@ public enum KeyPassthrough {
         var chosen = Set(defaults.stringArray(forKey: remoteVietnameseKey) ?? [])
         if on { chosen.insert(bundleID) } else { chosen.remove(bundleID) }
         defaults.set(chosen.sorted(), forKey: remoteVietnameseKey)
+        if defaults === UserDefaults.standard {
+            let resolved = chosen.intersection(remoteBundleIDs)
+            cacheLock.withLock { cachedRemotes = resolved }
+        }
     }
 
     /// "remote", "terminal", "credential-app", "credential", or nil to type normally. A terminal or remote-control

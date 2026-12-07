@@ -7,7 +7,6 @@
 #include <unordered_set>
 #include <utility>
 #include <vector>
-#include "KeepWords.inc"
 
 extern vKeyHookState HookState;   // Engine.cpp: the engine's output for the last key
 
@@ -93,36 +92,72 @@ static void endWordLanguage() {
 
 static void resetModel() { endWordLanguage(); model = ScreenModel(); doubledKeyFlip = false; }
 
-static bool isLetterKey(Uint16 key) {
-    for (Uint16 k : kLetterKeys) if (k == key) return true;
-    return false;
+struct LookupTables {
+    int8_t keyToLetter[128];
+    const LKTelexLetter* telexLow[0x01B1 - 0x00C0];
+    const LKTelexLetter* telexHigh[0x1EFA - 0x1EA0];
+    char16_t lowerLow[0x01B1 - 0x00C0];
+    char16_t lowerHigh[0x1EFA - 0x1EA0];
+
+    LookupTables() {
+        memset(keyToLetter, -1, sizeof(keyToLetter));
+        for (int8_t i = 0; i < 26; i++) {
+            if (kLetterKeys[i] < 128) keyToLetter[kLetterKeys[i]] = i;
+        }
+        memset(telexLow, 0, sizeof(telexLow));
+        memset(telexHigh, 0, sizeof(telexHigh));
+        for (size_t i = 0; i < sizeof(lowerLow) / sizeof(lowerLow[0]); i++) lowerLow[i] = (char16_t)(0x00C0 + i);
+        for (size_t i = 0; i < sizeof(lowerHigh) / sizeof(lowerHigh[0]); i++) lowerHigh[i] = (char16_t)(0x1EA0 + i);
+        for (const LKTelexLetter& m : kTelexMap) {
+            if (m.c >= 0x00C0 && m.c <= 0x01B0) telexLow[m.c - 0x00C0] = &m;
+            else if (m.c >= 0x1EA0 && m.c <= 0x1EF9) telexHigh[m.c - 0x1EA0] = &m;
+        }
+        for (const LKTelexLetter& m : kTelexMap) {
+            if (m.keys[0] < 'A' || m.keys[0] > 'Z') continue;
+            for (const LKTelexLetter& n : kTelexMap) {
+                if (n.tone != m.tone || n.keys[0] < 'a' || strlen(n.keys) != strlen(m.keys)) continue;
+                bool same = true;
+                for (size_t i = 0; m.keys[i]; i++) if ((m.keys[i] | 32) != n.keys[i]) same = false;
+                if (same) {
+                    if (m.c >= 0x00C0 && m.c <= 0x01B0) lowerLow[m.c - 0x00C0] = n.c;
+                    else if (m.c >= 0x1EA0 && m.c <= 0x1EF9) lowerHigh[m.c - 0x1EA0] = n.c;
+                    break;
+                }
+            }
+        }
+    }
+};
+static const LookupTables kTables;
+
+static inline int8_t letterIndex(Uint16 key) {
+    return key < 128 ? kTables.keyToLetter[key] : -1;
 }
 
-static const LKTelexLetter* telexLetter(char16_t c) {
+static inline bool isLetterKey(Uint16 key) {
+    return letterIndex(key) >= 0;
+}
+
+static inline const LKTelexLetter* telexLetter(char16_t c) {
     if (c < 0x00C0) return nullptr;
-    for (const LKTelexLetter& m : kTelexMap) if (m.c == c) return &m;
+    if (c <= 0x01B0) return kTables.telexLow[c - 0x00C0];
+    if (c >= 0x1EA0 && c <= 0x1EF9) return kTables.telexHigh[c - 0x1EA0];
     return nullptr;
 }
 
-static bool isAsciiLetter(char16_t c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
-static bool isWordLetter(char16_t c) { return isAsciiLetter(c) || telexLetter(c) != nullptr; }
+static inline bool isAsciiLetter(char16_t c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
+static inline bool isWordLetter(char16_t c) { return isAsciiLetter(c) || telexLetter(c) != nullptr; }
 
-static bool isUpper(char16_t c) {
+static inline bool isUpper(char16_t c) {
     if (c >= 'A' && c <= 'Z') return true;
     const LKTelexLetter* m = telexLetter(c);
     return m && m->keys[0] >= 'A' && m->keys[0] <= 'Z';
 }
 
-static char16_t toLower(char16_t c) {
+static inline char16_t toLower(char16_t c) {
     if (c >= 'A' && c <= 'Z') return (char16_t)(c - 'A' + 'a');
-    const LKTelexLetter* m = telexLetter(c);
-    if (!m || !isUpper(c)) return c;
-    for (const LKTelexLetter& n : kTelexMap) {
-        if (n.tone != m->tone || n.keys[0] < 'a' || strlen(n.keys) != strlen(m->keys)) continue;
-        bool same = true;
-        for (size_t i = 0; m->keys[i]; i++) if ((m->keys[i] | 32) != n.keys[i]) same = false;
-        if (same) return n.c;
-    }
+    if (c < 0x00C0) return c;
+    if (c <= 0x01B0) return kTables.lowerLow[c - 0x00C0];
+    if (c >= 0x1EA0 && c <= 0x1EF9) return kTables.lowerHigh[c - 0x1EA0];
     return c;
 }
 
@@ -154,7 +189,10 @@ static std::u16string previousWordBefore(size_t start) {
 }
 
 static void applyToModel(const VKEdit& e) {
-    for (int i = 0; i < e.deleteCount && !model.line.empty(); i++) model.line.pop_back();
+    if (e.deleteCount > 0) {
+        const size_t del = (size_t)e.deleteCount < model.line.size() ? (size_t)e.deleteCount : model.line.size();
+        model.line.resize(model.line.size() - del);
+    }
     model.line += e.text;
     if (model.line.size() > kLineTail) model.line.erase(0, model.line.size() - kLineTail);
 }
@@ -222,7 +260,9 @@ static VKEdit composeEdits(const VKEdit& first, const VKEdit& second) {
 // driver->press, with the screen model following. lk_vikey_press runs the double-key repair after it; presses the
 // shim makes itself (not keys the user pressed) call this directly, so the repair never touches them.
 static VKEdit pressTracked(Uint16 key, bool shift, double now) {
-    const std::u16string wordBefore = currentWord();
+    const bool wordEmptyBefore = model.line.empty() || !isWordLetter(model.line.back());
+    std::u16string wordBefore;
+    if (doubleKeyFix && !wordEmptyBefore) wordBefore = currentWord();
     const int languageBefore = vLanguage;
     VKEdit e = driver->press(key, shift, now);
     // Backspace always deletes in Vikey: Driver.cpp gives deleteCount 1 for vDoNothing (Vietnamese) and in English,
@@ -231,15 +271,15 @@ static VKEdit pressTracked(Uint16 key, bool shift, double now) {
     // key's native effect (VikeyEngine passes it through) deletes one character, and the model must follow.
     if (key == KEY_DELETE && e.deleteCount == 0 && e.text.empty()) e.deleteCount = 1;
     applyToModel(e);
-    if (wordBefore.empty() && !currentWord().empty()) model.wordStartLanguage = languageBefore;
+    if (wordEmptyBefore && !model.line.empty() && isWordLetter(model.line.back())) model.wordStartLanguage = languageBefore;
     if (key != KEY_DELETE) {
         model.keyBefore = model.lastKey;
         model.lastKey = key;
         model.languageAfterLastKey = vLanguage;
     }
     model.lastKeyReplaced = key != KEY_DELETE && e.deleteCount > 0;
-    model.wordBeforeLastKey = wordBefore;
-    if (!model.elongateActive) {
+    if (doubleKeyFix) model.wordBeforeLastKey = std::move(wordBefore);
+    if (!model.elongateActive && vAutoSwitchByTyping) {
         if (model.line.empty() || !isWordLetter(model.line.back())) {
             model.tonedStem.clear();
             model.tonedVowelKey = kNoKey;
@@ -486,7 +526,7 @@ static bool fixOfLastKey(const VKEdit& e, Fix& fix) {
 // The filter kept `before`: Backspace twice undoes the fix inside the engine (the first takes the break character,
 // the second puts the typed word and its language back), then the key is pressed again. `e` becomes the one edit for
 // the four. Only shim presses (pressTracked): never the double-key repair (ruling P1), never another filter call.
-static void vetoFix(const ScreenModel& before, Uint16 key, bool shift, double now, VKEdit& e, const Fix& fix) {
+static void vetoFix(int keyBeforeVeto, Uint16 key, bool shift, double now, VKEdit& e, const Fix& fix) {
     veto = Veto();
     veto.fix = fix;
     veto.languageAfterFix = vLanguage;
@@ -494,7 +534,7 @@ static void vetoFix(const ScreenModel& before, Uint16 key, bool shift, double no
     for (int i = 0; i < 2; i++) e = composeEdits(e, pressTracked(KEY_DELETE, false, now));
     e = composeEdits(e, pressTracked(key, shift, now));
     // The model saw one key from the user.
-    model.keyBefore = before.lastKey;
+    model.keyBefore = keyBeforeVeto;
 }
 
 // Backspace twice right after a veto: the second one applies Vikey's fix after all, in its language. The first went
@@ -533,8 +573,8 @@ static const int kCapsVietnameseFloor = 15;
 static std::unordered_set<std::u16string> capsWords;   // lower case
 
 // Vikey's fix `fix` of the word just finished put its raw capitals back; keep the Vietnamese word instead?
-static bool capsLockKeeps(const ScreenModel& before, const Fix& fix) {
-    if (!before.wordCapsLock || before.wordStartLanguage != 1) return false;
+static bool capsLockKeeps(bool wordCapsLock, int wordStartLanguage, const Fix& fix) {
+    if (!wordCapsLock || wordStartLanguage != 1) return false;
     if (fix.after.size() < 2 || fix.after.size() > kMaxScoredKeys || isAscii(fix.before)) return false;
     std::string keys;
     for (char16_t c : fix.after) {
@@ -1164,7 +1204,8 @@ static bool convertLastWordInLanguage(double now, VKEdit& e) {
         std::vector<std::pair<Uint16, bool>> presses;
         if (!keyPresses(target, 1, presses)) return false;
         for (const auto& p : presses) {
-            for (size_t k = 0; k < 26; k++) if (kLetterKeys[k] == p.first) keys += (char16_t)((p.second ? 'A' : 'a') + k);
+            const int8_t idx = letterIndex(p.first);
+            if (idx >= 0) keys += (char16_t)((p.second ? 'A' : 'a') + idx);
         }
     }
     if (keys.empty() || keys.size() > kFixWordMax) return false;
@@ -1338,8 +1379,16 @@ static VKEdit pressUser(uint16_t macKeyCode, int shift, double now) {
 }
 
 static VKEdit pressUserKey(uint16_t macKeyCode, int shift, double now) {
-    const ScreenModel before = model;
     const bool backspace = macKeyCode == KEY_DELETE;
+    const int8_t letterIdx = letterIndex(macKeyCode);
+    const bool letterKey = letterIdx >= 0;
+    const bool wordEmptyBefore = model.line.empty() || !isWordLetter(model.line.back());
+    const bool capsLockBefore = model.wordCapsLock;
+    const int wordStartLanguageBefore = model.wordStartLanguage;
+    const int lastKeyBefore = model.lastKey;
+    // Deep copy of ScreenModel is only needed on non-letter keys (Backspace double-key repair & break-key place names).
+    ScreenModel before;
+    if (!letterKey) before = model;
     VKEdit e;
     if (backspace && reverseVeto(now, e)) {
         hasLastFix = false;
@@ -1353,24 +1402,19 @@ static VKEdit pressUserKey(uint16_t macKeyCode, int shift, double now) {
         else ruleConvert = RuleConvert();
         if (!backspace) hasLastFix = false;
         const int undosBefore = driver->undos;
-        const bool letterKey = isLetterKey(macKeyCode);
         const int languageBefore = vLanguage;
         const bool afterDoubledKey = doubledKeyFlip;
         e = pressTracked(macKeyCode, shift != 0, now);
         if (!backspace) keepSwitchBackUnlessEnglish(languageBefore);
         comeBackAfterDoubledKey(macKeyCode, shift, languageBefore, e);
         if (letterKey) {
-            const bool wordStarted = wordOf(before.line).empty();
-            model.wordCapsLock = (wordStarted || before.wordCapsLock) && capsLockForNextKey;
-            if (wordStarted) { model.wordKeys.clear(); model.wordKeysKnown = true; }
-            for (size_t k = 0; k < 26; k++) {
-                if (kLetterKeys[k] != macKeyCode) continue;
-                if (model.wordKeys.size() >= kFixWordMax) {
-                    model.wordKeysKnown = false;
-                    model.wordKeys.clear();
-                } else if (model.wordKeysKnown) {
-                    model.wordKeys += (char16_t)((shift ? 'A' : 'a') + k);
-                }
+            model.wordCapsLock = (wordEmptyBefore || capsLockBefore) && capsLockForNextKey;
+            if (wordEmptyBefore) { model.wordKeys.clear(); model.wordKeysKnown = true; }
+            if (model.wordKeys.size() >= kFixWordMax) {
+                model.wordKeysKnown = false;
+                model.wordKeys.clear();
+            } else if (model.wordKeysKnown) {
+                model.wordKeys += (char16_t)((shift ? 'A' : 'a') + letterIdx);
             }
         } else if (backspace) {
             model.wordKeysKnown = false;
@@ -1395,15 +1439,15 @@ static VKEdit pressUserKey(uint16_t macKeyCode, int shift, double now) {
                                                            keepKeysAfterKr(before, e))) {
             // kept or typed a place name; nothing for the fix filter
         } else if (fixOfLastKey(e, fix)) {
-            if (capsLockKeeps(before, fix)) {
-                vetoFix(before, macKeyCode, shift != 0, now, e, fix);
+            if (capsLockKeeps(capsLockBefore, wordStartLanguageBefore, fix)) {
+                vetoFix(lastKeyBefore, macKeyCode, shift != 0, now, e, fix);
                 veto.capsLock = true;
             } else if (languageBefore == 1 && finalKKeeps(fix.before, fix.after)) {
                 // A place name with a final k that Vikey switched to English instead ("búk " -> "busk ").
-                vetoFix(before, macKeyCode, shift != 0, now, e, fix);
+                vetoFix(lastKeyBefore, macKeyCode, shift != 0, now, e, fix);
                 veto.capsLock = true;   // the shim's own rule: no undo event on reverse
             } else if (afterDoubledKey && doubledToneKeyKeeps(fix)) {
-                vetoFix(before, macKeyCode, shift != 0, now, e, fix);
+                vetoFix(lastKeyBefore, macKeyCode, shift != 0, now, e, fix);
                 veto.capsLock = true;   // the shim's own rule, as for Caps Lock: no undo event on reverse
                 veto.languageAfterFix = 0;   // the keys come back as typed, in English (Vikey's language for them)
                 // The undo inside vetoFix put English back; the word was no English word, so Vietnamese comes back
@@ -1417,7 +1461,7 @@ static VKEdit pressUserKey(uint16_t macKeyCode, int shift, double now) {
                 model.languageAfterLastKey = 1;
             } else if (fixFilter) {
                 const lk_fix c = toC(fix);
-                if (fixFilter(&c) == 1) vetoFix(before, macKeyCode, shift != 0, now, e, fix);
+                if (fixFilter(&c) == 1) vetoFix(lastKeyBefore, macKeyCode, shift != 0, now, e, fix);
                 else rememberLastFix(fix, macKeyCode, shift != 0);
             } else { rememberLastFix(fix, macKeyCode, shift != 0); }
         } else if (convertFilter && !letterKey) {
@@ -1658,54 +1702,4 @@ int lk_vikey_types_as_is(const char* letters) {
     return ok ? 1 : 0;
 }
 
-int lk_vikey_completions(int vietnamese, const char* prefix, char out[][32], int* scores, int maxOut) {
-    if (!prefix || !prefix[0] || !out || !scores || maxOut <= 0) return 0;
-    const int capped = maxOut > 16 ? 16 : maxOut;
-    char clean[30];
-    int n = 0;
-    for (; prefix[n]; n++) {
-        if (n >= (int)sizeof(clean) - 1) return 0;
-        char c = prefix[n];
-        if (c >= 'A' && c <= 'Z') c = (char)(c - 'A' + 'a');
-        if (c < 'a' || c > 'z') return 0;
-        clean[n] = c;
-    }
-    if (n == 0) return 0;
-    clean[n] = 0;
-    return vAutoSwitchCompletions(vietnamese ? 1 : 0, clean, out, scores, capped);
-}
-
-int lk_vikey_render_telex(const char* letters, uint16_t* out, int maxOut) {
-    if (!letters || !out || maxOut <= 0) return 0;
-    char key[40];
-    int n = 0;
-    for (; letters[n]; n++) {
-        if (n >= (int)sizeof(key) - 1) return 0;
-        char c = letters[n];
-        if (c >= 'A' && c <= 'Z') c = (char)(c - 'A' + 'a');
-        if (c < 'a' || c > 'z') return 0;
-        key[n] = c;
-    }
-    if (n == 0) return 0;
-    key[n] = 0;
-    lk_vikey_init();
-    Uint16 rendered[64];
-    int renderedLen = 0;
-    int score = vAutoSwitchWordScore(1, key, rendered, &renderedLen);
-    if (score == LK_VIKEY_NOT_A_WORD || renderedLen <= 0 || renderedLen > maxOut) return 0;
-    for (int i = 0; i < renderedLen; i++) out[i] = rendered[i];
-    return renderedLen;
-}
-
-}
-
-// Same binary search as TouchModel::shouldCorrect over the generated KeepWords list.
-int lk_vikey_is_keep_word(const char* lowerAscii) {
-    if (!lowerAscii || !*lowerAscii) return 0;
-    for (int lo = 0, hi = kKeepWordsCount - 1; lo <= hi; ) {
-        int mid = (lo + hi) / 2, cmp = strcmp(kKeepWords[mid], lowerAscii);
-        if (cmp == 0) return 1;
-        if (cmp < 0) lo = mid + 1; else hi = mid - 1;
-    }
-    return 0;
 }
