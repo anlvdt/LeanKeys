@@ -12,6 +12,7 @@ public struct VietnameseConversion: Hashable {
 
     public enum CaseTool: String, CaseIterable, Hashable {
         case keep, stripDiacritics, uppercase, lowercase, sentenceCase, titleCase
+        case normalizeToneModern, normalizeToneOld, cleanWhitespace
 
         public var title: String {
             switch self {
@@ -21,6 +22,9 @@ public struct VietnameseConversion: Hashable {
             case .lowercase: return "chữ thường"
             case .sentenceCase: return "Viết hoa đầu câu"
             case .titleCase: return "Viết Hoa Từng Từ"
+            case .normalizeToneModern: return "Dấu kiểu mới (hoà, thuý)"
+            case .normalizeToneOld: return "Dấu kiểu cũ (hòa, thúy)"
+            case .cleanWhitespace: return "Dọn khoảng trắng"
             }
         }
 
@@ -32,6 +36,9 @@ public struct VietnameseConversion: Hashable {
             case .lowercase: return { $0.map { String($0).lowercased() } }
             case .sentenceCase: return VietnameseTextToolkit.sentenceCaseMap
             case .titleCase: return VietnameseTextToolkit.titleCaseMap
+            case .normalizeToneModern: return VietnameseTextToolkit.normalizeToneMap(modern: true)
+            case .normalizeToneOld: return VietnameseTextToolkit.normalizeToneMap(modern: false)
+            case .cleanWhitespace: return VietnameseTextToolkit.cleanWhitespaceMap
             }
         }
     }
@@ -79,18 +86,25 @@ public struct VietnameseConversion: Hashable {
             return decoded
         }.joined(separator: "\n")
         var out = decoded
-        if let map = caseTool.map { out = map(Array(decoded)).joined() }
+        switch caseTool {
+        case .keep: break
+        case .stripDiacritics: out = VietnameseTextToolkit.stripDiacritics(decoded)
+        case .uppercase: out = decoded.uppercased()
+        case .lowercase: out = decoded.lowercased()
+        case .sentenceCase: out = VietnameseTextToolkit.sentenceCase(decoded)
+        case .titleCase: out = VietnameseTextToolkit.titleCase(decoded)
+        case .normalizeToneModern: out = VietnameseTextToolkit.normalizeTone(decoded, modern: true)
+        case .normalizeToneOld: out = VietnameseTextToolkit.normalizeTone(decoded, modern: false)
+        case .cleanWhitespace: out = VietnameseTextToolkit.cleanWhitespace(decoded)
+        }
         if let target { out = target.encode(out) }
         return Result(text: out, decodedFrom: from, skippedUnicodeParts: skipped)
     }
 
-    /// Converts a paragraph that a document stores as several pieces (Word cuts text into runs anywhere,
-    /// even inside "Vieät"). Returns one output piece per input piece, so each keeps its formatting.
-    ///
-    /// Marks that would start a piece but belong to the letter at the end of the previous piece are moved
-    /// back first, so pairs (VNI "eä", UTF-8 byte runs, VIQR "e^", combining marks) are never split.
-    func convertPieces(_ pieces: [String], decodingFrom from: VietnameseCharset?) -> [String] {
-        guard !pieces.isEmpty else { return pieces }
+    /// Converts a paragraph stored as several pieces and also reports whether decoding was skipped because the
+    /// paragraph already read as valid Unicode.
+    func convertPiecesWithStatus(_ pieces: [String], decodingFrom from: VietnameseCharset?) -> (pieces: [String], skippedDecode: Bool) {
+        guard !pieces.isEmpty else { return (pieces, false) }
         var parts = pieces.map { Array($0.unicodeScalars) }
         let joinedOriginal = pieces.joined()
         let skipDecode = from.map { Self.decodeIfBetter(joinedOriginal, $0) == nil } ?? true
@@ -121,7 +135,11 @@ public struct VietnameseConversion: Hashable {
             }
         }
         if let target { decoded = decoded.map { target.encode($0) } }
-        return decoded
+        return (decoded, from != nil && skipDecode)
+    }
+
+    func convertPieces(_ pieces: [String], decodingFrom from: VietnameseCharset?) -> [String] {
+        convertPiecesWithStatus(pieces, decodingFrom: from).pieces
     }
 
     /// Decodes one paragraph, or returns nil when it should stay as it is: it already holds Unicode-only

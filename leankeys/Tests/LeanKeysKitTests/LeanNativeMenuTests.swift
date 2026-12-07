@@ -67,7 +67,13 @@ final class LeanNativeMenuTests: XCTestCase {
         XCTAssertEqual(frontItem?.state, .on)
 
         let toolsItem = items.first { $0.title == "Công cụ chữ" }
-        let undoItem = toolsItem?.submenu?.items.last
+        let subItems = toolsItem?.submenu?.items ?? []
+        XCTAssertTrue(subItems.contains { $0.title == "Chuẩn hóa dấu kiểu mới (hoà, thuý)" })
+        XCTAssertTrue(subItems.contains { $0.title == "Chuẩn hóa dấu kiểu cũ (hòa, thúy)" })
+        XCTAssertTrue(subItems.contains { $0.title == "Dọn khoảng trắng & nối dòng" })
+        let toUnicodeSub = subItems.first { $0.title == "Sang Unicode từ" }?.submenu?.items ?? []
+        XCTAssertTrue(toUnicodeSub.contains { $0.title == "Bảng mã khác" && $0.submenu != nil })
+        let undoItem = subItems.last
         XCTAssertEqual(undoItem?.title, "Hoàn tác lần đổi vừa rồi")
         XCTAssertFalse(undoItem?.isEnabled ?? true)
 

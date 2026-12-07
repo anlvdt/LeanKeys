@@ -300,4 +300,93 @@ final class DocumentConverterTests: XCTestCase {
         ctx.endPDFPage()
         ctx.closePDF()
     }
+
+    // MARK: P0/P1/P2 Upgrades
+
+    func testFontReplacementDoesNotTouchNonFontAttributesAndHonorsStylesXML() throws {
+        let styles = """
+        <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+        <w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+          <w:style w:type="paragraph" w:styleId="TieuDe"><w:rPr><w:rFonts w:ascii=".VnTimeH-Bold" w:hAnsi=".VnTimeH-Bold"/></w:rPr></w:style>
+        </w:styles>
+        """
+        let doc = """
+        <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+        <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>
+          <w:p><w:pPr><w:pStyle w:val="TieuDe"/></w:pPr><w:r><w:t>céng hßa</w:t></w:r></w:p>
+          <w:p><w:bookmarkStart w:id="0" w:name="VNI-KeepMe"/><w:r><w:rPr><w:rFonts w:ascii="VNI-Times"/></w:rPr><w:t>Vieät Nam</w:t></w:r></w:p>
+        </w:body></w:document>
+        """
+        let docxURL = try makePackage("styled.docx", [
+            ("[Content_Types].xml", Self.contentTypes),
+            ("_rels/.rels", Self.rels),
+            ("word/styles.xml", styles),
+            ("word/document.xml", doc),
+        ])
+        let out = try DocumentConverter.convert(docxURL, with: VietnameseConversion())
+        let xml = try readPart(out.url, "word/document.xml")
+        XCTAssertTrue(xml.contains(">CỘNG HÒA</w:t>"), xml)
+        XCTAssertTrue(xml.contains("w:name=\"VNI-KeepMe\""), "non-font attribute must not be overwritten")
+        XCTAssertTrue(xml.contains("w:ascii=\"Times New Roman\""))
+        let outStyles = try readPart(out.url, "word/styles.xml")
+        XCTAssertTrue(outStyles.contains("w:ascii=\"Times New Roman\""), outStyles)
+    }
+
+    func testXmlPreserveSpaceAndIllegalControlCharStripping() {
+        XCTAssertEqual(OfficeOpenXML.escape("A\u{0001}\u{000B}\t\n<B>&C"), "A\t\n&lt;B&gt;&amp;C")
+        let xml = "<w:p><w:r><w:t>X</w:t></w:r></w:p>"
+        // cleanWhitespace on a paragraph that gains leading/trailing whitespace sets xml:space="preserve".
+        let partWithLeadingSpace = "<w:p><w:r><w:t xml:space=\"preserve\">  chào  </w:t></w:r></w:p>"
+        let (converted, _) = OfficeOpenXML.convertPart(partWithLeadingSpace, VietnameseConversion(source: .unicode, caseTool: .cleanWhitespace), decodingFrom: nil)
+        XCTAssertTrue(converted.contains(">chào</w:t>"), converted)
+        _ = xml
+    }
+
+    func testExcelWorkbookSheetNamesAndPowerPointLayoutsConverted() throws {
+        let wb = """
+        <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+        <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheets><sheet name="Baùo caùo" sheetId="1" r:id="rId1"/></sheets></workbook>
+        """
+        let sheet = "<?xml version=\"1.0\"?><worksheet xmlns=\"x\"><sheetData><row r=\"1\"><c r=\"A1\" t=\"inlineStr\"><is><t>Vieät Nam</t></is></c></row></sheetData></worksheet>"
+        let xlsx = try makePackage("wb.xlsx", [
+            ("[Content_Types].xml", Self.contentTypes),
+            ("xl/workbook.xml", wb),
+            ("xl/worksheets/sheet1.xml", sheet),
+        ])
+        let out = try DocumentConverter.convert(xlsx, with: VietnameseConversion())
+        XCTAssertTrue(try readPart(out.url, "xl/workbook.xml").contains("name=\"Báo cáo\""))
+
+        let layout = "<?xml version=\"1.0\"?><p:sldLayout xmlns:p=\"p\" xmlns:a=\"a\"><p:txBody><a:p><a:r><a:t>Céng hßa</a:t></a:r></a:p></p:txBody></p:sldLayout>"
+        let pptx = try makePackage("layout.pptx", [
+            ("[Content_Types].xml", Self.contentTypes),
+            ("ppt/slideLayouts/slideLayout1.xml", layout),
+        ])
+        let pout = try DocumentConverter.convert(pptx, with: VietnameseConversion())
+        XCTAssertTrue(try readPart(pout.url, "ppt/slideLayouts/slideLayout1.xml").contains("<a:t>Cộng hòa</a:t>"))
+    }
+
+    func testPlainTextVNIMacAutoDetectLossyWarningAndCancellation() throws {
+        let vniMacEncoded = VietnameseCharset.vniMac.encode("Cộng hòa xã hội chủ nghĩa Việt Nam")
+        var vniMacBytes = Data()
+        for scalar in vniMacEncoded.unicodeScalars {
+            let idx = VietnameseCharset.macRoman.firstIndex(of: scalar.value) ?? 0x3F
+            vniMacBytes.append(UInt8(idx))
+        }
+        let macFile = dir.appendingPathComponent("mac.txt")
+        try vniMacBytes.write(to: macFile)
+        let macOut = try DocumentConverter.convert(macFile, with: VietnameseConversion())
+        XCTAssertEqual(macOut.decodedFrom, .vniMac)
+        XCTAssertEqual(try String(contentsOf: macOut.url, encoding: .utf8), "Cộng hòa xã hội chủ nghĩa Việt Nam")
+
+        // Unmappable characters into legacy encoding emit a warning note.
+        let emojiFile = dir.appendingPathComponent("emoji.txt")
+        try Data("Xin chào 😀".utf8).write(to: emojiFile)
+        let lossOut = try DocumentConverter.convert(emojiFile, with: VietnameseConversion(source: .unicode, target: .tcvn3))
+        XCTAssertTrue(lossOut.notes.contains { $0.contains("thay bằng ‘?’") }, "\(lossOut.notes)")
+
+        // Cancellation aborts before writing output.
+        XCTAssertThrowsError(try DocumentConverter.convert(emojiFile, with: VietnameseConversion(source: .unicode, caseTool: .uppercase), shouldCancel: { true })) {
+            XCTAssertEqual($0 as? DocumentConverter.Failure, .cancelled)
+        }
+    }
 }

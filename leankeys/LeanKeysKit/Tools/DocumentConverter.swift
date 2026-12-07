@@ -33,6 +33,7 @@ public enum DocumentConverter {
         case notRecognized
         case alreadyUnicode
         case noText
+        case cancelled
         case writeFailed(String)
 
         public var errorDescription: String? {
@@ -42,6 +43,7 @@ public enum DocumentConverter {
             case .notRecognized: return "Không nhận ra bảng mã. Hãy chọn bảng mã nguồn bằng tay."
             case .alreadyUnicode: return "Tệp đã là Unicode, không có gì để chuyển."
             case .noText: return "Không lấy được chữ nào từ tệp."
+            case .cancelled: return "Đã huỷ chuyển đổi."
             case let .writeFailed(why): return "Không ghi được tệp kết quả: \(why)"
             }
         }
@@ -52,7 +54,7 @@ public enum DocumentConverter {
     static let officeExtensions: Set<String> = ["docx", "docm", "dotx", "xlsx", "xlsm", "xltx", "pptx", "pptm", "potx"]
 
     public static let supportedExtensions: [String] =
-        ["docx", "xlsx", "pptx", "doc", "odt", "rtf", "pdf", "txt", "csv", "srt", "html", "htm", "md"]
+        ["docx", "xlsx", "pptx", "doc", "odt", "rtf", "pdf", "txt", "csv", "tsv", "srt", "vtt", "html", "htm", "md", "xml", "json", "log", "tex"]
 
     public static func kind(of url: URL) -> Kind? {
         let ext = url.pathExtension.lowercased()
@@ -67,7 +69,9 @@ public enum DocumentConverter {
     }
 
     /// Converts `url` and writes the result next to it, or into `outputFolder`.
-    public static func convert(_ url: URL, with conversion: VietnameseConversion, outputFolder: URL? = nil) throws -> Output {
+    public static func convert(_ url: URL, with conversion: VietnameseConversion, outputFolder: URL? = nil,
+                               shouldCancel: (() -> Bool)? = nil, onProgress: ((String) -> Void)? = nil) throws -> Output {
+        if shouldCancel?() == true { throw Failure.cancelled }
         guard let kind = kind(of: url) else { throw Failure.unsupported(url.pathExtension.lowercased()) }
         let folder = outputFolder ?? url.deletingLastPathComponent()
         let label = conversion.target?.shortName ?? "Unicode"
@@ -82,9 +86,9 @@ public enum DocumentConverter {
             out = Output(url: out.url, decodedFrom: out.decodedFrom, notes: out.notes + ["Đã lưu thành .docx; bảng và hình phức tạp có thể không giữ được."])
             return out
         case .officeOpenXML:
-            return try OfficeOpenXML.convert(url, conversion, into: folder, label: label)
+            return try OfficeOpenXML.convert(url, conversion, into: folder, label: label, shouldCancel: shouldCancel, onProgress: onProgress)
         case .pdf:
-            return try convertPDF(url, conversion, into: folder, label: label)
+            return try convertPDF(url, conversion, into: folder, label: label, shouldCancel: shouldCancel, onProgress: onProgress)
         }
     }
 
@@ -108,49 +112,79 @@ public enum DocumentConverter {
     /// Reads text files the way they were saved: a BOM or valid UTF-8 means Unicode; anything else is a
     /// legacy 8-bit file, read byte for byte into the code points the encoders work with.
     static func readText(_ data: Data, legacyByteMap: [UInt32] = VietnameseCharset.cp1252) -> (text: String, wasUnicode: Bool) {
-        let bytes = [UInt8](data)
-        if bytes.starts(with: [0xEF, 0xBB, 0xBF]), let s = String(bytes: bytes.dropFirst(3), encoding: .utf8) { return (s, true) }
-        if bytes.starts(with: [0xFF, 0xFE]) || bytes.starts(with: [0xFE, 0xFF]), let s = String(data: data, encoding: .utf16) { return (s, true) }
-        if let s = String(bytes: bytes, encoding: .utf8) { return (s, true) }
+        if data.starts(with: [0xEF, 0xBB, 0xBF]), let s = String(data: data.dropFirst(3), encoding: .utf8) { return (s, true) }
+        if data.starts(with: [0xFF, 0xFE]) || data.starts(with: [0xFE, 0xFF]), let s = String(data: data, encoding: .utf16) { return (s, true) }
+        if let s = String(data: data, encoding: .utf8) { return (s, true) }
         var view = String.UnicodeScalarView()
-        for b in bytes { if let s = Unicode.Scalar(legacyByteMap[Int(b)]) { view.append(s) } }
+        view.reserveCapacity(data.count)
+        for b in data { if let s = Unicode.Scalar(legacyByteMap[Int(b)]) { view.append(s) } }
         return (String(view), false)
+    }
+
+    private static let macRomanReverse: [UInt32: UInt8] = {
+        var map: [UInt32: UInt8] = [:]
+        for (b, cp) in VietnameseCharset.macRoman.enumerated() { map[cp] = UInt8(b) }
+        return map
+    }()
+
+    /// Legacy encodings are written as their bytes; everything else as UTF-8. Returns data and count of unmapped chars replaced by '?'.
+    static func writeTextWithLossCount(_ text: String, target: VietnameseCharset?, ext: String) -> (data: Data, unmappedCount: Int) {
+        switch target {
+        case nil, .viqr?, .unicodeComposite?, .ncrDecimal?, .ncrHex?, .cString?, .utf8Literal?:
+            var data = Data()
+            if ["csv", "tsv"].contains(ext) { data.append(contentsOf: [0xEF, 0xBB, 0xBF]) } // Excel needs the BOM
+            data.append(contentsOf: text.utf8)
+            return (data, 0)
+        case let charset?:
+            let reverse = charset == .vniMac ? macRomanReverse : VietnameseCharset.cp1252Reverse
+            var out = Data()
+            out.reserveCapacity(text.unicodeScalars.count)
+            var lost = 0
+            for s in text.unicodeScalars {
+                if let b = reverse[s.value] {
+                    out.append(b)
+                } else {
+                    out.append(0x3F)
+                    lost += 1
+                }
+            }
+            return (out, lost)
+        }
     }
 
     /// Legacy encodings are written as their bytes; everything else as UTF-8.
     static func writeText(_ text: String, target: VietnameseCharset?, ext: String) -> Data {
-        switch target {
-        case nil, .viqr?, .unicodeComposite?, .ncrDecimal?, .ncrHex?, .cString?:
-            var data = Data()
-            if ["csv", "tsv"].contains(ext) { data.append(contentsOf: [0xEF, 0xBB, 0xBF]) } // Excel needs the BOM
-            data.append(contentsOf: Array(text.utf8))
-            return data
-        case let charset?:
-            let reverse: [UInt32: UInt8]
-            if charset == .vniMac {
-                var map: [UInt32: UInt8] = [:]
-                for (b, cp) in VietnameseCharset.macRoman.enumerated() { map[cp] = UInt8(b) }
-                reverse = map
-            } else {
-                reverse = VietnameseCharset.cp1252Reverse
-            }
-            return Data(text.unicodeScalars.map { reverse[$0.value] ?? 0x3F })
-        }
+        writeTextWithLossCount(text, target: target, ext: ext).data
     }
 
     private static func convertPlainText(_ url: URL, _ conversion: VietnameseConversion, into folder: URL, label: String) throws -> Output {
         let data: Data
         do { data = try Data(contentsOf: url) } catch { throw Failure.unreadable(error.localizedDescription) }
         let byteMap = conversion.source == .charset(.vniMac) ? VietnameseCharset.macRoman : VietnameseCharset.cp1252
-        let (text, _) = readText(data, legacyByteMap: byteMap)
+        var (text, wasUnicode) = readText(data, legacyByteMap: byteMap)
         guard !text.isEmpty else { throw Failure.noText }
-        let result = try checked(conversion.convert(text), conversion: conversion, original: text)
+        var effectiveConversion = conversion
+        var result = effectiveConversion.convert(text)
+        // If raw 8-bit bytes were read as CP1252 and auto-detect failed, retry Mac OS Roman for VNI Mac files.
+        if conversion.source == .auto, !wasUnicode, result.decodedFrom == nil {
+            let (macText, _) = readText(data, legacyByteMap: VietnameseCharset.macRoman)
+            if let guess = VietnameseCharsetDetector.detect(macText),
+               guess.charset == .vniMac || guess.charset == .vniWindows {
+                text = macText
+                effectiveConversion = VietnameseConversion(source: .charset(.vniMac), target: conversion.target, caseTool: conversion.caseTool)
+                result = effectiveConversion.convert(text)
+            }
+        }
+        result = try checked(result, conversion: effectiveConversion, original: text)
         let ext = url.pathExtension.lowercased()
         let out = outputURL(for: url, in: folder, label: label)
-        do { try writeText(result.text, target: conversion.target, ext: ext).write(to: out) } catch {
+        let (written, unmapped) = writeTextWithLossCount(result.text, target: conversion.target, ext: ext)
+        do { try written.write(to: out) } catch {
             throw Failure.writeFailed(error.localizedDescription)
         }
-        return Output(url: out, decodedFrom: result.decodedFrom, notes: notes(for: result))
+        var extraNotes = notes(for: result)
+        if unmapped > 0 { extraNotes.append("Có \(unmapped) ký tự không thuộc bảng mã đích đã được thay bằng ‘?’.") }
+        return Output(url: out, decodedFrom: result.decodedFrom, notes: extraNotes)
     }
 
     /// Turns "nothing happened" into a clear failure instead of writing an identical copy.
@@ -179,35 +213,39 @@ public enum DocumentConverter {
     private static func convertAttributed(_ url: URL, _ conversion: VietnameseConversion, into folder: URL, label: String,
                                           readAs: NSAttributedString.DocumentType, writeAs: NSAttributedString.DocumentType,
                                           ext: String) throws -> Output {
-        let (attributed, from, data): (NSAttributedString, VietnameseCharset?, Data) = try onMain {
-            let attr: NSAttributedString
+        let attr: NSAttributedString = try onMain {
             do {
-                attr = try NSAttributedString(url: url, options: [.documentType: readAs], documentAttributes: nil)
+                return try NSAttributedString(url: url, options: [.documentType: readAs], documentAttributes: nil)
             } catch { throw Failure.unreadable(error.localizedDescription) }
-            guard attr.length > 0 else { throw Failure.noText }
-            let detectedFrom: VietnameseCharset?
-            switch conversion.source {
-            case .unicode: detectedFrom = nil
-            case let .charset(c): detectedFrom = c
-            case .auto: detectedFrom = VietnameseCharsetDetector.detect(attr.string)?.charset ?? fontHint(in: attr)
-            }
-            if conversion.source == .auto, detectedFrom == nil, conversion.target == nil, conversion.caseTool == .keep {
-                throw VietnameseCharset.containsUnicodeVietnamese(attr.string) ? Failure.alreadyUnicode : Failure.notRecognized
-            }
-            let converted = convertAttributed(attr, conversion, decodingFrom: detectedFrom)
-            let encoded: Data
-            do {
-                encoded = try converted.data(from: NSRange(location: 0, length: converted.length),
-                                             documentAttributes: [.documentType: writeAs])
-            } catch { throw Failure.writeFailed(error.localizedDescription) }
-            return (attr, detectedFrom, encoded)
         }
-        _ = attributed
+        guard attr.length > 0 else { throw Failure.noText }
+        let plainText = attr.string
+        let detectedFrom: VietnameseCharset?
+        switch conversion.source {
+        case .unicode: detectedFrom = nil
+        case let .charset(c): detectedFrom = c
+        case .auto:
+            if let detected = VietnameseCharsetDetector.detect(plainText)?.charset {
+                detectedFrom = detected
+            } else {
+                detectedFrom = try onMain { fontHint(in: attr) }
+            }
+        }
+        if conversion.source == .auto, detectedFrom == nil, conversion.target == nil, conversion.caseTool == .keep {
+            throw VietnameseCharset.containsUnicodeVietnamese(plainText) ? Failure.alreadyUnicode : Failure.notRecognized
+        }
+        let data: Data = try onMain {
+            let converted = convertAttributed(attr, conversion, decodingFrom: detectedFrom)
+            do {
+                return try converted.data(from: NSRange(location: 0, length: converted.length),
+                                          documentAttributes: [.documentType: writeAs])
+            } catch { throw Failure.writeFailed(error.localizedDescription) }
+        }
         let out = outputURL(for: url, in: folder, label: label, ext: ext)
         do {
             try data.write(to: out)
         } catch { throw Failure.writeFailed(error.localizedDescription) }
-        return Output(url: out, decodedFrom: from, notes: from.map { ["Bảng mã nguồn: \($0.shortName)"] } ?? [])
+        return Output(url: out, decodedFrom: detectedFrom, notes: detectedFrom.map { ["Bảng mã nguồn: \($0.shortName)"] } ?? [])
     }
 
     /// The legacy encoding a document's fonts point to (.VnTime → TCVN3, VNI-Times → VNI).
@@ -215,8 +253,9 @@ public enum DocumentConverter {
         var hint: VietnameseCharset?
         text.enumerateAttribute(.font, in: NSRange(location: 0, length: text.length)) { value, _, stop in
             guard let name = (value as? NSFont)?.fontName else { return }
-            if name.hasPrefix(".Vn") { hint = .tcvn3; stop.pointee = true }
-            else if name.hasPrefix("VNI-") { hint = .vniWindows; stop.pointee = true }
+            let lower = name.lowercased()
+            if lower.hasPrefix(".vn") { hint = .tcvn3; stop.pointee = true }
+            else if lower.hasPrefix("vni-") { hint = .vniWindows; stop.pointee = true }
         }
         return hint
     }
@@ -237,12 +276,10 @@ public enum DocumentConverter {
             for (i, piece) in pieces.enumerated() {
                 var attrs = runs[i].1
                 var piece = piece
-                if from != nil, conversion.target == nil, let font = attrs[.font] as? NSFont {
-                    let name = font.fontName
-                    if name.hasPrefix(".Vn") || name.hasPrefix("VNI-") {
-                        if name.hasPrefix(".Vn"), name.hasSuffix("H") { piece = piece.uppercased() }
-                        attrs[.font] = ClipboardTextTool.unicodeFont(replacing: name, size: font.pointSize)
-                    }
+                if from != nil, conversion.target == nil, let font = attrs[.font] as? NSFont,
+                   ClipboardTextTool.isLegacyVietnameseFontName(font.fontName) {
+                    if ClipboardTextTool.isTCVN3AllCapsFontName(font.fontName) { piece = piece.uppercased() }
+                    attrs[.font] = ClipboardTextTool.unicodeFont(replacing: font)
                 }
                 out.append(NSAttributedString(string: piece, attributes: attrs))
             }
@@ -253,14 +290,16 @@ public enum DocumentConverter {
 
     // MARK: - PDF
 
-    private static func convertPDF(_ url: URL, _ conversion: VietnameseConversion, into folder: URL, label: String) throws -> Output {
+    private static func convertPDF(_ url: URL, _ conversion: VietnameseConversion, into folder: URL, label: String,
+                                   shouldCancel: (() -> Bool)? = nil, onProgress: ((String) -> Void)? = nil) throws -> Output {
         guard let document = PDFDocument(url: url) else { throw Failure.unreadable("PDF hỏng hoặc có mật khẩu.") }
         var notes: [String] = ["PDF không sửa trực tiếp được; chữ đã được lấy ra và lưu thành .txt."]
         var text = document.string ?? ""
         if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            text = try recognizeText(in: document)
+            text = try recognizeText(in: document, shouldCancel: shouldCancel, onProgress: onProgress)
             notes.append("PDF là ảnh quét: chữ được đọc bằng OCR, nên kiểm tra lại.")
         }
+        if shouldCancel?() == true { throw Failure.cancelled }
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw Failure.noText }
         var conversion = conversion
         // OCR output is already Unicode.
@@ -272,21 +311,29 @@ public enum DocumentConverter {
             result = try checked(conversion.convert(text), conversion: conversion, original: text)
         }
         let out = outputURL(for: url, in: folder, label: label, ext: "txt")
-        do { try writeText(result.text, target: conversion.target, ext: "txt").write(to: out) } catch {
+        let (written, unmapped) = writeTextWithLossCount(result.text, target: conversion.target, ext: "txt")
+        do { try written.write(to: out) } catch {
             throw Failure.writeFailed(error.localizedDescription)
         }
-        return Output(url: out, decodedFrom: result.decodedFrom, notes: notes + Self.notes(for: result))
+        var allNotes = notes + Self.notes(for: result)
+        if unmapped > 0 { allNotes.append("Có \(unmapped) ký tự không thuộc bảng mã đích đã được thay bằng ‘?’.") }
+        return Output(url: out, decodedFrom: result.decodedFrom, notes: allNotes)
     }
 
     /// Reads a scanned PDF with Apple's on-device text recognition (Vietnamese and English).
-    static func recognizeText(in document: PDFDocument) throws -> String {
+    static func recognizeText(in document: PDFDocument, shouldCancel: (() -> Bool)? = nil,
+                              onProgress: ((String) -> Void)? = nil) throws -> String {
         var pages: [String] = []
-        for index in 0..<document.pageCount {
+        let total = document.pageCount
+        for index in 0..<total {
+            if shouldCancel?() == true { throw Failure.cancelled }
+            onProgress?("OCR trang \(index + 1)/\(total)…")
             let pageText: String? = try autoreleasepool {
                 guard let page = document.page(at: index) else { return nil }
                 let bounds = page.bounds(for: .mediaBox)
-                let scale: CGFloat = 2.5
-                let size = NSSize(width: bounds.width * scale, height: bounds.height * scale)
+                let maxSide = max(bounds.width, bounds.height)
+                let scale: CGFloat = maxSide > 0 ? min(2.5, 2800.0 / maxSide) : 2.5
+                let size = NSSize(width: max(1, bounds.width * scale), height: max(1, bounds.height * scale))
                 let image = page.thumbnail(of: size, for: .mediaBox)
                 guard let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
                 let request = VNRecognizeTextRequest()
@@ -320,12 +367,22 @@ enum OfficeOpenXML {
             return name == "document.xml" || name.hasPrefix("header") || name.hasPrefix("footer")
                 || name == "footnotes.xml" || name == "endnotes.xml" || name == "comments.xml"
         }
-        if p.hasPrefix("ppt/slides/") || p.hasPrefix("ppt/notesslides/") { return true }
+        if p.hasPrefix("ppt/slides/") || p.hasPrefix("ppt/notesslides/")
+            || p.hasPrefix("ppt/slidelayouts/") || p.hasPrefix("ppt/slidemasters/") { return true }
         if p == "xl/sharedstrings.xml" || p.hasPrefix("xl/worksheets/") { return true }
         return false
     }
 
-    static func convert(_ url: URL, _ conversion: VietnameseConversion, into folder: URL, label: String) throws -> DocumentConverter.Output {
+    private static func isFontOrMetadataXML(_ path: String) -> Bool {
+        let p = path.lowercased()
+        guard p.hasSuffix(".xml") else { return false }
+        if isTextPart(p) { return true }
+        return p == "word/styles.xml" || p == "word/fonttable.xml" || p == "xl/styles.xml"
+            || p == "xl/workbook.xml" || p.hasPrefix("word/theme/") || p.hasPrefix("ppt/theme/")
+    }
+
+    static func convert(_ url: URL, _ conversion: VietnameseConversion, into folder: URL, label: String,
+                        shouldCancel: (() -> Bool)? = nil, onProgress: ((String) -> Void)? = nil) throws -> DocumentConverter.Output {
         let fm = FileManager.default
         let work = fm.temporaryDirectory.appendingPathComponent("LeanKeysConvert-\(UUID().uuidString)", isDirectory: true)
         defer { try? fm.removeItem(at: work) }
@@ -333,26 +390,41 @@ enum OfficeOpenXML {
             throw DocumentConverter.Failure.writeFailed(error.localizedDescription)
         }
         try validateArchive(at: url)
+        if shouldCancel?() == true { throw DocumentConverter.Failure.cancelled }
         try run("/usr/bin/unzip", ["-q", "-o", url.path, "-d", work.path])
         try validateExtractedTree(at: work)
+        if shouldCancel?() == true { throw DocumentConverter.Failure.cancelled }
 
-        let files = (fm.enumerator(at: work, includingPropertiesForKeys: nil)?.allObjects as? [URL] ?? [])
-            .filter { $0.pathExtension.lowercased() == "xml" || $0.pathExtension.lowercased() == "rels" }
+        let allXML = (fm.enumerator(at: work, includingPropertiesForKeys: nil)?.allObjects as? [URL] ?? [])
+            .filter { $0.pathExtension.lowercased() == "xml" }
         let root = work.standardizedFileURL.path
         func relative(_ f: URL) -> String { String(f.standardizedFileURL.path.dropFirst(root.count + 1)) }
-        let textParts = files.filter { isTextPart(relative($0)) }.sorted { relative($0) < relative($1) }
+        let relevantFiles = allXML.filter { isFontOrMetadataXML(relative($0)) }
+        let textParts = relevantFiles.filter { isTextPart(relative($0)) }.sorted { relative($0) < relative($1) }
+        let workbookPart = relevantFiles.first { relative($0).lowercased() == "xl/workbook.xml" }
         guard !textParts.isEmpty else { throw DocumentConverter.Failure.unreadable("không phải tệp Word/Excel/PowerPoint hợp lệ.") }
 
         var xml: [URL: String] = [:]
-        for part in files where part.pathExtension.lowercased() == "xml" {
+        var allCapsStyles: Set<String> = []
+        for part in relevantFiles {
             guard let data = try? Data(contentsOf: part), let s = String(data: data, encoding: .utf8) else { continue }
             xml[part] = s
+            if relative(part).lowercased() == "word/styles.xml" {
+                allCapsStyles = allCapsStyleIDs(in: s)
+            }
         }
 
-        let original = xml
-        // Decide the source once for the whole document.
-        let allText = textParts.compactMap { xml[$0] }.map { paragraphs(in: $0).map { $0.texts.joined() }.joined(separator: "\n") }
-            .joined(separator: "\n")
+        // Parse each text part once and reuse the parsed paragraphs for both detection and conversion.
+        var parsedParts: [URL: [Paragraph]] = [:]
+        var textChunks: [String] = []
+        for part in textParts {
+            guard let source = xml[part] else { continue }
+            let paras = paragraphs(in: source, allCapsStyleIDs: allCapsStyles)
+            parsedParts[part] = paras
+            for p in paras { textChunks.append(p.texts.joined()) }
+        }
+        let allText = textChunks.joined(separator: "\n")
+
         let from: VietnameseCharset?
         switch conversion.source {
         case .unicode: from = nil
@@ -364,20 +436,41 @@ enum OfficeOpenXML {
             throw VietnameseCharset.containsUnicodeVietnamese(allText) ? DocumentConverter.Failure.alreadyUnicode : DocumentConverter.Failure.notRecognized
         }
 
+        var modified = Set<URL>()
         var skipped = 0
-        for part in textParts {
-            guard let source = xml[part] else { continue }
-            let (converted, skippedHere) = convertPart(source, conversion, decodingFrom: from)
-            xml[part] = converted
+        for (idx, part) in textParts.enumerated() {
+            if shouldCancel?() == true { throw DocumentConverter.Failure.cancelled }
+            if textParts.count > 1 { onProgress?("Đang chuyển \(idx + 1)/\(textParts.count)…") }
+            guard let source = xml[part], let paras = parsedParts[part] else { continue }
+            let (converted, skippedHere) = convertPart(source, paragraphs: paras, conversion, decodingFrom: from)
+            if converted != source {
+                xml[part] = converted
+                modified.insert(part)
+            }
             skipped += skippedHere
         }
-        if from != nil, conversion.target == nil {
-            for (part, source) in xml { xml[part] = replaceLegacyFonts(source) }
+        if let workbookPart, let wbXML = xml[workbookPart] {
+            let updatedWB = convertWorkbookSheetNames(wbXML, conversion, decodingFrom: from)
+            if updatedWB != wbXML {
+                xml[workbookPart] = updatedWB
+                modified.insert(workbookPart)
+            }
         }
-        for (part, source) in xml where source != original[part] {
+        if from != nil, conversion.target == nil {
+            for (part, source) in xml {
+                let updated = replaceLegacyFonts(source)
+                if updated != source {
+                    xml[part] = updated
+                    modified.insert(part)
+                }
+            }
+        }
+        for part in modified {
+            guard let source = xml[part] else { continue }
             do { try Data(source.utf8).write(to: part) } catch { throw DocumentConverter.Failure.writeFailed(error.localizedDescription) }
         }
 
+        if shouldCancel?() == true { throw DocumentConverter.Failure.cancelled }
         let out = DocumentConverter.outputURL(for: url, in: folder, label: label)
         // [Content_Types].xml first, then the rest, without Finder clutter.
         try run("/usr/bin/zip", ["-X", "-q", "-r", out.path, "[Content_Types].xml", ".", "-x", ".DS_Store", "__MACOSX/*"], in: work)
@@ -393,76 +486,179 @@ enum OfficeOpenXML {
     // MARK: Text nodes
 
     struct Paragraph {
-        var ranges: [Range<String.Index>] // content ranges of the text nodes, in document order
-        var texts: [String] // unescaped
-        var allCapsFlags: [Bool] = [] // true when the enclosing run uses a TCVN3 all-caps font (.Vn*H)
+        struct Node {
+            let tagName: String
+            let openTagRange: Range<String.Index>
+            let contentRange: Range<String.Index>
+            let hasPreserveSpace: Bool
+            let allCaps: Bool
+        }
+        var nodes: [Node] = []
+        var texts: [String] = [] // unescaped
+        var ranges: [Range<String.Index>] { nodes.map(\.contentRange) }
+        var allCapsFlags: [Bool] { nodes.map(\.allCaps) }
     }
 
-    private static let textNode = try! NSRegularExpression(pattern: "<(w:t|a:t|t)(\\s[^>]*)?>([^<]*)</\\1>")
+    private static let textNode = try! NSRegularExpression(pattern: "(<(w:t|a:t|t)(?:\\s[^>]*)?>)([^<]*)</\\2>")
     private static let paragraphEnd = try! NSRegularExpression(pattern: "</(w:p|a:p|si|is)>")
-    private static let allCapsLegacyFont = try! NSRegularExpression(pattern: "=\"\\.Vn[^\"]*H\"")
+    private static let allCapsLegacyFont = try! NSRegularExpression(pattern: "(?i)=\"\\.Vn[^\"]*H(?:[-_ ][^\"]*)?\"")
+    private static let styleBlock = try! NSRegularExpression(pattern: "<w:style\\b[^>]*w:styleId=\"([^\"]+)\"[^>]*>([\\s\\S]*?)</w:style>")
+    private static let runStyleRef = try! NSRegularExpression(pattern: "<w:rStyle\\b[^>]*w:val=\"([^\"]+)\"")
+    private static let paraStyleRef = try! NSRegularExpression(pattern: "<w:pStyle\\b[^>]*w:val=\"([^\"]+)\"")
 
-    /// True when the XML immediately preceding a text node within the same run specifies a TCVN3 all-caps font
-    /// (such as `.VnTimeH` or `.VnArialH`).
-    private static func isAllCapsRun(in xml: NSString, before location: Int) -> Bool {
+    static func allCapsStyleIDs(in stylesXML: String) -> Set<String> {
+        let ns = stylesXML as NSString
+        var ids = Set<String>()
+        for match in styleBlock.matches(in: stylesXML, range: NSRange(location: 0, length: ns.length)) {
+            let id = ns.substring(with: match.range(at: 1))
+            let body = ns.substring(with: match.range(at: 2))
+            if allCapsLegacyFont.firstMatch(in: body, range: NSRange(location: 0, length: (body as NSString).length)) != nil {
+                ids.insert(id)
+            }
+        }
+        return ids
+    }
+
+    /// True when the enclosing run or paragraph style specifies a TCVN3 all-caps font (e.g. `.VnTimeH`, `.VnTimeH-Bold`).
+    private static func isAllCapsRun(in xml: NSString, before location: Int, allCapsStyleIDs: Set<String>) -> Bool {
         let searchStart = max(0, location - 2048)
         let window = xml.substring(with: NSRange(location: searchStart, length: location - searchStart))
-        // Find the start of the enclosing run (<w:r> / <w:r ...> or <a:r> / <a:r ...>), not crossing a run/paragraph end.
         let runOpen = [
             window.range(of: "<w:r>", options: .backwards)?.lowerBound,
             window.range(of: "<w:r ", options: .backwards)?.lowerBound,
             window.range(of: "<a:r>", options: .backwards)?.lowerBound,
             window.range(of: "<a:r ", options: .backwards)?.lowerBound,
         ].compactMap { $0 }.max()
-        guard let runOpen else { return false }
-        let runSlice = String(window[runOpen...])
-        if runSlice.contains("</w:r>") || runSlice.contains("</a:r>") || runSlice.contains("</w:p>") || runSlice.contains("</a:p>") {
-            return false
+        if let runOpen {
+            let runSlice = String(window[runOpen...])
+            if !runSlice.contains("</w:r>"), !runSlice.contains("</a:r>"),
+               !runSlice.contains("</w:p>"), !runSlice.contains("</a:p>") {
+                let sliceNS = runSlice as NSString
+                if allCapsLegacyFont.firstMatch(in: runSlice, range: NSRange(location: 0, length: sliceNS.length)) != nil {
+                    return true
+                }
+                if !allCapsStyleIDs.isEmpty,
+                   let match = runStyleRef.firstMatch(in: runSlice, range: NSRange(location: 0, length: sliceNS.length)),
+                   allCapsStyleIDs.contains(sliceNS.substring(with: match.range(at: 1))) {
+                    return true
+                }
+            }
         }
-        let sliceNS = runSlice as NSString
-        return allCapsLegacyFont.firstMatch(in: runSlice, range: NSRange(location: 0, length: sliceNS.length)) != nil
+        if !allCapsStyleIDs.isEmpty,
+           let pOpen = [window.range(of: "<w:p>", options: .backwards)?.lowerBound,
+                        window.range(of: "<w:p ", options: .backwards)?.lowerBound].compactMap({ $0 }).max() {
+            let pSlice = String(window[pOpen...])
+            if !pSlice.contains("</w:p>") {
+                let pNS = pSlice as NSString
+                if let match = paraStyleRef.firstMatch(in: pSlice, range: NSRange(location: 0, length: pNS.length)),
+                   allCapsStyleIDs.contains(pNS.substring(with: match.range(at: 1))) {
+                    return true
+                }
+            }
+        }
+        return false
     }
 
     /// Groups text nodes into paragraphs: a paragraph ends where Word/PowerPoint/Excel closes one.
-    static func paragraphs(in xml: String) -> [Paragraph] {
+    static func paragraphs(in xml: String, allCapsStyleIDs: Set<String> = []) -> [Paragraph] {
         let ns = xml as NSString
         var result: [Paragraph] = []
-        var current = Paragraph(ranges: [], texts: [], allCapsFlags: [])
+        var current = Paragraph()
         var lastEnd = 0
         for match in textNode.matches(in: xml, range: NSRange(location: 0, length: ns.length)) {
             let gap = NSRange(location: lastEnd, length: match.range.location - lastEnd)
-            if !current.ranges.isEmpty, paragraphEnd.firstMatch(in: xml, range: gap) != nil {
+            if !current.nodes.isEmpty, paragraphEnd.firstMatch(in: xml, range: gap) != nil {
                 result.append(current)
-                current = Paragraph(ranges: [], texts: [], allCapsFlags: [])
+                current = Paragraph()
             }
-            let content = match.range(at: 3)
-            if let r = Range(content, in: xml) {
-                current.ranges.append(r)
-                current.texts.append(unescape(String(xml[r])))
-                current.allCapsFlags.append(isAllCapsRun(in: ns, before: match.range.location))
+            if let openRange = Range(match.range(at: 1), in: xml),
+               let contentRange = Range(match.range(at: 3), in: xml) {
+                let tagName = ns.substring(with: match.range(at: 2))
+                let openTag = xml[openRange]
+                let preserve = openTag.contains("xml:space=")
+                let allCaps = isAllCapsRun(in: ns, before: match.range.location, allCapsStyleIDs: allCapsStyleIDs)
+                current.nodes.append(Paragraph.Node(
+                    tagName: tagName,
+                    openTagRange: openRange,
+                    contentRange: contentRange,
+                    hasPreserveSpace: preserve,
+                    allCaps: allCaps
+                ))
+                current.texts.append(unescape(String(xml[contentRange])))
             }
             lastEnd = match.range.location + match.range.length
         }
-        if !current.ranges.isEmpty { result.append(current) }
+        if !current.nodes.isEmpty { result.append(current) }
         return result
     }
 
     static func convertPart(_ xml: String, _ conversion: VietnameseConversion, decodingFrom from: VietnameseCharset?) -> (String, Int) {
-        var replacements: [(Range<String.Index>, String)] = []
+        convertPart(xml, paragraphs: paragraphs(in: xml), conversion, decodingFrom: from)
+    }
+
+    static func convertPart(_ xml: String, paragraphs parsed: [Paragraph], _ conversion: VietnameseConversion,
+                            decodingFrom from: VietnameseCharset?) -> (String, Int) {
+        guard !parsed.isEmpty else { return (xml, 0) }
+        var out = ""
+        out.reserveCapacity(xml.count + xml.count / 8)
+        var cursor = xml.startIndex
         var skipped = 0
-        for para in paragraphs(in: xml) {
-            if let from, VietnameseConversion.decodeIfBetter(para.texts.joined(), from) == nil { skipped += 1 }
-            let converted = conversion.convertPieces(para.texts, decodingFrom: from)
-            for (index, (range, rawText)) in zip(para.ranges, converted).enumerated() {
-                let isAllCaps = from != nil && conversion.target == nil
-                    && index < para.allCapsFlags.count && para.allCapsFlags[index]
+        for para in parsed {
+            let (converted, skippedHere) = conversion.convertPiecesWithStatus(para.texts, decodingFrom: from)
+            if skippedHere { skipped += 1 }
+            for ((node, origText), rawText) in zip(zip(para.nodes, para.texts), converted) {
+                let isAllCaps = from != nil && conversion.target == nil && node.allCaps
                 let text = isAllCaps ? rawText.uppercased() : rawText
-                replacements.append((range, escape(text)))
+                let escaped = escape(text)
+                let gainedBoundarySpace = (escaped.first?.isWhitespace == true && origText.first?.isWhitespace != true)
+                    || (escaped.last?.isWhitespace == true && origText.last?.isWhitespace != true)
+                let needsPreserve = !node.hasPreserveSpace && gainedBoundarySpace
+                if needsPreserve {
+                    let closeIdx = xml.index(before: node.openTagRange.upperBound)
+                    out += xml[cursor..<closeIdx]
+                    out += " xml:space=\"preserve\">"
+                    out += escaped
+                } else {
+                    out += xml[cursor..<node.contentRange.lowerBound]
+                    out += escaped
+                }
+                cursor = node.contentRange.upperBound
             }
         }
-        var out = xml
-        for (range, text) in replacements.reversed() { out.replaceSubrange(range, with: text) }
+        out += xml[cursor...]
         return (out, skipped)
+    }
+
+    private static let sheetTag = try! NSRegularExpression(pattern: "(<sheet\\b[^>]*\\bname=\")([^\"]+)(\")")
+
+    static func convertWorkbookSheetNames(_ xml: String, _ conversion: VietnameseConversion,
+                                          decodingFrom from: VietnameseCharset?) -> String {
+        guard from != nil || conversion.caseTool != .keep || conversion.target != nil else { return xml }
+        let ns = xml as NSString
+        var out = ""
+        out.reserveCapacity(xml.count)
+        var last = 0
+        let nameConv = VietnameseConversion(
+            source: from.map { .charset($0) } ?? .unicode,
+            target: conversion.target,
+            caseTool: conversion.caseTool
+        )
+        for match in sheetTag.matches(in: xml, range: NSRange(location: 0, length: ns.length)) {
+            out += ns.substring(with: NSRange(location: last, length: match.range(at: 1).location - last))
+            out += ns.substring(with: match.range(at: 1))
+            let rawName = unescape(ns.substring(with: match.range(at: 2)))
+            var converted = nameConv.convert(rawName).text
+            // Excel sheet names cannot exceed 31 characters or contain \ / ? * [ ] :
+            for forbidden in ["\\", "/", "?", "*", "[", "]", ":"] {
+                converted = converted.replacingOccurrences(of: forbidden, with: " ")
+            }
+            if converted.count > 31 { converted = String(converted.prefix(31)) }
+            out += escape(converted.isEmpty ? rawName : converted)
+            out += ns.substring(with: match.range(at: 3))
+            last = match.range.location + match.range.length
+        }
+        out += ns.substring(from: last)
+        return out
     }
 
     static func unescape(_ s: String) -> String {
@@ -474,17 +670,37 @@ enum OfficeOpenXML {
     }
 
     static func escape(_ s: String) -> String {
-        s.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
-            .replacingOccurrences(of: ">", with: "&gt;")
+        var out = ""
+        out.reserveCapacity(s.count)
+        for scalar in s.unicodeScalars {
+            let v = scalar.value
+            // Strip illegal XML 1.0 control characters (keep \t 0x09, \n 0x0A, \r 0x0D).
+            if (v < 0x20 && v != 0x09 && v != 0x0A && v != 0x0D) || v == 0xFFFE || v == 0xFFFF {
+                continue
+            }
+            switch v {
+            case 0x26: out += "&amp;"
+            case 0x3C: out += "&lt;"
+            case 0x3E: out += "&gt;"
+            default: out.unicodeScalars.append(scalar)
+            }
+        }
+        return out
     }
 
     // MARK: Fonts
 
-    private static let legacyFontValue = try! NSRegularExpression(pattern: "=\"(\\.Vn[^\"]*|VNI-[^\"]*)\"")
+    /// Matches only XML font attributes (`w:ascii`, `w:hAnsi`, `w:cs`, `w:eastAsia`, `typeface`, `<name ... val=`, `<w:rFont ... w:val=`).
+    private static let legacyFontAttr = try! NSRegularExpression(
+        pattern: "(?i)((?:w:ascii|w:hAnsi|w:cs|w:eastAsia|typeface|\\bval|w:val)=\")(\\.Vn[^\"]*|VNI-[^\"]*)(\")"
+    )
 
     static func fontHint(in xml: String) -> VietnameseCharset? {
-        if xml.contains("\".Vn") { return .tcvn3 }
-        if xml.contains("\"VNI-") { return .vniWindows }
+        let ns = xml as NSString
+        guard let match = legacyFontAttr.firstMatch(in: xml, range: NSRange(location: 0, length: ns.length)) else { return nil }
+        let name = ns.substring(with: match.range(at: 2)).lowercased()
+        if name.hasPrefix(".vn") { return .tcvn3 }
+        if name.hasPrefix("vni-") { return .vniWindows }
         return nil
     }
 
@@ -492,10 +708,13 @@ enum OfficeOpenXML {
     static func replaceLegacyFonts(_ xml: String) -> String {
         let ns = xml as NSString
         var out = ""
+        out.reserveCapacity(xml.count)
         var last = 0
-        for match in legacyFontValue.matches(in: xml, range: NSRange(location: 0, length: ns.length)) {
+        for match in legacyFontAttr.matches(in: xml, range: NSRange(location: 0, length: ns.length)) {
             out += ns.substring(with: NSRange(location: last, length: match.range.location - last))
-            out += "=\"\(unicodeFontName(for: ns.substring(with: match.range(at: 1))))\""
+            out += ns.substring(with: match.range(at: 1))
+            out += unicodeFontName(for: ns.substring(with: match.range(at: 2)))
+            out += ns.substring(with: match.range(at: 3))
             last = match.range.location + match.range.length
         }
         out += ns.substring(from: last)

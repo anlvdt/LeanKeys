@@ -11,15 +11,48 @@ public enum TextToolCommand: Hashable {
 /// Runs a text tool from the menu and says what happened in a small panel near the top of the screen, since
 /// the popover closes as soon as the menu item is picked.
 public enum TextToolRunner {
+    private static let workQueue = DispatchQueue(label: "LeanKeys.textTool.clipboard", qos: .userInitiated)
+    private static let backgroundPlainByteThreshold = 64 * 1024
+    private static let backgroundAutoDetectThreshold = 16 * 1024
+
     public static func perform(_ command: TextToolCommand) {
-        let outcome: VietnameseTextToolkit.Outcome
         switch command {
         case .openConverter:
             ConverterWindowController.shared.show()
-            return
-        case let .run(action): outcome = VietnameseTextToolkit.applyToClipboard(action)
-        case .undo: outcome = VietnameseTextToolkit.undoLastClipboardChange()
+        case .undo:
+            present(VietnameseTextToolkit.undoLastClipboardChange())
+        case let .run(action):
+            let pasteboard = NSPasteboard.general
+            guard let plain = pasteboard.string(forType: .string), !plain.isEmpty else {
+                present(.emptyClipboard)
+                return
+            }
+            let rtfData = pasteboard.data(forType: .rtf)
+            let isAutoDetect = action == .toUnicode(from: nil)
+            let shouldRunInBackground = rtfData == nil && (
+                plain.utf8.count > backgroundPlainByteThreshold
+                || (isAutoDetect && plain.utf8.count > backgroundAutoDetectThreshold)
+            )
+            if !shouldRunInBackground {
+                present(VietnameseTextToolkit.applyToClipboard(action, pasteboard: pasteboard))
+                return
+            }
+            let expectedChangeCount = pasteboard.changeCount
+            workQueue.async {
+                let prepared = ClipboardTextTool.shared.prepare(action, plain: plain, rich: nil)
+                DispatchQueue.main.async {
+                    if pasteboard.changeCount != expectedChangeCount {
+                        TextToolHUD.show("Bộ nhớ tạm đã thay đổi, giữ nguyên nội dung mới.", success: false)
+                        return
+                    }
+                    let outcome = ClipboardTextTool.shared.commit(prepared, pasteboard: pasteboard, expectedChangeCount: expectedChangeCount)
+                    present(outcome)
+                }
+            }
         }
+    }
+
+    private static func present(_ outcome: VietnameseTextToolkit.Outcome) {
         TextToolHUD.show(outcome.message, success: outcome.succeeded)
         if !outcome.succeeded { NSSound.beep() }
     }

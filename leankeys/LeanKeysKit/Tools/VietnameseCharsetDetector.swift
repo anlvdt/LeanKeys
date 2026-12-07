@@ -61,15 +61,21 @@ public enum VietnameseCharsetDetector {
         var total = 0
         for scalar in text.unicodeScalars where isJunk(scalar) { total -= 3 }
         var word = ""
-        func flush() {
-            defer { word = "" }
-            guard !word.isEmpty, word.unicodeScalars.contains(where: { !$0.isASCII }) else { return }
+        word.reserveCapacity(16)
+        var hasNonASCII = false
+        for ch in text {
+            if ch.isLetter {
+                word.append(ch)
+                if !ch.isASCII { hasNonASCII = true }
+            } else if !word.isEmpty {
+                if hasNonASCII { total += VietnameseSyllable.isValid(word) ? 2 : -2 }
+                word.removeAll(keepingCapacity: true)
+                hasNonASCII = false
+            }
+        }
+        if !word.isEmpty, hasNonASCII {
             total += VietnameseSyllable.isValid(word) ? 2 : -2
         }
-        for ch in text {
-            if ch.isLetter { word.append(ch) } else { flush() }
-        }
-        flush()
         return total
     }
 
@@ -97,29 +103,67 @@ enum VietnameseSyllable {
     private static let onsets: [String] = ["ngh", "ng", "gh", "gi", "kh", "nh", "ph", "th", "tr", "ch", "qu",
                                            "b", "c", "d", "đ", "g", "h", "k", "l", "m", "n", "p", "r", "s", "t", "v", "x", ""]
     private static let codas: Set<String> = ["", "c", "ch", "m", "n", "ng", "nh", "p", "t"]
-    /// Vowel groups after removing tones (hats, breves and horns kept).
-    private static let nuclei: Set<String> = [
-        "a", "ă", "â", "e", "ê", "i", "o", "ô", "ơ", "u", "ư", "y",
-        "ai", "ao", "au", "ay", "âu", "ây", "eo", "êu", "ia", "iê", "iu", "oa", "oă", "oe", "oi", "oo", "ôi", "ơi",
-        "ua", "uâ", "uê", "ui", "uô", "uơ", "uy", "ưa", "ưi", "ươ", "ưu", "yê",
-        "iêu", "oai", "oao", "oay", "oeo", "uây", "uôi", "uya", "uyê", "uyu", "ươi", "ươu", "yêu", "ưo", "ươ",
-        // Vowel groups that only appear with an ending ("uân", "oăn", "uyêt").
-        "uă", "uyê",
+    /// Open syllables only (never take a final consonant).
+    private static let openOnlyNuclei: Set<String> = [
+        "ai", "ao", "au", "ay", "âu", "ây", "eo", "êu", "ia", "iu", "oi", "ôi", "ơi", "ui", "ưa", "ưi", "ưu",
+        "oai", "oao", "oay", "oeo", "uây", "uôi", "uya", "uyu", "ươi", "ươu", "iêu", "yêu",
+    ]
+    /// Closed syllables only (require a non-empty coda).
+    private static let closedOnlyNuclei: Set<String> = [
+        "ă", "â", "iê", "oă", "oo", "uâ", "uă", "uô", "uyê", "ươ", "yê",
+    ]
+    /// Vowel groups valid in both open and closed syllables.
+    private static let bothNuclei: Set<String> = [
+        "a", "e", "ê", "i", "o", "ô", "ơ", "u", "ư", "y", "oa", "oe", "ua", "uê", "uy", "uơ",
     ]
 
-    static func isValid(_ word: String) -> Bool {
-        let lower = word.lowercased().precomposedStringWithCanonicalMapping
-        var tones = 0
-        var plain = ""
-        for ch in lower {
-            let scalars = String(ch).decomposedStringWithCanonicalMapping.unicodeScalars
-            var kept = String.UnicodeScalarView()
-            for s in scalars {
-                if VietnameseCharset.toneMarks.contains(s.value) { tones += 1 } else { kept.append(s) }
+    /// O(1) scalar map: precomposed Vietnamese/Latin letter -> (lowercased base scalar without tone, hasTone).
+    private static let letterInfoByScalar: [UInt32: (base: UInt32, hasTone: Bool)] = {
+        var map: [UInt32: (UInt32, Bool)] = [:]
+        map.reserveCapacity(VietnameseCharsetTables.unicode.count)
+        for u in VietnameseCharsetTables.unicode {
+            guard let scalar = Unicode.Scalar(u) else { continue }
+            var tones = false
+            var baseScalars = String.UnicodeScalarView()
+            for s in String(scalar).lowercased().decomposedStringWithCanonicalMapping.unicodeScalars {
+                if VietnameseCharset.toneMarks.contains(s.value) {
+                    tones = true
+                } else {
+                    baseScalars.append(s)
+                }
             }
-            plain += String(kept).precomposedStringWithCanonicalMapping
+            if let base = String(baseScalars).precomposedStringWithCanonicalMapping.unicodeScalars.first {
+                map[u] = (base.value, tones)
+            }
         }
-        guard tones <= 1, plain.count <= 7 else { return false }
+        return map
+    }()
+
+    static func isValid(_ word: String) -> Bool {
+        var tones = 0
+        var hasShapeCombiner = false
+        var baseScalars = String.UnicodeScalarView()
+        for s in word.unicodeScalars {
+            let v = s.value
+            if let info = letterInfoByScalar[v] {
+                if info.hasTone { tones += 1 }
+                if tones > 1 { return false }
+                if let b = Unicode.Scalar(info.base) { baseScalars.append(b) }
+            } else if VietnameseCharset.toneMarks.contains(v) {
+                tones += 1
+                if tones > 1 { return false }
+            } else if v == 0x0302 || v == 0x0306 || v == 0x031B {
+                hasShapeCombiner = true
+                baseScalars.append(s)
+            } else if v >= 0x41 && v <= 0x5A {
+                // Fallback for non-Vietnamese ASCII letters if not in table.
+                baseScalars.append(Unicode.Scalar(v + 32)!)
+            } else {
+                return false
+            }
+        }
+        let plain = hasShapeCombiner ? String(baseScalars).precomposedStringWithCanonicalMapping : String(baseScalars)
+        guard plain.count <= 7 else { return false }
         guard plain.allSatisfy({ allowedLetters.contains($0) }) else { return false }
         for onset in onsets where plain.hasPrefix(onset) {
             var rest = String(plain.dropFirst(onset.count))
@@ -131,7 +175,12 @@ enum VietnameseSyllable {
                 vowelsPart.append(first)
                 rest.removeFirst()
             }
-            if nuclei.contains(vowelsPart), codas.contains(rest) { return true }
+            guard codas.contains(rest) else { continue }
+            if rest.isEmpty {
+                if openOnlyNuclei.contains(vowelsPart) || bothNuclei.contains(vowelsPart) { return true }
+            } else {
+                if closedOnlyNuclei.contains(vowelsPart) || bothNuclei.contains(vowelsPart) { return true }
+            }
         }
         return false
     }

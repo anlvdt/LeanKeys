@@ -55,4 +55,45 @@ final class ConverterQueueTests: XCTestCase {
             return XCTFail("expected second file to be updated by ID")
         }
     }
+
+    func testClearTextBuffersSwapAfterAutoDetectResetAndFolderDrop() throws {
+        let model = ConverterModel()
+        model.input = "Céng hßa x· héi"
+        let detected = expectation(description: "detected")
+        func pollDetect() {
+            if model.lastDetectedSource == .tcvn3, model.output == "Cộng hòa xã hội" {
+                detected.fulfill()
+            } else {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.02, execute: pollDetect)
+            }
+        }
+        pollDetect()
+        wait(for: [detected], timeout: 5)
+
+        model.swap()
+        XCTAssertEqual(model.source, .unicode)
+        XCTAssertEqual(model.target, .tcvn3)
+
+        model.clearTextBuffers()
+        XCTAssertEqual(model.input, "")
+        XCTAssertEqual(model.output, "")
+        XCTAssertNil(model.lastDetectedSource)
+
+        // Changing options resets finished files back to waiting for re-conversion.
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ConverterFolder-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let txt = dir.appendingPathComponent("a.txt")
+        let ignored = dir.appendingPathComponent("b.png")
+        try Data("hi".utf8).write(to: txt)
+        try Data("png".utf8).write(to: ignored)
+        model.add([dir])
+        XCTAssertEqual(model.files.map { $0.url.resolvingSymlinksInPath() }, [txt.resolvingSymlinksInPath()])
+
+        model.files[0].state = .done(DocumentConverter.Output(url: txt, decodedFrom: .tcvn3, notes: []))
+        model.caseTool = .uppercase
+        guard case .waiting = model.files[0].state else {
+            return XCTFail("expected done file to reset to waiting when option changes")
+        }
+    }
 }

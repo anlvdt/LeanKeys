@@ -216,22 +216,30 @@ public final class LeanNativeMenuController: NSObject, NSMenuDelegate {
         submenu.addItem(makeTextToolItem(title: "Mở bảng chuyển mã (văn bản và tệp)…", command: .openConverter))
         submenu.addItem(.separator())
 
-        for action in VietnameseTextToolkit.Action.caseTools {
+        let autoUnicode = VietnameseTextToolkit.Action.toUnicode(from: nil)
+        submenu.addItem(makeTextToolItem(title: autoUnicode.title, command: .run(autoUnicode)))
+        for action in VietnameseTextToolkit.Action.normalizeTools {
             submenu.addItem(makeTextToolItem(title: action.title, command: .run(action)))
         }
         submenu.addItem(.separator())
 
-        let autoUnicode = VietnameseTextToolkit.Action.toUnicode(from: nil)
-        submenu.addItem(makeTextToolItem(title: autoUnicode.title, command: .run(autoUnicode)))
+        for action in VietnameseTextToolkit.Action.caseTools {
+            submenu.addItem(makeTextToolItem(title: action.title, command: .run(action)))
+        }
+        submenu.addItem(.separator())
 
         let toUnicodeMenu = NSMenu(title: "Sang Unicode từ")
         for charset in VietnameseCharset.decodeCommon {
             toUnicodeMenu.addItem(makeTextToolItem(title: charset.decodeTitle, command: .run(.toUnicode(from: charset))))
         }
         toUnicodeMenu.addItem(.separator())
+        let toOtherMenu = NSMenu(title: "Bảng mã khác")
         for charset in VietnameseCharset.rare {
-            toUnicodeMenu.addItem(makeTextToolItem(title: charset.title, command: .run(.toUnicode(from: charset))))
+            toOtherMenu.addItem(makeTextToolItem(title: charset.title, command: .run(.toUnicode(from: charset))))
         }
+        let toOtherItem = NSMenuItem(title: "Bảng mã khác", action: nil, keyEquivalent: "")
+        toOtherItem.submenu = toOtherMenu
+        toUnicodeMenu.addItem(toOtherItem)
         let toUnicodeItem = NSMenuItem(title: "Sang Unicode từ", action: nil, keyEquivalent: "")
         toUnicodeItem.submenu = toUnicodeMenu
         submenu.addItem(toUnicodeItem)
@@ -241,9 +249,13 @@ public final class LeanNativeMenuController: NSObject, NSMenuDelegate {
             fromUnicodeMenu.addItem(makeTextToolItem(title: charset.title, command: .run(.fromUnicode(to: charset))))
         }
         fromUnicodeMenu.addItem(.separator())
+        let fromOtherMenu = NSMenu(title: "Bảng mã khác")
         for charset in VietnameseCharset.rare {
-            fromUnicodeMenu.addItem(makeTextToolItem(title: charset.title, command: .run(.fromUnicode(to: charset))))
+            fromOtherMenu.addItem(makeTextToolItem(title: charset.title, command: .run(.fromUnicode(to: charset))))
         }
+        let fromOtherItem = NSMenuItem(title: "Bảng mã khác", action: nil, keyEquivalent: "")
+        fromOtherItem.submenu = fromOtherMenu
+        fromUnicodeMenu.addItem(fromOtherItem)
         let fromUnicodeItem = NSMenuItem(title: "Từ Unicode sang", action: nil, keyEquivalent: "")
         fromUnicodeItem.submenu = fromUnicodeMenu
         submenu.addItem(fromUnicodeItem)

@@ -56,6 +56,7 @@ public final class ConverterWindowController: NSObject, NSWindowDelegate {
     }
 
     public func windowWillClose(_ notification: Notification) {
+        model.clearTextBuffers()
         // Go back to a menu-bar-only app unless another window (Settings…) is still open.
         DispatchQueue.main.async {
             let others = NSApp.windows.filter { $0 !== self.window && $0.isVisible && $0.styleMask.contains(.titled) }
@@ -68,19 +69,20 @@ final class ConverterModel: ObservableObject {
     enum Mode: String, CaseIterable { case text = "Văn bản", files = "Tệp" }
 
     struct FileItem: Identifiable {
-        enum State { case waiting, working, done(DocumentConverter.Output), failed(String) }
+        enum State { case waiting, working(String? = nil), done(DocumentConverter.Output), failed(String) }
         let id = UUID()
         let url: URL
         var state: State = .waiting
     }
 
     @Published var mode: Mode = .text
-    @Published var source: VietnameseConversion.Source = .auto { didSet { refresh() } }
-    @Published var target: VietnameseCharset? { didSet { refresh() } }
-    @Published var caseTool: VietnameseConversion.CaseTool = .keep { didSet { refresh() } }
+    @Published var source: VietnameseConversion.Source = .auto { didSet { refresh(); resetFinishedFilesForReconvert() } }
+    @Published var target: VietnameseCharset? { didSet { refresh(); resetFinishedFilesForReconvert() } }
+    @Published var caseTool: VietnameseConversion.CaseTool = .keep { didSet { refresh(); resetFinishedFilesForReconvert() } }
     @Published var input = "" { didSet { refresh() } }
     @Published private(set) var output = ""
     @Published private(set) var status = ""
+    @Published private(set) var lastDetectedSource: VietnameseCharset?
     @Published var files: [FileItem] = []
     @Published var outputFolder: URL?
     @Published private(set) var converting = false
@@ -88,6 +90,7 @@ final class ConverterModel: ObservableObject {
     /// Only the newest text conversion runs: a queued one that a later edit replaced is skipped before the work,
     /// so pasting a large text and typing on does not pile up full conversions (audit 2026-12-07).
     private let requests = LatestRequest()
+    private let cancelState = CancelFlag()
     private let textQueue = DispatchQueue(label: "LeanKeys.converter.text", qos: .userInitiated)
     private let fileQueue = DispatchQueue(label: "LeanKeys.converter.files", qos: .userInitiated)
 
@@ -95,11 +98,40 @@ final class ConverterModel: ObservableObject {
 
     // MARK: Text
 
+    func clearTextBuffers() {
+        _ = requests.next()
+        input = ""
+        output = ""
+        status = ""
+        lastDetectedSource = nil
+    }
+
+    var outputCountsSummary: String? {
+        guard !output.isEmpty else { return nil }
+        let chars = output.count
+        var words = 0
+        var inWord = false
+        for ch in output {
+            if ch.isWhitespace || ch.isNewline {
+                inWord = false
+            } else if !inWord {
+                words += 1
+                inWord = true
+            }
+        }
+        return "\(chars) ký tự · \(words) từ"
+    }
+
     func refresh() {
         let gen = requests.next()
         let text = input
         let conversion = conversion
-        guard !text.isEmpty else { output = ""; status = ""; return }
+        guard !text.isEmpty else {
+            output = ""
+            status = ""
+            lastDetectedSource = nil
+            return
+        }
         textQueue.async { [requests] in
             guard requests.isLatest(gen) else { return }
             let result = conversion.convert(text)
@@ -112,6 +144,7 @@ final class ConverterModel: ObservableObject {
             if result.skippedUnicodeParts > 0 { status += (status.isEmpty ? "" : " · ") + "\(result.skippedUnicodeParts) đoạn đã đúng Unicode, giữ nguyên" }
             DispatchQueue.main.async {
                 guard self.requests.isLatest(gen) else { return }
+                self.lastDetectedSource = result.decodedFrom
                 self.output = result.text
                 self.status = status
             }
@@ -129,13 +162,19 @@ final class ConverterModel: ObservableObject {
         status = "Đã copy kết quả"
     }
 
-    /// Swaps the direction: "TCVN3 → Unicode" becomes "Unicode → TCVN3" and back.
+    /// Swaps the direction: "TCVN3 → Unicode" becomes "Unicode → TCVN3" and back. When source is `.auto`, uses the last detected charset.
     func swap() {
         switch (source, target) {
         case let (.charset(c), nil): source = .unicode; target = c
         case let (.unicode, c?): source = .charset(c); target = nil
         case let (.auto, c?): source = .charset(c); target = nil
-        default: break
+        case (.auto, nil):
+            if let detected = lastDetectedSource {
+                source = .unicode
+                target = detected
+            }
+        default:
+            break
         }
         if mode == .text, !output.isEmpty { input = output }
     }
@@ -143,8 +182,32 @@ final class ConverterModel: ObservableObject {
     // MARK: Files
 
     func add(_ urls: [URL]) {
+        let fm = FileManager.default
+        var expanded: [URL] = []
+        for url in urls {
+            var isDir: ObjCBool = false
+            if fm.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue {
+                if let enumerator = fm.enumerator(at: url, includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles]) {
+                    for case let fileURL as URL in enumerator where DocumentConverter.kind(of: fileURL) != nil {
+                        expanded.append(fileURL)
+                    }
+                }
+            } else {
+                expanded.append(url)
+            }
+        }
         let known = Set(files.map(\.url))
-        files += urls.filter { !known.contains($0) }.map { FileItem(url: $0) }
+        files += expanded.filter { !known.contains($0) }.map { FileItem(url: $0) }
+    }
+
+    private func resetFinishedFilesForReconvert() {
+        guard !converting else { return }
+        for idx in files.indices {
+            switch files[idx].state {
+            case .done, .failed: files[idx].state = .waiting
+            default: break
+            }
+        }
     }
 
     func chooseFiles() {
@@ -168,19 +231,44 @@ final class ConverterModel: ObservableObject {
     /// Files not converted yet (a finished file is not converted again).
     var pendingCount: Int { files.filter { if case .done = $0.state { return false }; return true }.count }
 
+    func cancelConversion() {
+        cancelState.cancel()
+    }
+
     func convertFiles() {
         let conversion = conversion
         let folder = outputFolder
         let pending = files.indices.filter { if case .done = files[$0].state { return false }; return true }
         guard !pending.isEmpty else { return }
+        cancelState.reset()
         converting = true
-        for i in pending { files[i].state = .working }
+        for i in pending { files[i].state = .working(nil) }
         let items = pending.map { (files[$0].id, files[$0].url) }
-        fileQueue.async {
-            for (id, url) in items {
+        let total = items.count
+        fileQueue.async { [cancelState] in
+            for (index, (id, url)) in items.enumerated() {
+                if cancelState.isCancelled {
+                    DispatchQueue.main.async { self.applyFileResult(id: id, state: .failed("Đã huỷ")) }
+                    continue
+                }
+                let prefix = total > 1 ? "Tệp \(index + 1)/\(total): " : ""
+                DispatchQueue.main.async {
+                    self.applyFileResult(id: id, state: .working(prefix + "Đang chuyển…"))
+                }
                 let state: FileItem.State
                 do {
-                    state = .done(try DocumentConverter.convert(url, with: conversion, outputFolder: folder))
+                    let out = try DocumentConverter.convert(
+                        url,
+                        with: conversion,
+                        outputFolder: folder,
+                        shouldCancel: { cancelState.isCancelled },
+                        onProgress: { note in
+                            DispatchQueue.main.async {
+                                self.applyFileResult(id: id, state: .working(prefix + note))
+                            }
+                        }
+                    )
+                    state = .done(out)
                 } catch {
                     state = .failed(error.localizedDescription)
                 }
@@ -273,6 +361,9 @@ struct ConverterView: View {
                 Button("Xoá") { model.input = "" }
                 Text(model.status).font(.callout).foregroundColor(.secondary).lineLimit(1)
                 Spacer()
+                if let counts = model.outputCountsSummary {
+                    Text(counts).font(.caption).foregroundColor(.secondary)
+                }
                 Button("Copy kết quả", action: model.copyOutput)
                     .keyboardShortcut(.return, modifiers: .command)
                     .disabled(model.output.isEmpty)
@@ -340,7 +431,10 @@ struct ConverterView: View {
                 Button("Đổi…", action: model.chooseOutputFolder)
                 if model.outputFolder != nil { Button("Cạnh tệp gốc") { model.outputFolder = nil } }
                 Spacer()
-                if model.converting { ProgressView().controlSize(.small) }
+                if model.converting {
+                    ProgressView().controlSize(.small)
+                    Button("Huỷ", action: model.cancelConversion)
+                }
                 Button(model.pendingCount == 0 && !model.files.isEmpty ? "Đã chuyển xong" : "Chuyển \(model.pendingCount) tệp",
                        action: model.convertFiles)
                     .keyboardShortcut(.return, modifiers: .command)
@@ -357,8 +451,8 @@ struct ConverterView: View {
                 switch item.state {
                 case .waiting:
                     Text("Chờ chuyển").font(.caption).foregroundColor(.secondary)
-                case .working:
-                    Text("Đang chuyển…").font(.caption).foregroundColor(.secondary)
+                case let .working(note):
+                    Text(note ?? "Đang chuyển…").font(.caption).foregroundColor(.secondary)
                 case let .done(out):
                     Text((["→ " + out.url.lastPathComponent] + out.notes).joined(separator: " · "))
                         .font(.caption).foregroundColor(.green).lineLimit(2)
@@ -381,4 +475,13 @@ final class LatestRequest {
 
     func next() -> Int { lock.withLock { latest += 1; return latest } }
     func isLatest(_ request: Int) -> Bool { lock.withLock { request == latest } }
+}
+
+final class CancelFlag {
+    private let lock = NSLock()
+    private var cancelled = false
+
+    func reset() { lock.withLock { cancelled = false } }
+    func cancel() { lock.withLock { cancelled = true } }
+    var isCancelled: Bool { lock.withLock { cancelled } }
 }

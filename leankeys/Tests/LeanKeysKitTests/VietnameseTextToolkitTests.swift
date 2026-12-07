@@ -271,4 +271,108 @@ final class VietnameseTextToolkitTests: XCTestCase {
         print("[text-tools] auto-detect + convert on \(big.utf8.count / 1024) KB took \(Int(elapsed * 1000)) ms")
         XCTAssertLessThan(elapsed, 5, "debug build; release is several times faster")
     }
+
+    // MARK: P0/P1/P2 Upgrades
+
+    func testRichTextPreservesBoldAndItalicAcrossLegacyFontReplacement() throws {
+        let pb = Self.scratchPasteboard()
+        defer { pb.releaseGlobally() }
+        let timesBold = NSFont(name: "Times New Roman Bold", size: 13) ?? NSFont.boldSystemFont(ofSize: 13)
+        let timesItalic = NSFontManager.shared.convert(
+            NSFont(name: "Times New Roman", size: 13) ?? NSFont.systemFont(ofSize: 13),
+            toHaveTrait: .italicFontMask
+        )
+        // Simulate RTF runs whose legacy font names contain Bold / Italic / all-caps H suffixes.
+        let src = NSMutableAttributedString(string: "Céng ", attributes: [.font: timesBold])
+        src.append(NSAttributedString(string: "hßa", attributes: [.font: timesItalic]))
+        let rtf = try XCTUnwrap(src.rtf(from: NSRange(location: 0, length: src.length), documentAttributes: [:]))
+        pb.setData(rtf, forType: .rtf)
+        pb.setString(src.string, forType: .string)
+
+        XCTAssertTrue(T.applyToClipboard(.toUnicode(from: .tcvn3), pasteboard: pb).succeeded)
+        let out = try XCTUnwrap(pb.data(forType: .rtf).flatMap { NSAttributedString(rtf: $0, documentAttributes: nil) })
+        XCTAssertEqual(out.string, "Cộng hòa")
+
+        let replacedBold = ClipboardTextTool.unicodeFont(replacing: ".VnTime-Bold", size: 13)
+        XCTAssertTrue(replacedBold.fontDescriptor.symbolicTraits.contains(.bold))
+        let replacedItalic = ClipboardTextTool.unicodeFont(replacing: "VNI-Times-Italic", size: 13)
+        XCTAssertTrue(replacedItalic.fontDescriptor.symbolicTraits.contains(.italic))
+        XCTAssertTrue(ClipboardTextTool.isTCVN3AllCapsFontName(".VnTimeH-Bold"))
+        XCTAssertTrue(ClipboardTextTool.isTCVN3AllCapsFontName(".vntimeh"))
+        XCTAssertFalse(ClipboardTextTool.isTCVN3AllCapsFontName(".VnTime-Bold"))
+    }
+
+    func testClipboardRTFJoinsVNISplitAcrossRuns() throws {
+        let pb = Self.scratchPasteboard()
+        defer { pb.releaseGlobally() }
+        let regular = NSFont.systemFont(ofSize: 13)
+        let bold = NSFont.boldSystemFont(ofSize: 13)
+        let src = NSMutableAttributedString(string: "Vie", attributes: [.font: regular])
+        src.append(NSAttributedString(string: "ät Nam", attributes: [.font: bold]))
+        let rtf = try XCTUnwrap(src.rtf(from: NSRange(location: 0, length: src.length), documentAttributes: [:]))
+        pb.setData(rtf, forType: .rtf)
+        pb.setString(src.string, forType: .string)
+
+        XCTAssertTrue(T.applyToClipboard(.toUnicode(from: .vniWindows), pasteboard: pb).succeeded)
+        XCTAssertEqual(pb.string(forType: .string), "Việt Nam")
+        let out = try XCTUnwrap(pb.data(forType: .rtf).flatMap { NSAttributedString(rtf: $0, documentAttributes: nil) })
+        XCTAssertEqual(out.string, "Việt Nam")
+    }
+
+    func testClipboardProtectsLatin1OnlyVietnameseAndConvertsMixedParagraphs() {
+        let pb = Self.scratchPasteboard()
+        defer { pb.releaseGlobally() }
+        // Only Latin-1 accented vowels (no ă/đ/ơ/ư/1EA0..1EF9) must still be recognized as Unicode Vietnamese.
+        pb.setString("Cà phê nóng quá", forType: .string)
+        XCTAssertEqual(T.applyToClipboard(.toUnicode(from: .tcvn3), pasteboard: pb), .alreadyUnicode)
+        XCTAssertEqual(pb.string(forType: .string), "Cà phê nóng quá")
+
+        // Mixed Unicode paragraph + TCVN3 paragraph: converts only the TCVN3 paragraph.
+        pb.clearContents()
+        pb.setString("Báo cáo tháng\nCéng hßa x· héi", forType: .string)
+        XCTAssertTrue(T.applyToClipboard(.toUnicode(from: .tcvn3), pasteboard: pb).succeeded)
+        XCTAssertEqual(pb.string(forType: .string), "Báo cáo tháng\nCộng hòa xã hội")
+    }
+
+    func testSentenceCaseAndTitleCasePreserveURLsEmailsDomainsAndAbbreviations() {
+        let input = "xem HTTPS://Example.Com/Path và an@Gmail.Com trên example.com hoặc file.txt, v.v. rồi ghi chú"
+        XCTAssertEqual(
+            T.sentenceCase(input),
+            "Xem HTTPS://Example.Com/Path và an@Gmail.Com trên example.com hoặc file.txt, v.v. rồi ghi chú"
+        )
+        XCTAssertEqual(
+            T.titleCase("mở https://github.com/anlvdt gửi an@gmail.com ngay"),
+            "Mở https://github.com/anlvdt Gửi an@gmail.com Ngay"
+        )
+    }
+
+    func testNormalizeToneModernAndOldRules() {
+        let sample = "hòa bình, khỏe mạnh, thúy kiều, quý giá, toán học, của cải, qúa, gía"
+        XCTAssertEqual(
+            T.normalizeTone(sample, modern: true),
+            "hoà bình, khoẻ mạnh, thuý kiều, quý giá, toán học, của cải, quá, giá"
+        )
+        XCTAssertEqual(
+            T.normalizeTone("hoà bình, khoẻ mạnh, thuý kiều, quý giá, toán học", modern: false),
+            "hòa bình, khỏe mạnh, thúy kiều, quý giá, toán học"
+        )
+        // NFD input is normalized to NFC as well.
+        let nfd = "hoà".decomposedStringWithCanonicalMapping
+        XCTAssertEqual(Array(T.normalizeTone(nfd, modern: true).unicodeScalars), Array("hoà".unicodeScalars))
+    }
+
+    func testCleanWhitespaceUnwrapsSoftLinesAndPreservesParagraphsAndLists() {
+        let raw = "  Đây  là   dòng một  \n  bị   ngắt   dòng .\n\n-   Mục   một\n* Mục hai  \n\n\nXem https://a.b/c   nhé ! "
+        XCTAssertEqual(
+            T.cleanWhitespace(raw),
+            "Đây là dòng một bị ngắt dòng.\n\n- Mục một\n* Mục hai\n\nXem https://a.b/c nhé!"
+        )
+    }
+
+    func testSyllableCodaConstraintsRejectInvalidForms() {
+        XCTAssertFalse(VietnameseSyllable.isValid("bă"))
+        XCTAssertFalse(VietnameseSyllable.isValid("aing"))
+        XCTAssertTrue(VietnameseSyllable.isValid("băn"))
+        XCTAssertTrue(VietnameseSyllable.isValid("người"))
+    }
 }
