@@ -316,7 +316,7 @@ struct LeanAppsSettingsView: View {
                 )
             }
         }
-        .formStyle(.grouped)
+        .leanForm()
         // On the Form, not a Section: in a Form a Section's modifiers reach every row.
         .sheet(isPresented: $showAddApp) {
             AppPickerSheet(existingBundleIds: Set(appState.perAppProfiles.keys)) { bundleId in

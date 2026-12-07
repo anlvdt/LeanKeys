@@ -36,15 +36,17 @@ public enum SettingsPage: CaseIterable {
     /// as macOS Preferences windows do, so no tab shows a large empty area.
     public var height: CGFloat {
         switch self {
-        case .typing: return 680
-        case .snippets: return 470
-        case .apps: return 500
+        case .typing: return 612
+        case .snippets: return 430
+        case .apps: return 680
         case .about: return 520
         }
     }
 
     /// About shows the version itself; every other tab ends with the version and update footer.
-    public var showsFooter: Bool { self != .about }
+    /// No tab has a footer: the version and the update button live in Giới thiệu, so every tab gives its whole height
+    /// to its settings.
+    public var showsFooter: Bool { false }
 
     /// Maps legacy `NavigationPage` raw strings so existing callers land on a valid tab.
     public init?(legacyRawValue: String) {
@@ -62,7 +64,7 @@ public enum SettingsSecondaryAction: Equatable {
 }
 
 /// The Preferences window: native toolbar tabs (as in Finder, Safari, Maccy or Rectangle), one width, each tab its
-/// own height, and a quiet footer with the version and update state.
+/// own height. The version and update state are in Giới thiệu.
 public final class SettingsTabController: NSTabViewController {
     public struct Content {
         public let typing: AnyView
@@ -178,7 +180,7 @@ struct SettingsPageContainer: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            page.frame(maxWidth: .infinity, maxHeight: .infinity).leanPageFont()
+            page.frame(maxWidth: .infinity, maxHeight: .infinity).leanPageFont().tint(LeanBrand.slate)
             if let versionBadge {
                 Divider()
                 SettingsFooter(versionBadge: versionBadge)

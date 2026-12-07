@@ -138,7 +138,7 @@ xcrun actool --compile "$ACTOOL_OUT" --platform macosx --minimum-deployment-targ
 cp "$ACTOOL_OUT/Assets.car" "$APP/Contents/Resources/Assets.car"
 $PB -c "Set :CFBundleIconName LeanKeysIcon" "$PLIST" 2>/dev/null || $PB -c "Add :CFBundleIconName string LeanKeysIcon" "$PLIST"
 $PB -c "Set :CFBundleIconFile AppIcon" "$PLIST" 2>/dev/null || $PB -c "Add :CFBundleIconFile string AppIcon" "$PLIST"
-# Brand accent (xanh lá bảng, the slate's green): switches, the selected tab and menu ticks when the system accent is
+# Brand accent (the slate of the app icon): switches, the selected tab and menu ticks when the system accent is
 # "Multicolor"; a user's own accent colour still wins.
 $PB -c "Set :NSAccentColorName AccentColor" "$PLIST" 2>/dev/null || $PB -c "Add :NSAccentColorName string AccentColor" "$PLIST"
 cp "$ICON" "$APP/Contents/Resources/AppIcon.icns"

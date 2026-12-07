@@ -2015,7 +2015,7 @@ struct LeanTypingSettingsView: View {
                 )
             }
         }
-        .formStyle(.grouped)
+        .leanForm()
     }
 }
 
@@ -2339,7 +2339,7 @@ private struct LeanFooterUpdateBadge: View {
             }
         } label: {
             HStack(spacing: 4) {
-                Text("\(AppMetadata.name) \(AppMetadata.version)")
+                Text("Phiên bản \(AppMetadata.version)")
                     .monospacedDigit()
                 if updateManager.isChecking {
                     Image(systemName: "arrow.triangle.2.circlepath")
@@ -2354,8 +2354,10 @@ private struct LeanFooterUpdateBadge: View {
                     Text("Có bản mới")
                 } else if case .upToDate = updateManager.state {
                     Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
+                        .foregroundStyle(LeanBrand.slate)
                     Text("Mới nhất")
+                } else {
+                    Text("· Kiểm tra cập nhật").foregroundStyle(LeanBrand.slate)
                 }
             }
             .font(LeanType.secondary)
@@ -2413,9 +2415,7 @@ struct LeanAboutPopoverView: View {
                     .font(.title3.weight(.semibold))
                 Text(AppMetadata.tagline)
                     .leanSecondary()
-                Text("Phiên bản \(AppMetadata.version)")
-                    .leanSecondary()
-                    .monospacedDigit()
+                LeanFooterUpdateBadge() // the version, and the button that checks for or installs an update
             }
             // The three promises, each one checkable (README "LeanKeys là gì").
             VStack(alignment: .leading, spacing: 6) {
@@ -2448,7 +2448,7 @@ enum LeanSettingsWindow {
             typing: AnyView(LeanTypingSettingsView(appState: .shared)),
             snippets: AnyView(InlineSnippetsView(appState: .shared)),
             apps: AnyView(LeanAppsSettingsView(appState: .shared)),
-            about: AnyView(ScrollView { LeanAboutPopoverView().frame(maxWidth: .infinity) }),
+            about: AnyView(ScrollView { LeanAboutPopoverView().frame(maxWidth: .infinity) }.tint(LeanBrand.link)),
             versionBadge: AnyView(LeanFooterUpdateBadge())
         )
     }

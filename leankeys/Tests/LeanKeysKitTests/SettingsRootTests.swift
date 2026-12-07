@@ -20,6 +20,6 @@ final class SettingsRootTests: XCTestCase {
 
     /// About shows the version itself, so only the other tabs carry the version footer.
     func testEveryTabButAboutHasTheVersionFooter() {
-        XCTAssertEqual(SettingsPage.allCases.filter(\.showsFooter), [.typing, .snippets, .apps])
+        XCTAssertEqual(SettingsPage.allCases.filter(\.showsFooter), [], "the version and update button live in Giới thiệu")
     }
 }
