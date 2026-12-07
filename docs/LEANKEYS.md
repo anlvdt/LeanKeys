@@ -54,12 +54,13 @@ leankeys/build.sh
 LEANKEYS_SNAPSHOT_DIR="$PWD/docs/ui" dist/LeanKeys.app/Contents/MacOS/LeanKeys
 ```
 
-App vẽ từng tab (Gõ, Gõ tắt, Ứng dụng), trang Nâng cao và Giới thiệu ở nền sáng và tối, ghi `settings-*.png` rồi thoát. Cửa sổ chụp ngoài màn hình không phải cửa sổ đang dùng, nên công tắc đang bật hiện màu xám thay vì màu nhấn.
+App vẽ bốn tab (Gõ, Gõ tắt, Ứng dụng, Giới thiệu) ở nền sáng và tối, cả trang riêng (`settings-<tab>-*.png`) lẫn cả cửa sổ có thanh tab (`settings-window-<n>-*.png`), rồi thoát. README dùng ảnh cửa sổ nền sáng; ảnh cửa sổ nền tối có ô trắng ở tab đang chọn (lỗi khi chụp ngoài màn hình), nên không commit. Ảnh tab Giới thiệu được cắt bỏ phần nhật ký gỡ lỗi. Chạy trên màn hình Retina để ảnh có độ phân giải 2x.
 
-Biểu tượng thanh menu và mục Tự động hoá vẽ bằng test:
+Biểu tượng thanh menu (`menubar-icons.png`) vẽ bằng test:
 
 ```sh
-LEANKEYS_SNAPSHOTS=1 LEANKEYS_SKIP_KEYCHAIN_TESTS=1 swift test --filter UISnapshotTests
+cd leankeys
+LEANKEYS_SNAPSHOTS=1 LEANKEYS_MENUBAR_PREVIEW="$PWD/../docs/ui/menubar-icons.png" swift test --filter UISnapshotTests
 ```
 
 Xem từng ảnh đã đổi. Nếu chỉ muốn xem mà không commit, trả lại bằng `git checkout -- docs/ui`.

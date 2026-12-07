@@ -5,7 +5,7 @@
 
 <p align="center">
   <strong>Gõ tiếng Việt như viết lên bảng.</strong><br>
-  Bộ gõ tiếng Việt cho macOS: gõ đúng, gõ được ở mọi ứng dụng.<br>
+  Bộ gõ Telex và VNI cho macOS: gõ đúng, gõ được ở mọi ứng dụng.<br>
   Không tự đổi chữ sau lưng bạn, không chạy gì khi bạn không gõ, không gửi chữ bạn gõ đi đâu.
 </p>
 
@@ -37,6 +37,25 @@ Biểu tượng của LeanKeys lấy từ bài học vỡ lòng: *“O tròn nh�
 | Bảng đặc, chữ **V** | Đang gõ tiếng Việt |
 | Khung mảnh, chữ **E** mờ | Đang gõ tiếng Anh |
 | Bảng đặc, ổ khoá | macOS đang khoá phím (ô mật khẩu), LeanKeys tạm dừng |
+
+<p align="center">
+  <img src="../docs/ui/menubar-icons.png" alt="Biểu tượng LeanKeys trên thanh menu sáng và tối: V đặc, E mờ, ổ khoá" width="420">
+</p>
+
+## Giao diện
+
+Bấm biểu tượng trên thanh menu để đổi Việt/Anh, Telex/VNI, hay mở **Cài đặt**. Cài đặt chỉ có bốn tab, mỗi dòng một việc:
+
+<table>
+  <tr>
+    <td align="center" width="50%"><img src="../docs/ui/settings-window-0-light.png" alt="Tab Gõ: kiểu gõ, đặt dấu, kiểm tra chính tả, phím tắt" width="400"><br><b>Gõ</b>: kiểu gõ, đặt dấu, kiểm tra chính tả, phím tắt</td>
+    <td align="center" width="50%"><img src="../docs/ui/settings-window-2-light.png" alt="Tab Ứng dụng: tuỳ chỉnh theo ứng dụng, Terminal, điều khiển máy khác" width="400"><br><b>Ứng dụng</b>: chỉnh riêng cho app bị mất dấu, Terminal, điều khiển máy khác</td>
+  </tr>
+  <tr>
+    <td align="center"><img src="../docs/ui/settings-window-1-light.png" alt="Tab Gõ tắt: thêm, nhập, xuất từ viết tắt" width="400"><br><b>Gõ tắt</b>: <code>vn</code> → <code>Việt Nam</code>, nhập và xuất được</td>
+    <td align="center"><img src="../docs/ui/settings-window-3-light.png" alt="Tab Giới thiệu: phiên bản, kiểm tra cập nhật, ghi công" width="400"><br><b>Giới thiệu</b>: phiên bản, kiểm tra cập nhật, báo lỗi, ghi công</td>
+  </tr>
+</table>
 
 ## Nhẹ đến mức nào
 
