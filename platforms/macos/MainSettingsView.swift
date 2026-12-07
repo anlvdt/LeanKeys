@@ -2401,6 +2401,12 @@ private struct LeanFooterUpdateBadge: View {
 }
 
 struct LeanAboutPopoverView: View {
+    static let promises: [(icon: String, title: String, detail: String)] = [
+        ("checkmark.circle", "Gõ đúng", "không tự đổi chữ khi bạn chưa bật"),
+        ("leaf", "Nhẹ", "không chạy gì khi bạn không gõ"),
+        ("lock", "Riêng tư", "chữ bạn gõ không rời khỏi máy này"),
+    ]
+
     var body: some View {
         VStack(spacing: 12) {
             VStack(spacing: 4) {
@@ -2416,6 +2422,19 @@ struct LeanAboutPopoverView: View {
                     .leanSecondary()
                     .monospacedDigit()
             }
+            // The three promises, each one checkable (README "LeanKeys là gì").
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(LeanAboutPopoverView.promises, id: \.title) { item in
+                    Label {
+                        Text(item.title).fontWeight(.medium) + Text(" · " + item.detail).foregroundColor(.secondary)
+                    } icon: {
+                        Image(systemName: item.icon).foregroundStyle(.secondary)
+                    }
+                    .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
             // Measured here, on this Mac, for the last keys typed (KeyLatency): "nhanh" as a number to check.
             TimelineView(.periodic(from: .now, by: 1)) { _ in
                 Label(KeyLatency.aboutLine(KeyLatency.shared.summary()), systemImage: "bolt")

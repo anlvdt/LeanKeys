@@ -1,174 +1,152 @@
 <h1 align="center">
-  <img src="../assets/leankeys-logo.png" alt="LeanKeys Logo" width="128" height="128"><br>
+  <img src="../assets/leankeys-logo.png" alt="Biểu tượng LeanKeys" width="128" height="128"><br>
   LeanKeys
 </h1>
 
 <p align="center">
-  <strong>A lean Vietnamese input method for macOS — accurate, instant, and compatible everywhere.</strong><br>
-  No popups, no background bloat, no fighting your keystrokes.
+  <strong>Bộ gõ tiếng Việt cho macOS: nhẹ, gõ đúng, gõ được ở mọi ứng dụng.</strong><br>
+  Không tự đổi chữ sau lưng bạn, không chạy gì khi bạn không gõ, không gửi chữ bạn gõ đi đâu.
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/License-GPL--3.0-blue.svg" alt="License: GPL-3.0">
-  <img src="https://img.shields.io/badge/macOS-13%2B%20(Apple%20Silicon%20%26%20Intel)-000000?logo=apple&logoColor=white" alt="macOS 13+">
-  <img src="https://img.shields.io/badge/Telex%20%C2%B7%20VNI-supported-green" alt="Telex and VNI">
+  <a href="https://github.com/anlvdt/LeanKeys/releases/latest"><img src="https://img.shields.io/github/v/release/anlvdt/LeanKeys?label=T%E1%BA%A3i%20v%E1%BB%81" alt="Bản mới nhất"></a>
+  <img src="https://img.shields.io/badge/macOS-13%2B%20%C2%B7%20Apple%20Silicon%20%26%20Intel-000000?logo=apple&logoColor=white" alt="macOS 13 trở lên">
+  <img src="https://img.shields.io/badge/Telex%20%C2%B7%20VNI-c%C3%B3-green" alt="Telex và VNI">
+  <img src="https://img.shields.io/badge/Gi%E1%BA%A5y%20ph%C3%A9p-GPL--3.0-blue.svg" alt="Giấy phép GPL-3.0">
 </p>
 
 ---
 
-## Philosophy: Why "Lean"?
+## LeanKeys là gì
 
-Most modern input methods try to automate everything — guessing your language mid-sentence, scanning every text field for spelling underlines, popping up candidate bars, and rewriting words behind your back. At fast typing speeds, those heuristics inevitably misfire, steal navigation keys, add Accessibility latency, and fight the user.
+LeanKeys là bộ gõ tiếng Việt chạy trên thanh menu của macOS. Nó dùng lại hai lõi gõ đã được kiểm chứng (Vikey và Gõ Nhanh) và viết lại toàn bộ phần chạy trên macOS với ba mục tiêu:
 
-LeanKeys takes the opposite approach and focuses strictly on three essentials:
+1. **Gõ đúng.** Phím ra đúng Telex hay VNI bạn gõ. Những gì có thể tự đổi chữ (tự chuyển Việt/Anh, tự viết hoa đầu câu) đều tắt sẵn, bạn bật khi cần.
+2. **Nhẹ.** Không chạy gì khi bạn không gõ. Mỗi phím đi qua LeanKeys gần như không chậm thêm.
+3. **Gõ được ở mọi nơi.** Trình duyệt, app Electron, trình soạn mã, terminal, Office, ô tìm kiếm Spotlight. Mỗi loại app có cách chèn chữ riêng đã được đo.
 
-1. **Accuracy first** — Deterministic Vietnamese input. Automatic language switching, auto-capitalization, and automatic learning are **off by default** so every keystroke behaves predictably.
-2. **Zero hot-path bloat** — A dedicated high-priority `CGEventTap` thread, zero-allocation stack FFI (`ime_key_into`), async non-blocking debug logging, and an Accessibility circuit-breaker keep keystroke latency flat even when target apps stall.
-3. **Broad app compatibility** — One unified compatibility registry covering browsers, Electron apps, IDEs, GPU terminals, Microsoft Office, Spotlight/Raycast, non-US Latin keyboard layouts, and remote desktop clients.
-4. **Intentionally omitted** — No live red-underline spellcheck overlays, no floating predictive text bars hijacking `Tab` / `↓` / `Esc`, and no keystroke-harvesting phrase learners.
+LeanKeys **không có** gợi ý từ, gạch đỏ kiểm tra chính tả, thanh chọn từ chiếm phím `Tab`, `↓`, `Esc`, hay tính năng học từ những gì bạn gõ.
 
----
+## Nhẹ đến mức nào
 
-## Architecture & Engines
+Đo trên máy của người phát triển (MacBook Apple Silicon, macOS 26), bản 1.19:
 
-LeanKeys does **not** rewrite Vietnamese diacritic composition from scratch — reliable tone placement and edge-case handling depend on tens of thousands of validated words. Instead, LeanKeys uses a **two-tier architecture** that cleanly separates composition rules from the macOS runtime:
+| | Kết quả |
+|---|---|
+| Độ trễ thêm vào mỗi phím thường | khoảng 0,03 ms (trung vị 1,14 ms khi bật LeanKeys, 1,11 ms khi tắt) |
+| Chèn chữ mỗi lần thêm dấu | 1,6 ms trong app Claude, 1,8 ms trong ô soạn thảo của Chrome |
+| Bộ nhớ khi rảnh | 18,7 MB |
+| CPU khi rảnh | 0 %, không tự thức dậy lần nào |
 
-### Layer A — Vietnamese Composition Engines (Inherited & Directly Enhanced)
-LeanKeys ships two battle-tested open-source engines side by side:
-1. **Default Telex Engine — Vikey C++ (`vendor/vikey`, `v1.0.34`, OpenKey lineage)**
-   - Upstream C++ code in `vendor/vikey` stays **untouched** for clean upstream tracking, wrapped via `VikeyShim` and `leankeys/LeanKeysKit/Engine/VikeyEngine.swift`.
-   - LeanKeys disables `autoSwitch` **by default** (preventing unsolicited English ⇄ Vietnamese flips while typing fast) and mirrors shortcut/Telex toggles consistently.
-2. **VNI & Optional Telex Engine — Gõ Nhanh Rust (`core/`, upstream `v1.0.165`)**
-   - **Directly enhanced** inside `LEANKEYS-HOOK`-marked blocks (preserving clean upstream syncs):
-     - Eliminates unconditional `String` + `HashSet` allocations on every keystroke (`core/src/engine/mod.rs`).
-     - Adds zero-allocation stack FFI `ime_key_into` / `ime_key_ext_into` (`core/src/lib.rs`).
-     - Fixes **78 double-key escape failures** (e.g., `chooosing` → `choosing`, `dowwntowwn` → `downtowwn`) while maintaining **100.00% (30,337 / 30,337)** canonical Telex & VNI accuracy.
+LeanKeys chặn phím trên một luồng riêng có ưu tiên cao, nên cửa sổ Cài đặt hay các app khác bận cũng không làm phím chậm theo. Từ 1.19, LeanKeys không còn bắt các app Electron (Claude, Slack, Discord…) bật chế độ trợ năng đầy đủ, vốn làm mỗi phím gõ trong các app đó nặng đi thấy rõ.
 
-### Layer B — macOS Runtime & Compatibility Engine (Rebuilt & Newly Written for LeanKeys)
-This layer governs **latency, smoothness, and cross-app compatibility** — combining modules newly written for LeanKeys with proven patterns from modern 2024–2026 macOS Vietnamese IMEs:
-- **Dedicated `CGEventTap` thread/RunLoop + Sleep/Wake/Unlock tap recreation** *(architecture inspired by PHTV, implemented in `platforms/macos/RustBridge.swift`)* — isolates keystroke capture from the Main Thread and SwiftUI.
-- **`AppCompatibilityRegistry.swift`** *(newly built)* — single source of truth for browsers, IDEs (Cursor, Antigravity, VS Code, JetBrains, Zed), GPU terminals (Ghostty, iTerm2, Warp, Kitty, WezTerm), Electron apps (Claude Desktop, Slack, Discord, Figma, Notion, Teams, Obsidian), Microsoft Office, and Remote Desktop clients.
-- **`AXCircuitBreaker.swift`** *(newly built)* — trips per bundle ID when Accessibility queries time out so slow apps never stall typing.
-- **`LayoutKeyMapper.swift`** *(newly built)* — maps non-US Latin keyboard layouts (AZERTY, QWERTZ, Dvorak, Colemak) via `UCKeyTranslate`.
-- **Opt-in `Clipboard` injection mode (`TransientType`)** *(newly added, inspired by macKey)* — clean fallback for hostile rich-text and Electron editors.
-- **Async `O_APPEND` `DebugLog.swift`** *(rewritten)* and **`SystemConflictDetector.swift`** *(newly built — detects macOS Autocorrect, Inline Prediction, and Apple Telex conflicts)*.
+## Tính năng
 
-Every upstream modification in `platforms/macos/` or `core/` is tagged with `LEANKEYS-HOOK` and verified by `sync/check-divergence.sh` so LeanKeys can pull upstream engine updates without losing its runtime upgrades.
+### Gõ
 
----
+- **Telex và VNI**, đặt dấu kiểu mới (`oà`, `uý`) hoặc kiểu cũ (`òa`, `úy`).
+- **`W` thành `Ư`** và **`[` `]` thành `Ơ` `Ư`**, tuỳ chọn.
+- **Telex nâng cao kiểu Laban Key**, tắt sẵn: `cc→ch`, `gg→gi`, `kk→kh`, `nn→ng`, `pp→ph`, `qq→qu`, `tt→th` ở đầu từ.
+- **`⌃⌫` đổi từ vừa gõ** giữa tiếng Việt và phím gốc (`cos` ⇄ `có`, `beer` ⇄ `bể`), giữ nguyên dấu câu và khoảng trắng phía sau.
+- **Sửa phím lặp**: gõ thừa phím dấu (`hocjj` rồi `⌫`) vẫn ra `học`.
+- **Địa danh Tây Nguyên**: gõ đúng *Đắk Lắk*, *Krông Búk*, *Cư M'gar*, kể cả khi gõ dấu sau chữ `k`.
+- **Bảng gõ tắt**: `vn` → `Việt Nam`, `VN` → `VIỆT NAM`, nhập và xuất được.
+- **Từ giữ nguyên**: danh sách từ kỹ thuật hay tiếng Anh mà LeanKeys không bao giờ đổi.
+- **Tự chuyển Việt/Anh theo từ đang gõ**, tắt sẵn, bật hoặc tạm dừng ngay từ thanh menu.
 
-## Key Capabilities
+### Theo từng ứng dụng
 
-### Typing Accuracy & Full Control
-- **Telex & VNI** with modern (`oà`, `uý`) or classic (`òa`, `úy`) tone placement.
-- **`W → Ư` and `[ ] → Ơ Ư`** shortcuts supported consistently on both Vikey and Gõ Nhanh engines.
-- **Manual word conversion (`⌃⌫`)** — Flip the word you just typed between Vietnamese and raw English keys (`cos` ⇄ `có`, `beer` ⇄ `bể`), preserving trailing punctuation and spaces.
-- **Double-key typo recovery (`hocjj⌫` → `học`)** — On by default without any background learning.
-- **Central Highlands & ethnic place names** — Proper tone and diacritic handling for words like *Đắk Lắk*, *Krông Búk*, *Cư M'gar*, even when tones are typed after `k`.
-- **Optional Laban-style Advanced Telex** (off by default): `cc→ch`, `gg→gi`, `kk→kh`, `nn→ng`, `pp→ph`, `qq→qu`, `tt→th` at word start.
-- **Deterministic Text Expansion & Pinned Words** — User-authored snippet table (`Bảng gõ tắt`, with case preservation `vn` → `Việt Nam`, `VN` → `VIỆT NAM` and import/export) plus a static **Pinned Words** (`Từ giữ nguyên`) list for technical terms or English words you never want altered.
-- **Strictly opt-in automation** — Automatic language switching, auto-capitalization, stray-Enter key filtering, and undo learning live collapsed under *Settings › Advanced* and stay **off** unless you explicitly enable them.
+- **Nhớ Việt/Anh theo từng ứng dụng**: chuyển sang Terminal thì về tiếng Anh, quay lại Zalo thì về tiếng Việt.
+- **Cài đặt riêng cho từng app**: bật/tắt tiếng Việt, đổi cách chèn chữ hoặc độ trễ khi một app bị mất dấu. Có cả chế độ dán qua bộ nhớ tạm cho những ô soạn thảo khó tính.
+- **Bàn phím không phải US**: AZERTY, QWERTZ, Dvorak, Colemak.
+- **Máy tính từ xa**: tách riêng hai trường hợp, khi bạn điều khiển máy khác và khi máy khác điều khiển máy này.
+- **Phát hiện xung đột**: báo khi macOS đang bật tự sửa chính tả, gợi ý văn bản nội tuyến, hay bộ gõ tiếng Việt có sẵn của Apple.
 
-### Speed & Reliability
-- **Isolated `CGEventTap` thread** — Runs on a dedicated `.userInteractive` thread/RunLoop with atomic settings snapshots so SwiftUI updates never jitter typing or trigger `tapDisabledByTimeout`.
-- **Resilient AX & tap recovery** — Automatically recreates invalidated event taps on Sleep/Wake/Unlock, bounds AX reads to `AXStringForRange` (`<= 32` UTF-16 units) instead of copying whole documents, checks `AssistiveControl` before scanning windows, and trips `AXCircuitBreaker` on stalling apps.
-- **Zero-allocation FFI & async logging** — Stack-allocated `ime_key_into` / `ime_key_ext_into` on every keystroke; opt-in debug logs flush asynchronously via a serial queue with `O_APPEND` and auto-expire after 24 hours.
+### Công cụ chữ và Chuyển mã
 
-### Broad App Compatibility
-- **Unified App Compatibility Registry** — Pre-tuned profiles for Chromium browsers (Chrome, Arc, Brave, Edge, Vivaldi), Safari, Firefox, Cursor, Antigravity, Claude Desktop, VS Code / Insiders, Windsurf, JetBrains IDEs / Android Studio, Zed, GPU terminals (Ghostty, iTerm2, Warp, Kitty, WezTerm, Alacritty, Rio, Terminal), Slack, Discord, Figma, Notion, Obsidian, Linear, Microsoft Teams, Word/Excel/PowerPoint/OneNote, Zalo, and Remote Desktop clients.
-- **Per-App Overrides (`Settings › Apps`)** — Customize Vietnamese ON/OFF state, injection delay slider, or injection method per application, including an opt-in **Clipboard-Paste** mode (`TransientType` + automatic pasteboard restoration) for hostile rich-text or Electron editors. The app picker scans both running apps and installed apps in `/Applications`.
-- **Non-US Latin Keyboard Layouts** — `LayoutKeyMapper` translates logical characters via `UCKeyTranslate` for AZERTY, QWERTZ, Dvorak, and Colemak layouts (with zero-cost bypass on standard US/ABC QWERTY).
-- **Clear Remote Desktop separation** — Dedicated switches distinguish **outgoing** remote-control clients (composing on a remote machine that lacks a Vietnamese IME) from **incoming** remote sessions (`Session Tap` for RustDesk, AnyDesk, TeamViewer controlling this Mac).
-- **macOS Conflict Detector** — Detects active macOS Autocorrect, Inline Predictive Text, and Apple's built-in Vietnamese input source during onboarding and in Settings (with macOS Tahoe 26 Accessibility instructions).
+Chỉ chạy khi bạn mở từ thanh menu, không theo dõi bộ nhớ tạm hay chạy nền.
 
-### On-Demand Text & Document Converter (UniKey Toolkit)
-Available strictly on demand from the menu bar popover (**Công cụ chữ** — zero background listeners or clipboard polling):
-- **Instant clipboard transforms** (`⌘C` → transform → `⌘V`): strip diacritics, `UPPERCASE`, `lowercase`, `Sentence case`, `Title Case`, and charset conversion with automatic source encoding detection and 1-click undo.
-- **Full legacy Vietnamese charset support** (two-way with Unicode, tables derived from UniKey): TCVN3 (ABC), VNI Windows / VNI Mac, VIQR, Unicode Compound / CP 1258, HTML entities (`&#7879;`), `\u` escapes, VISCII, VPS, BK HCM 1 & 2, Vietware F & X, ISC — preserving bold/italic/size and font mapping (`.VnTime`, `.VnTimeH`, `VNI-Times` → `Times New Roman`).
-- **Batch File Converter (`Chuyển mã`)** — Drag-and-drop conversion for **Word (`.docx`, `.doc`), Excel (`.xlsx`), PowerPoint (`.pptx`), RTF, ODT, PDF (including on-device Vision OCR for scanned PDFs), TXT, CSV, and HTML**; always writes new output files without modifying originals.
+- **Công cụ chữ**: chép đoạn chữ, chọn một thao tác, rồi dán. Có bỏ dấu, viết HOA, viết thường, viết hoa đầu câu, viết Hoa Mỗi Từ, và chuyển bảng mã có tự nhận bảng mã nguồn. Hoàn tác được bằng một lần bấm.
+- **Bảng mã cũ** (hai chiều với Unicode, bảng chuyển lấy từ UniKey): TCVN3 (ABC), VNI Windows, VNI Mac, VIQR, Unicode tổ hợp, CP 1258, VISCII, VPS, BK HCM 1 và 2, Vietware F và X, ISC, thực thể HTML, `\u`. Giữ đậm, nghiêng, cỡ chữ, và đổi phông `.VnTime`, `VNI-Times` sang `Times New Roman`.
+- **Chuyển mã**: kéo thả tệp Word (`.docx`, `.doc`), Excel (`.xlsx`), PowerPoint (`.pptx`), RTF, ODT, PDF (có nhận chữ ngay trên máy cho PDF scan), TXT, CSV, HTML. Luôn ghi ra tệp mới, không sửa tệp gốc.
 
----
+## Quyền riêng tư
 
-## Privacy & Security by Design
+- **Không thu thập gì.** Không có số liệu sử dụng, không gọi máy chủ nào ngoài việc kiểm tra bản mới trên GitHub.
+- **Ô mật khẩu đi thẳng.** Ô mật khẩu được macOS bảo vệ bằng Secure Input, LeanKeys không thấy phím trong đó. Trình quản lý mật khẩu (1Password, Bitwarden, KeePassXC, Mật khẩu của Apple) và các ô mã OTP cũng được cho phím đi thẳng.
+- **Terminal và máy tính từ xa đi thẳng mặc định**, để `sudo`, `ssh` hay mật khẩu ở máy khác không bị đổi chữ, cho tới khi bạn bật riêng cho app đó.
+- **Nhật ký gỡ lỗi** chỉ ghi khi bạn bật, chỉ ghi loại phím, độ dài và thời gian, không bao giờ ghi chữ bạn gõ. Tệp nằm ở `~/Library/Logs/LeanKeys/debug.log`, chỉ bạn đọc được, và tự tắt sau 24 giờ.
 
-- **Password & auth fields pass straight through** — Keys bypass the IME in `AXSecureTextField`, password managers (1Password, Bitwarden, KeePassXC, Apple Passwords), and explicit password/OTP/passcode inputs.
-- **Terminals & remote desktop clients pass through by default** — Prevents mangling `sudo`, `ssh`, or remote passwords until you explicitly opt in for a specific app.
-- **Zero telemetry** — No analytics, no cloud calls (only HTTPS release checks against GitHub).
-- **Privacy-safe debug logs** — When enabled manually, logs record only key types/lengths and injection timings — never typed characters — inside `~/Library/Logs/LeanKeys/debug.log` (`0600`) and auto-disable after 24 hours.
-- **Hardened Runtime** — Prevents code injection into LeanKeys to hijack its macOS Accessibility permission.
+## Cài đặt
 
----
-
-## Installation
-
-1. Download the latest `LeanKeys-x.y.dmg` from [Releases](https://github.com/anlvdt/LeanKeys/releases), open it, and drag `LeanKeys.app` into `/Applications`.
-2. Because LeanKeys is not Apple-notarized, clear the quarantine attribute on first install:
+1. Tải `LeanKeys-x.y.dmg` mới nhất ở trang [Releases](https://github.com/anlvdt/LeanKeys/releases), mở ra và kéo **LeanKeys** vào **Applications**.
+2. LeanKeys chưa được Apple công chứng, nên lần đầu cần gỡ cờ cách ly:
 
    ```sh
    xattr -cr /Applications/LeanKeys.app
    ```
 
-3. Open **LeanKeys**, click **Cấp quyền Trợ năng** (Grant Accessibility), and toggle **LeanKeys** on in **System Settings › Privacy & Security › Accessibility** (confirm with Touch ID or password on macOS Tahoe 26 if prompted). LeanKeys relaunches itself ready to type.
+3. Mở **LeanKeys**, bấm **Cấp quyền Trợ năng**, rồi bật **LeanKeys** trong **Cài đặt hệ thống › Quyền riêng tư & Bảo mật › Trợ năng**. LeanKeys tự mở lại và gõ được ngay.
 
-> **Important:** Do not run LeanKeys simultaneously with another Vietnamese IME (Gõ Nhanh, Vikey, OpenKey, EVKey, or macOS built-in Vietnamese Telex/VNI). Use LeanKeys' built-in Conflict Detector banner if macOS Autocorrect or Apple Vietnamese is active.
+Sau đó LeanKeys tự cập nhật khi có bản mới. Bản mới ký cùng chứng chỉ nên không phải cấp lại quyền Trợ năng.
 
----
+> Đừng chạy LeanKeys cùng lúc với một bộ gõ tiếng Việt khác (Gõ Nhanh, Vikey, OpenKey, EVKey, hay bộ gõ tiếng Việt của Apple). LeanKeys sẽ báo nếu thấy xung đột.
 
-## Build & Development
+## Kiến trúc
 
-Requires **Xcode** and **Rust** (`rustup` with `aarch64-apple-darwin` and `x86_64-apple-darwin` targets).
+LeanKeys không tự viết lại phần ghép dấu tiếng Việt: đặt dấu đúng cho mọi trường hợp cần hàng chục nghìn từ đã kiểm chứng. Nó chia làm hai tầng.
+
+**Tầng lõi gõ (dùng lại, có sửa):**
+
+- **Vikey** (C++, `vendor/vikey`, dòng OpenKey) là lõi mặc định cho Telex. Mã gốc giữ nguyên, LeanKeys bọc lại trong `VikeyEngine.swift` và tắt tự chuyển Việt/Anh mặc định.
+- **Gõ Nhanh** (Rust, `core/`) dùng cho VNI và là lõi Telex thứ hai. LeanKeys sửa trực tiếp trong các khối đánh dấu `LEANKEYS-HOOK`: bỏ cấp phát bộ nhớ ở mỗi phím, thêm hàm gọi không cấp phát `ime_key_into`, và sửa 78 trường hợp thoát phím lặp sai (`chooosing` → `choosing`), vẫn đúng 100 % trên 30.337 từ Telex và VNI chuẩn.
+
+**Tầng macOS (viết mới cho LeanKeys, gói `LeanKeysKit` trong `leankeys/`):**
+
+- Luồng chặn phím riêng, tự dựng lại khi máy ngủ, thức hay mở khoá.
+- `AppCompatibilityRegistry`: một nơi duy nhất quyết định cách chèn chữ cho từng loại app.
+- `AXCircuitBreaker`: ngừng hỏi Trợ năng một app khi app đó trả lời chậm, để phím không phải chờ.
+- `LayoutKeyMapper`: đọc đúng phím trên bàn phím không phải US.
+- Nhật ký gỡ lỗi ghi bất đồng bộ, bộ phát hiện xung đột với macOS.
+
+Mọi chỗ sửa trong mã gốc của Gõ Nhanh đều có dấu `LEANKEYS-HOOK` và được `sync/check-divergence.sh` kiểm tra, để LeanKeys kéo được bản mới của Gõ Nhanh mà không mất phần đã sửa.
+
+## Build và phát triển
+
+Cần **Xcode** và **Rust** (`rustup` với hai target `aarch64-apple-darwin` và `x86_64-apple-darwin`).
 
 ```sh
-# Initialize the Vikey C++ engine submodule
 git submodule update --init vendor/vikey
-
-# Build universal (arm64 + x86_64) app bundle and DMG
-leankeys/build.sh --version 1.17 --dmg
+leankeys/build.sh --version 1.19 --dmg
 ```
 
-`leankeys/build.sh` signs the bundle in this order:
-1. Developer ID (when `LEANKEYS_SIGN_IDENTITY` and `LEANKEYS_NOTARY_PROFILE` are set).
-2. Local `LeanKeys Self-Signed` certificate from your Keychain (created once via `sync/make-signing-cert.sh`, which preserves macOS Accessibility permissions across rebuilds/updates).
-3. Ad-hoc signing (hardened runtime enabled).
+`build.sh` ký app theo thứ tự: Developer ID (khi có `LEANKEYS_SIGN_IDENTITY` và `LEANKEYS_NOTARY_PROFILE`), rồi chứng chỉ tự cấp `LeanKeys Self-Signed` trong Keychain (tạo một lần bằng `sync/make-signing-cert.sh`, giúp giữ quyền Trợ năng qua các lần build), cuối cùng là ký ad-hoc.
 
-### Tests & Verification Gates
-
-Enable the pre-push hook once per clone:
+Bật bước kiểm tra trước khi push, một lần cho mỗi bản clone:
 
 ```sh
 git config core.hooksPath .githooks
 ```
 
-Manual checks:
+Kiểm tra bằng tay:
 
 ```sh
-# Rust core tests & lint
-cd core && cargo fmt --check && cargo clippy -- -D warnings && cargo test
-
-# SwiftPM unit & privacy-defaults gate tests
+cd core && cargo fmt --check && cargo clippy -- -D warnings && cargo test && cd ..
 swift test
-
-# Upstream hook & privacy checks
-./sync/check-divergence.sh v1.0.165
-zsh tests/sync/test_check_divergence.sh
-zsh tests/privacy/test_debug_log.sh
-zsh tests/update/test_swap_script.sh
+sync/check-divergence.sh v1.0.165
 ```
 
-- **Bilingual typing benchmark**: See [tools/mixbench/README.md](../tools/mixbench/README.md).
-- **Release checklist**: See [sync/manual-checklist.md](../sync/manual-checklist.md) and `sync/release.sh --dry-run`.
+Công cụ đo gõ hai thứ tiếng: [tools/mixbench/README.md](../tools/mixbench/README.md). Danh sách thử tay trước khi phát hành: [sync/manual-checklist.md](../sync/manual-checklist.md).
 
----
+## Ghi công và giấy phép
 
-## Acknowledgements & License
+LeanKeys dựa trên các dự án mã nguồn mở sau:
 
-LeanKeys builds upon these open-source projects:
+- **[Gõ Nhanh](https://github.com/khaphanspace/gonhanh.org)**: khaphanspace và cộng đồng Gõ Nhanh (`BSD-3-Clause`)
+- **[Vikey](https://github.com/tonyminibot/Vikey)**: Tony Dinh (`GPL-3.0`)
+- **[OpenKey](https://github.com/tuyenvm/OpenKey)**: Mai Vũ Tuyên (`GPL-3.0`)
+- **[UniKey](https://www.unikey.org)** của Phạm Kim Long, qua [ibus-unikey](https://github.com/vn-input/ibus-unikey): bảng chuyển mã cũ (`GPL-2.0+`)
 
-- **[Gõ Nhanh](https://github.com/khaphanspace/gonhanh.org)** — khaphanspace & Gõ Nhanh contributors (`BSD-3-Clause`)
-- **[Vikey](https://github.com/tonyminibot/Vikey)** — Tony Dinh (`GPL-3.0`)
-- **[OpenKey](https://github.com/tuyenvm/OpenKey)** — Mai Vũ Tuyên (`GPL-3.0`)
-- **[UniKey](https://www.unikey.org)** (Phạm Kim Long) via [ibus-unikey](https://github.com/vn-input/ibus-unikey) — legacy charset conversion tables (`GPL-2.0+`)
+Chi tiết ở [ACKNOWLEDGEMENTS.md](../ACKNOWLEDGEMENTS.md). LeanKeys là dự án độc lập, không liên kết với các dự án trên.
 
-See [ACKNOWLEDGEMENTS.md](../ACKNOWLEDGEMENTS.md) for full details. LeanKeys is an independent project and is not affiliated with the upstream projects above.
-
-Licensed under [GPL-3.0](../LICENSE). Upstream Gõ Nhanh components retain their original `BSD-3-Clause` license ([LICENSES/gonhanh-BSD-3.txt](../LICENSES/gonhanh-BSD-3.txt)).
+LeanKeys phát hành theo giấy phép [GPL-3.0](../LICENSE). Phần lấy từ Gõ Nhanh giữ giấy phép `BSD-3-Clause` gốc ([LICENSES/gonhanh-BSD-3.txt](../LICENSES/gonhanh-BSD-3.txt)).
