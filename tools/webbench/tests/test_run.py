@@ -17,15 +17,18 @@ import run  # noqa: E402
 import report  # noqa: E402
 
 APP = '/Applications/LeanKeys.app'
-KEY = 'LeanKeys.engine'
+METHOD = run.METHOD_KEY
+ENABLED = run.ENABLED_KEY
 BASE = 'http://127.0.0.1:9999'
 
 
 class FakeMachine:
     """Records every side effect; the clock advances only through sleep()."""
 
-    def __init__(self, engine='vikey', gone=True):
-        self.store = {KEY: engine} if engine is not None else {}
+    def __init__(self, method='0', enabled='1', gone=True):
+        # The user's settings as `defaults read` prints them; None = unset.
+        self.store = {k: v for k, v in ((METHOD, method), (ENABLED, enabled)) if v is not None}
+        self.on_launch = {}        # settings LeanKeys rewrites when it starts (a stale copy)
         self.calls = []
         self.clock = 0.0
         self.gone = gone
@@ -51,13 +54,17 @@ class FakeMachine:
         self.calls.append(('defaults_read', key))
         return self.store.get(key)
 
-    def defaults_write(self, key, value):
+    def defaults_write(self, key, value, kind='string'):
         self.calls.append(('defaults_write', key, value))
         self.writes += 1
         if self.kill_on_write == self.writes:
             os.kill(os.getpid(), signal.SIGINT)  # a real Ctrl-C landing mid-write
         if self.kb_on_write == self.writes:
             raise KeyboardInterrupt
+        if kind == 'bool':
+            if value not in ('true', 'false', 'yes', 'no'):
+                raise subprocess.CalledProcessError(1, 'defaults')  # as the real tool does
+            value = '1' if value in ('true', 'yes') else '0'
         self.store[key] = value
 
     def defaults_delete(self, key):
@@ -73,6 +80,7 @@ class FakeMachine:
 
     def launch(self, app_path):
         self.calls.append(('launch', app_path))
+        self.store.update(self.on_launch)
 
     def open_url(self, bundle, url):
         self.calls.append(('open_url', bundle, url))
@@ -264,35 +272,35 @@ class RunMatrixTests(unittest.TestCase):
         self.addCleanup(quiet.__exit__, None, None, None)
 
     def test_restore_runs_on_interrupt(self):
-        m = FakeMachine(engine='vikey')
+        m = FakeMachine(method='1', enabled='0')  # the user types VNI, Vietnamese off
         m.interrupt_on = 2
         plan = [make_case(1), make_case(2), make_case(3)]
         summary = run.run_matrix(m, plan, self.out, app_path=APP, base_url=BASE)
         self.assertTrue(summary['interrupted'])
-        # Restore order: engine write, then quit and confirm, then launch (every launch
-        # must follow a confirmed quit), so the last three calls are fixed in that order.
-        self.assertEqual(m.calls[-4], ('defaults_write', KEY, 'vikey'))
-        self.assertEqual(m.calls[-3], ('quit_leankeys',))
-        self.assertEqual(m.calls[-2][0], 'wait_gone')
+        # Restore order: quit and confirm, then the settings (LeanKeys is not running to
+        # overwrite them), then launch.
+        self.assertEqual(m.calls[-5], ('quit_leankeys',))
+        self.assertEqual(m.calls[-4][0], 'wait_gone')
+        self.assertEqual(m.calls[-3], ('defaults_write', METHOD, '1'))
+        self.assertEqual(m.calls[-2], ('defaults_write', ENABLED, 'false'))
         self.assertEqual(m.calls[-1], ('launch', APP))
-        self.assertEqual(m.store[KEY], 'vikey')
+        self.assertEqual((m.store[METHOD], m.store[ENABLED]), ('1', '0'))
 
     def test_restore_completes_when_interrupted_inside_a_restore_step(self):
-        m = FakeMachine(engine='vikey')
-        m.kb_on_write = 2  # the restore write of the original engine
+        m = FakeMachine(method='1')
+        m.kb_on_write = 3  # the restore write of the method (writes 1-2 set up the segment)
         summary = run.run_matrix(m, [make_case(1)], self.out, app_path=APP, base_url=BASE)
         self.assertTrue(summary['interrupted'])
-        self.assertEqual(m.calls.count(('defaults_write', KEY, 'vikey')), 2)
-        self.assertEqual(m.calls[-2][0], 'wait_gone')
+        self.assertEqual(m.calls[-2], ('defaults_write', ENABLED, 'true'))  # still ran
         self.assertEqual(m.calls[-1], ('launch', APP))
 
     def test_restore_finishes_when_ctrl_c_lands_during_the_engine_write(self):
-        # Original engine gonhanh, plan engine vikey: restore must write gonhanh back.
-        m = FakeMachine(engine='gonhanh')
-        m.kill_on_write = 2  # the restore write
+        # The user types VNI; the run sets Telex; restore must write VNI back.
+        m = FakeMachine(method='1')
+        m.kill_on_write = 3  # the restore write
         summary = run.run_matrix(m, [make_case(1, engine='vikey')], self.out, app_path=APP,
                                  base_url=BASE, perf_log=True)
-        self.assertEqual(m.store[KEY], 'gonhanh')
+        self.assertEqual(m.store[METHOD], '1')
         self.assertIn(('disable_log',), m.calls)
         self.assertFalse(m.log_enabled)
         self.assertEqual(m.calls[-1], ('launch', APP))
@@ -300,7 +308,7 @@ class RunMatrixTests(unittest.TestCase):
         self.assertTrue(summary['interrupted'])
 
     def test_start_by_hand_line_when_not_relaunched(self):
-        m = FakeMachine(engine='vikey', gone=False)
+        m = FakeMachine(gone=False)
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
             summary = run.run_matrix(m, [make_case(1)], self.out, app_path=APP, base_url=BASE)
@@ -311,7 +319,7 @@ class RunMatrixTests(unittest.TestCase):
         self.assertEqual(run.final_message({'restored': True}), 'LeanKeys relaunched.')
 
     def test_ctrl_c_just_after_enable_log_still_disables_our_log(self):
-        m = FakeMachine(engine='vikey')
+        m = FakeMachine()
         m.kill_on_enable = True
         summary = run.run_matrix(m, [make_case(1)], self.out, app_path=APP, base_url=BASE,
                                  perf_log=True)
@@ -321,7 +329,7 @@ class RunMatrixTests(unittest.TestCase):
         self.assertEqual(m.calls[-1], ('launch', APP))
 
     def test_interrupt_during_enable_log_ends_with_restore(self):
-        m = FakeMachine(engine='vikey')
+        m = FakeMachine()
         m.kb_on_enable = True
         summary = run.run_matrix(m, [make_case(1)], self.out, app_path=APP, base_url=BASE,
                                  perf_log=True)
@@ -337,24 +345,29 @@ class RunMatrixTests(unittest.TestCase):
                                   ('close_bench_tab', 'com.google.Chrome', 'tok2')])
 
     def test_restore_deletes_key_when_it_was_unset(self):
-        m = FakeMachine(engine=None)
+        m = FakeMachine(method=None, enabled=None)
         run.run_matrix(m, [make_case(1)], self.out, app_path=APP, base_url=BASE)
-        self.assertIn(('defaults_delete', KEY), m.calls)
-        self.assertNotIn(KEY, m.store)
+        self.assertIn(('defaults_delete', METHOD), m.calls)
+        self.assertIn(('defaults_delete', ENABLED), m.calls)
+        self.assertNotIn(METHOD, m.store)
+        self.assertNotIn(ENABLED, m.store)
         self.assertEqual(m.calls[-1], ('launch', APP))
 
     def test_launch_quits_running_copy_first(self):
-        m = FakeMachine(engine='vikey')
-        plan = [make_case(1, engine='vikey'), make_case(2, engine='gonhanh')]
+        m = FakeMachine()
+        plan = [make_case(1, engine='vikey'), make_case(2, engine='off'),
+                make_case(3, engine='vikey')]
         run.run_matrix(m, plan, self.out, app_path=APP, base_url=BASE)
         launches = [i for i, c in enumerate(m.calls) if c[0] == 'launch']
         self.assertTrue(launches)
         for i in launches:
-            self.assertEqual(m.calls[i - 2][0], 'quit_leankeys')
-            self.assertEqual(m.calls[i - 1][0], 'wait_gone')
+            # Since the last quit: a confirmed wait, only settings writes, then this launch.
+            q = max(j for j in range(i) if m.calls[j][0] == 'quit_leankeys')
+            self.assertEqual(m.calls[q + 1][0], 'wait_gone')
+            self.assertTrue(all(c[0] == 'defaults_write' for c in m.calls[q + 2:i]))
 
     def test_run_stops_and_launches_nothing_when_copy_does_not_quit(self):
-        m = FakeMachine(engine='vikey', gone=False)
+        m = FakeMachine(gone=False)
         with contextlib.redirect_stderr(io.StringIO()):  # the restore prints its own line
             summary = run.run_matrix(m, [make_case(1)], self.out, app_path=APP, base_url=BASE)
         self.assertIsNotNone(summary['stopped'])
@@ -372,6 +385,18 @@ class RunMatrixTests(unittest.TestCase):
         rows = report.summarize(recs)
         self.assertEqual(sum(r['words'] for r in rows), 0)
         self.assertEqual(sum(r['cases']['aborted'] for r in rows), 1)
+
+    def test_report_counts_exact_cases_and_punctuation_and_space_errors(self):
+        base = {'kind': None, 'browser': 'chrome', 'field': 'input', 'engine': 'vikey',
+                'speed': 'burst', 'group': 'chat', 'status': 'ok', 'flags': '0000',
+                'target': 'Em ơi, đi nhé.'}
+        recs = [dict(base, text='Em ơi, đi nhé.'), dict(base, text='Em ơi đi  nhé')]
+        row = report.summarize(recs)[0]
+        self.assertEqual((row['exact'], row['punct'], row['space']), (1, 2, 1))
+        self.assertEqual((row['extra'], row['lost']), (0, 0))  # letters-only, as before
+        text = report.render(recs)
+        self.assertIn('% exact', text)
+        self.assertIn('| 50.0 |', text)
 
     def test_exit_3_and_4_stop_the_run_and_restore(self):
         for code in (3, 4):
@@ -445,8 +470,8 @@ class RunMatrixTests(unittest.TestCase):
         self.assertIn('could not open', recs[0]['reason'])
 
     def test_launch_waits_until_leankeys_runs(self):
-        m = FakeMachine(engine='vikey')
-        run.run_matrix(m, [make_case(1, engine='gonhanh')], self.out, app_path=APP,
+        m = FakeMachine()
+        run.run_matrix(m, [make_case(1, engine='vikey')], self.out, app_path=APP,
                        base_url=BASE)
         i = m.calls.index(('launch', APP))
         self.assertEqual(m.calls[i + 1][0], 'wait_running')
@@ -470,15 +495,45 @@ class RunMatrixTests(unittest.TestCase):
         self.assertGreaterEqual(m.clock, 5.0)
 
     def test_engine_switch_only_on_change(self):
-        m = FakeMachine(engine='vikey')
+        m = FakeMachine()
+        m.store[METHOD] = '1'
         plan = [make_case(n, engine='vikey') for n in (1, 2, 3)] + \
-               [make_case(n, engine='gonhanh') for n in (4, 5, 6)]
+               [make_case(n, engine='off') for n in (4, 5, 6)]
         run.run_matrix(m, plan, self.out, app_path=APP, base_url=BASE)
-        writes = [c for c in m.calls if c[0] == 'defaults_write' and c[1] == KEY]
-        self.assertEqual([w[2] for w in writes], ['vikey', 'gonhanh', 'vikey'])
+        writes = [c for c in m.calls if c[0] == 'defaults_write' and c[1] == METHOD]
+        self.assertEqual([w[2] for w in writes], ['0', '1'])  # one segment, then the restore
+        self.assertEqual(m.calls.count(('quit_leankeys',)), 3)  # vikey, off, restore
+
+    def test_segment_stops_when_leankeys_comes_up_with_other_settings(self):
+        m = FakeMachine()
+        m.on_launch = {METHOD: '1'}  # e.g. a copy that still saves VNI on start
+        summary = run.run_matrix(m, [make_case(1)], self.out, app_path=APP, base_url=BASE)
+        self.assertIn('not set up', summary['stopped'])
+        self.assertIn("gonhanh.method='1'", summary['stopped'])
+        self.assertFalse([c for c in m.calls if c[0] == 'run_typist'])
+        self.assertEqual(m.calls[-1], ('launch', APP))  # restored all the same
+
+    def test_segment_reads_settings_back_after_launch(self):
+        m = FakeMachine(method='1', enabled='0')
+        run.run_matrix(m, [make_case(1)], self.out, app_path=APP, base_url=BASE)
+        i = m.calls.index(('launch', APP))
+        reads = [c for c in m.calls[i:] if c[0] == 'defaults_read']
+        self.assertEqual(reads[:2], [('defaults_read', METHOD), ('defaults_read', ENABLED)])
+        self.assertTrue(read_records(self.out)[0]['status'] == 'ok')
+
+    def test_write_form_turns_read_booleans_into_what_defaults_accepts(self):
+        self.assertEqual(run.write_form('bool', '1'), 'true')
+        self.assertEqual(run.write_form('bool', '0'), 'false')
+        self.assertEqual(run.write_form('int', '1'), '1')
+
+    def test_retired_engine_is_refused_with_the_reason(self):
+        with self.assertRaises(SystemExit) as cm:
+            run.main(['--dry-run', '--engines', 'gonhanh'], machine=FakeMachine())
+        self.assertIn('retired', str(cm.exception))
+        self.assertIn('VNI', str(cm.exception))
 
     def test_off_engine_quits_and_never_launches(self):
-        m = FakeMachine(engine='vikey')
+        m = FakeMachine()
         run.run_matrix(m, [make_case(1, engine='off')], self.out, app_path=APP, base_url=BASE)
         launches = [c for c in m.calls if c[0] == 'launch']
         self.assertEqual(launches, [('launch', APP)])  # only the final relaunch

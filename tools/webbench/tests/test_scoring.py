@@ -8,7 +8,7 @@ MIXBENCH = os.path.join(os.path.dirname(WEBBENCH), 'mixbench')
 sys.path.insert(0, WEBBENCH)
 sys.path.insert(0, MIXBENCH)
 
-from scoring import char_diff, word_latencies, percentile  # noqa: E402
+from scoring import char_diff, exact_match, punct_space_diff, word_latencies, percentile  # noqa: E402
 from wordscore import same, word_errors  # noqa: E402
 
 
@@ -24,6 +24,23 @@ class ScoringTests(unittest.TestCase):
         self.assertEqual(char_diff("bạn tôi", "bạnn tôi"), (1, 0))
         self.assertEqual(char_diff("bạn tôi", "bạ tôi"), (0, 1))
         self.assertEqual(char_diff("bạn tôi", "bạn, tôi!"), (0, 0))  # punctuation ignored
+
+    def test_exact_match_sees_what_char_diff_ignores(self):
+        self.assertTrue(exact_match("Em ơi, đi nhé.", "Em ơi, đi nhé."))
+        self.assertTrue(exact_match("ơi", "o\u031bi"))            # NFD from the field: same text
+        self.assertTrue(exact_match("đi nhé ", "đi nhé\u00a0"))   # contenteditable trailing space
+        self.assertFalse(exact_match("Em ơi, đi nhé.", "Em ơi đi nhé."))   # lost comma
+        self.assertFalse(exact_match("đi nhé", "đi  nhé"))                 # doubled space
+        self.assertFalse(exact_match("đi nhé", "đi nhé "))                 # added space
+        self.assertEqual(char_diff("Em ơi, đi nhé.", "Em ơi đi  nhé"), (0, 0))  # unchanged
+
+    def test_punct_space_diff_counts_each_kind(self):
+        self.assertEqual(punct_space_diff("Em ơi, đi nhé.", "Em ơi, đi nhé."), (0, 0))
+        self.assertEqual(punct_space_diff("Em ơi, đi nhé.", "Em ơi đi nhé"), (2, 0))
+        self.assertEqual(punct_space_diff("đi nhé", "đi  nhé"), (0, 1))
+        self.assertEqual(punct_space_diff("đi nhé", "đinhé"), (0, 1))
+        self.assertEqual(punct_space_diff("2 giờ?", "2 giờ!"), (2, 0))   # ? lost, ! added
+        self.assertEqual(punct_space_diff("bạn tôi", "bạnn tôi"), (0, 0))  # letters: char_diff
 
     def test_word_latency_window_ends_at_next_word_first_key(self):
         # Word ends at key 1; the next word starts at key 2 (sent 200). Input at 205 is the next word.

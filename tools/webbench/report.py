@@ -5,6 +5,9 @@ Usage: python3 -I tools/webbench/report.py results.jsonl
 Only status "ok" cases are scored. Aborted, no-result and typist-error cases are counted
 but not scored. The research group is kept out of the main totals and listed separately.
 Latency is reported for human and fast speeds only.
+'% exact' is the share of ok cases whose field holds exactly the target (punctuation and
+spacing included). Extra/Lost stay letters-only, as in older reports; Punct and Space count
+the punctuation and whitespace characters that differ.
 """
 import argparse
 import json
@@ -14,7 +17,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from scoring import char_diff, percentile, word_latencies  # noqa: E402
+from scoring import char_diff, exact_match, percentile, punct_space_diff, word_latencies  # noqa: E402
 from wordscore import word_errors  # noqa: E402
 
 LATENCY_SPEEDS = ('human', 'fast')
@@ -30,7 +33,8 @@ def load(path):
 
 def _new_row():
     return {'cases': {s: 0 for s in STATUSES}, 'words': 0, 'wrong': 0, 'wrong_vn': 0,
-            'wrong_en': 0, 'extra': 0, 'lost': 0, 'lat': []}
+            'wrong_en': 0, 'extra': 0, 'lost': 0, 'exact': 0, 'punct': 0, 'space': 0,
+            'lat': []}
 
 
 def summarize(records):
@@ -53,6 +57,10 @@ def summarize(records):
         row['wrong_en'] += wrong_en
         row['extra'] += extra
         row['lost'] += lost
+        row['exact'] += 1 if exact_match(r['target'], r['text']) else 0
+        punct, space = punct_space_diff(r['target'], r['text'])
+        row['punct'] += punct
+        row['space'] += space
         if r['speed'] in LATENCY_SPEEDS and r.get('sent') and r.get('inputs') is not None:
             row['lat'].extend(x for x in word_latencies(r['sent'], r['word_spans'], r['inputs'])
                               if x is not None)
@@ -106,17 +114,20 @@ def _score_lines(rows):
     lines = []
     for row in rows:
         pct = (100.0 * row['wrong'] / row['words']) if row['words'] else None
+        ok = row['cases']['ok']
+        exact = (100.0 * row['exact'] / ok) if ok else None
         lat = row['lat']
         lines.append([row['browser'], row['field'], row['engine'], row['speed'],
-                      _case_row(row), row['words'], _f(pct), row['wrong_vn'], row['wrong_en'],
-                      row['extra'], row['lost'],
+                      _case_row(row), _f(exact), row['words'], _f(pct), row['wrong_vn'],
+                      row['wrong_en'], row['extra'], row['lost'], row['punct'], row['space'],
                       _f(percentile(lat, 50), 0) if row['speed'] in LATENCY_SPEEDS else '-',
                       _f(percentile(lat, 95), 0) if row['speed'] in LATENCY_SPEEDS else '-'])
     return lines
 
 
 HEADERS = ['Browser', 'Field', 'Engine', 'Speed', 'Cases ok/abort/no-result/typist-err',
-           'Words', '% wrong', 'Wrong VN', 'Wrong EN', 'Extra', 'Lost',
+           '% exact', 'Words', '% wrong', 'Wrong VN', 'Wrong EN', 'Extra', 'Lost',
+           'Punct', 'Space',
            'Lat p50 ms', 'Lat p95 ms']
 
 

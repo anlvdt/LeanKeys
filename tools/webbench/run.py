@@ -2,9 +2,13 @@
 
 For every case it opens the bench page in the browser, types the keys with typist,
 waits for the page to POST its result, and appends one JSON line to the results file.
-LeanKeys is restarted only when the engine changes. Whatever happens, the original
-LeanKeys.engine value is restored, the debug log is disabled if this run enabled it,
-and /Applications/LeanKeys.app is relaunched.
+LeanKeys is restarted only when the engine changes. Since 1.25 LeanKeys picks its engine
+from the input method (Telex runs on Vikey, VNI on Gõ Nhanh) and no longer reads the old
+LeanKeys.engine default. The corpus is Telex keys, so the measured engines are 'vikey'
+(LeanKeys on, Telex) and 'off' (LeanKeys quit). Before each segment the run writes the
+settings in SEGMENT_SETTINGS while LeanKeys is quit, then reads them back after the launch
+and stops if they differ. Whatever happens, the original values are put back, the debug log
+is disabled if this run enabled it, and /Applications/LeanKeys.app is relaunched.
 
 Latency baseline: take it WITHOUT --debug-log. The log's write cost sits inside the timed span.
 
@@ -34,7 +38,13 @@ import server  # noqa: E402
 from scoring import char_diff, word_latencies, percentile  # noqa: E402
 from wordscore import word_errors  # noqa: E402
 
-KEY = 'LeanKeys.engine'
+# The settings one segment needs: key -> (defaults type, value written, value read back).
+METHOD_KEY = 'gonhanh.method'    # 0 = Telex, 1 = VNI (InputMode in AppMetadata.swift)
+ENABLED_KEY = 'gonhanh.enabled'  # Vietnamese typing on
+SEGMENT_SETTINGS = {
+    METHOD_KEY: ('int', '0', '0'),
+    ENABLED_KEY: ('bool', 'true', '1'),
+}
 APP_PATH = '/Applications/LeanKeys.app'
 BUNDLE_LEANKEYS = 'io.github.anlvdt.leankeys'
 BUNDLES = {
@@ -44,7 +54,11 @@ BUNDLES = {
 }
 FIELD_NAMES = ['input', 'textarea', 'contenteditable', 'autocomplete',
                'lexical', 'slate', 'prosemirror', 'quill']
-ENGINES = ['vikey', 'gonhanh', 'off']
+ENGINES = ['vikey', 'off']
+RETIRED_ENGINES = {
+    'gonhanh': 'Gõ Nhanh now runs only under VNI and the corpus is Telex keys; '
+               'it cannot be measured with this corpus',
+}
 SPEEDS = ['human', 'fast', 'burst']
 GROUPS = ['office', 'chat', 'dbl', 'extra', 'research']
 DEFAULT_GROUPS = 'office,chat,dbl,extra'
@@ -229,6 +243,14 @@ def _osa(script):
         return ''
     return p.stdout.strip() if p.returncode == 0 else ''
 
+def write_form(kind, read_value):
+    """The value `defaults write -<kind>` accepts for what `defaults read` printed:
+    reads give 1/0 for booleans, but -bool takes only true/false/yes/no."""
+    if kind == 'bool':
+        return 'true' if read_value.strip().lower() in ('1', 'true', 'yes') else 'false'
+    return read_value
+
+
 class Machine:
     """Real side effects. Tests pass a fake with the same methods."""
 
@@ -237,8 +259,9 @@ class Machine:
                            capture_output=True, text=True)
         return p.stdout.rstrip('\n') if p.returncode == 0 else None
 
-    def defaults_write(self, key, value):
-        subprocess.run(['defaults', 'write', BUNDLE_LEANKEYS, key, '-string', value], check=True)
+    def defaults_write(self, key, value, kind='string'):
+        subprocess.run(['defaults', 'write', BUNDLE_LEANKEYS, key, '-' + kind, value],
+                       check=True)
 
     def defaults_delete(self, key):
         subprocess.run(['defaults', 'delete', BUNDLE_LEANKEYS, key], capture_output=True)
@@ -407,16 +430,29 @@ class _Session:
         if engine == self.engine:
             return
         self.harvest()
-        if engine != 'off':
-            self.m.defaults_write(KEY, engine)
         if not self.quit_confirmed():
             raise RunStopped('LeanKeys did not quit within %ds; nothing was launched'
                              % QUIT_TIMEOUT_S)
         self.engine = engine
         if engine != 'off':
+            # Written while LeanKeys is quit, so nothing it saves on the way out can undo them.
+            for key, (kind, value, _) in SEGMENT_SETTINGS.items():
+                self.m.defaults_write(key, value, kind)
             self.m.launch(self.app_path)
             if not self.m.wait_running(LAUNCH_TIMEOUT_S):
                 raise RunStopped('LeanKeys did not start within %ds' % LAUNCH_TIMEOUT_S)
+            self.verify_segment(engine)
+
+    def verify_segment(self, engine):
+        """Stop unless LeanKeys came up with the settings this segment needs."""
+        wrong = []
+        for key, (_, _, expected) in SEGMENT_SETTINGS.items():
+            got = self.m.defaults_read(key)
+            if got != expected:
+                wrong.append('%s=%r (want %r)' % (key, got, expected))
+        if wrong:
+            raise RunStopped('engine %s: LeanKeys is not set up for it: %s'
+                             % (engine, ', '.join(wrong)))
 
     def run_case(self, case):
         rec = _blank_record(case)
@@ -507,7 +543,7 @@ class _Session:
             self.m.sleep(POLL_S)
 
     def restore(self, original, app_path):
-        """Put the engine back, stop the debug log if this run started it, relaunch
+        """Put the settings back, stop the debug log if this run started it, relaunch
         /Applications/LeanKeys.app. SIGINT and SIGTERM are blocked for the whole restore, so
         no step is cut short; a signal that arrived meanwhile is delivered on unblock.
         Each step still runs if an earlier one fails. Returns a dict with
@@ -524,11 +560,12 @@ class _Session:
             except BaseException as e:  # keep restoring the rest
                 errors.append(e)
 
-        def restore_engine():
-            if original is None:
-                self.m.defaults_delete(KEY)
+        def restore_setting(key, kind):
+            value = original.get(key)
+            if value is None:
+                self.m.defaults_delete(key)
             else:
-                self.m.defaults_write(KEY, original)
+                self.m.defaults_write(key, write_form(kind, value), kind)
 
         def confirm_quit():
             gone[0] = self.quit_confirmed()
@@ -541,8 +578,11 @@ class _Session:
         try:
             attempt(self.harvest)
             attempt(lambda: self.m.disable_log() if self.owns_log else None)
-            attempt(restore_engine)
             attempt(confirm_quit)
+            # After the quit, so LeanKeys cannot overwrite them; one attempt per key, so a
+            # failed write does not skip the next one.
+            for key, (kind, _, _) in SEGMENT_SETTINGS.items():
+                attempt(lambda key=key, kind=kind: restore_setting(key, kind))
             if gone[0]:
                 attempt(relaunch)
         finally:
@@ -574,7 +614,7 @@ def run_matrix(machine, plan, out_path, app_path=APP_PATH, base_url=None, perf_l
     summary['interrupted']: Ctrl-C or SIGTERM. summary['stopped']: the reason the run ended
     early (a typist stop code, too many failed tab closes, a streak of unmeasured cases).
     The restore always runs and survives a second interrupt."""
-    original = machine.defaults_read(KEY)
+    original = {key: machine.defaults_read(key) for key in SEGMENT_SETTINGS}
     summary = {'interrupted': False, 'stopped': None, 'restored': False, 'cases': 0,
                'close_failures': 0, 'out': out_path}
     fd = os.open(out_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -619,9 +659,11 @@ def run_matrix(machine, plan, out_path, app_path=APP_PATH, base_url=None, perf_l
 
 # MARK: - command line
 
-def _csv(value, allowed, name):
+def _csv(value, allowed, name, retired=None):
     items = [v.strip() for v in value.split(',') if v.strip()]
     for v in items:
+        if retired and v in retired:
+            raise SystemExit('%s: %r is retired: %s' % (name, v, retired[v]))
         if v not in allowed:
             raise SystemExit('%s: unknown value %r (allowed: %s)' % (name, v, ','.join(allowed)))
     return items
@@ -676,7 +718,7 @@ def main(argv=None, machine=None):
 
     browsers = _csv(args.browsers, list(BUNDLES), '--browsers')
     fields = FIELD_NAMES if args.fields == 'all' else _csv(args.fields, FIELD_NAMES, '--fields')
-    engines = _csv(args.engines, ENGINES, '--engines')
+    engines = _csv(args.engines, ENGINES, '--engines', RETIRED_ENGINES)
     speeds = _csv(args.speeds, SPEEDS, '--speeds')
     groups = _csv(args.groups, GROUPS, '--groups')
 
