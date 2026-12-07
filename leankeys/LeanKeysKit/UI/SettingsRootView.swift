@@ -149,6 +149,9 @@ public final class SettingsTabController: NSTabViewController {
         )
         let host = NSHostingController(rootView: root)
         host.title = page.title // the window title follows the selected tab, as in macOS Preferences windows
+        // resizeWindow sizes the window. Left at the default, SwiftUI also pushed each tab's min/max size into the
+        // window during that animated resize, until AppKit threw on too many constraint passes (crash, 1.20).
+        host.sizingOptions = []
         host.preferredContentSize = NSSize(width: LeanMetrics.windowWidth, height: page.height)
         let item = NSTabViewItem(viewController: host)
         item.label = page.title

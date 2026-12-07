@@ -1,3 +1,5 @@
+import Combine
+import SwiftUI
 import XCTest
 @testable import LeanKeysKit
 
@@ -21,5 +23,24 @@ final class SettingsRootTests: XCTestCase {
     /// About shows the version itself, so only the other tabs carry the version footer.
     func testEveryTabButAboutHasTheVersionFooter() {
         XCTAssertEqual(SettingsPage.allCases.filter(\.showsFooter), [], "the version and update button live in Giới thiệu")
+    }
+}
+
+/// Crash 2026-12-07 (1.20): SwiftUI pushed each tab's min/max size into the window while `resizeWindow` animated it,
+/// until AppKit threw "more Update Constraints in Window passes than there are views". The controller sizes the window
+/// itself, so no tab's hosting controller may size it too.
+@MainActor
+final class SettingsWindowSizingTests: XCTestCase {
+    func testNoTabLetsSwiftUISizeTheWindow() {
+        let empty = AnyView(EmptyView())
+        let content = SettingsTabController.Content(
+            typing: empty, snippets: empty, apps: empty, about: empty, versionBadge: empty)
+        let controller = SettingsTabController(content: content, requests: Empty().eraseToAnyPublisher())
+        XCTAssertEqual(controller.tabViewItems.count, SettingsPage.allCases.count)
+        for item in controller.tabViewItems {
+            let host = item.viewController as? NSHostingController<SettingsPageContainer>
+            XCTAssertNotNil(host, item.label)
+            XCTAssertEqual(host?.sizingOptions, [], item.label)
+        }
     }
 }
