@@ -2156,11 +2156,11 @@ struct InlineSnippetsView: View {
     private var shortcutsWorkspace: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                TextField("Viết tắt", text: $formKey, prompt: Text("vn"))
+                TextField("Viết tắt", text: $formKey, prompt: Text("Viết tắt"))
                     .frame(width: 96)
                 Image(systemName: "arrow.right")
                     .foregroundStyle(.tertiary)
-                TextField("Nội dung", text: $formValue, prompt: Text("Việt Nam"))
+                TextField("Nội dung", text: $formValue, prompt: Text("Thay bằng"))
                     .onSubmit { if canSave { saveForm() } }
                 if isEditing {
                     Button("Huỷ") { clearForm() }
@@ -2438,7 +2438,7 @@ struct LeanAboutPopoverView: View {
             DebugLogRow()
         }
         .padding(16)
-        .frame(width: 340)
+        .frame(width: 440)
     }
 }
 

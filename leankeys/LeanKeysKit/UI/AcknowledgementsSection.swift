@@ -14,9 +14,11 @@ public struct AcknowledgementsSection: View {
             ForEach(LeanAcknowledgements.credits) { credit in
                 Text(Self.line(link: credit.name, url: URL(string: credit.repository),
                                rest: " · \(credit.authors) · \(credit.license)"))
+                    .lineLimit(1).minimumScaleFactor(0.8)
             }
             Text(Self.line(text: Self.licenseLine, link: Self.creditsLink,
                            url: URL(string: LeanBranding.repository + "/blob/main/ACKNOWLEDGEMENTS.md")))
+                .lineLimit(1).minimumScaleFactor(0.8)
         }
         .font(.subheadline)
         .foregroundStyle(.secondary)

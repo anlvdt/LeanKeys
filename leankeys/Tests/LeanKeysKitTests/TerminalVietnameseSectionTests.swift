@@ -35,7 +35,7 @@ final class RemoteVietnameseSectionTests: XCTestCase {
     }
 
     func testCopyWarnsAboutPasswordsAndDoubleComposing() {
-        XCTAssertEqual(RemoteVietnameseSection.title, "Gõ tiếng Việt trong ứng dụng điều khiển máy khác")
+        XCTAssertEqual(RemoteVietnameseSection.title, "Gõ tiếng Việt khi điều khiển máy khác")
         XCTAssertTrue(RemoteVietnameseSection.note.contains("mật khẩu"))
         XCTAssertTrue(RemoteVietnameseSection.note.contains("lặp dấu"))
     }
