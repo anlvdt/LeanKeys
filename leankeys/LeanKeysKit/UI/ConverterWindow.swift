@@ -60,7 +60,9 @@ final class ConverterModel: ObservableObject {
     @Published var outputFolder: URL?
     @Published private(set) var converting = false
 
-    private var generation = 0
+    /// Only the newest text conversion runs: a queued one that a later edit replaced is skipped before the work,
+    /// so pasting a large text and typing on does not pile up full conversions (audit 2026-12-07).
+    private let requests = LatestRequest()
     private let queue = DispatchQueue(label: "LeanKeys.converter", qos: .userInitiated)
 
     var conversion: VietnameseConversion { VietnameseConversion(source: source, target: target, caseTool: caseTool) }
@@ -68,12 +70,12 @@ final class ConverterModel: ObservableObject {
     // MARK: Text
 
     func refresh() {
-        generation += 1
-        let gen = generation
+        let gen = requests.next()
         let text = input
         let conversion = conversion
         guard !text.isEmpty else { output = ""; status = ""; return }
-        queue.async {
+        queue.async { [requests] in
+            guard requests.isLatest(gen) else { return }
             let result = conversion.convert(text)
             var status: String
             switch (conversion.source, result.decodedFrom) {
@@ -83,7 +85,7 @@ final class ConverterModel: ObservableObject {
             }
             if result.skippedUnicodeParts > 0 { status += (status.isEmpty ? "" : " · ") + "\(result.skippedUnicodeParts) đoạn đã đúng Unicode, giữ nguyên" }
             DispatchQueue.main.async {
-                guard gen == self.generation else { return }
+                guard self.requests.isLatest(gen) else { return }
                 self.output = result.text
                 self.status = status
             }
@@ -334,4 +336,14 @@ struct ConverterView: View {
         }
         .padding(.vertical, 2)
     }
+}
+
+/// Hands out request numbers and says whether one is still the newest. Thread-safe: numbers are taken on the main
+/// thread and checked on a background queue.
+final class LatestRequest {
+    private let lock = NSLock()
+    private var latest = 0
+
+    func next() -> Int { lock.withLock { latest += 1; return latest } }
+    func isLatest(_ request: Int) -> Bool { lock.withLock { request == latest } }
 }

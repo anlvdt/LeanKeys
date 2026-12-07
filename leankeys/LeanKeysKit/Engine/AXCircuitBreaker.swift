@@ -84,6 +84,19 @@ public final class AXCircuitBreaker {
         }
     }
 
+    /// An AX call slower than this counts as a failure even when it answered: the event tap was stalled that long.
+    public static let slowCallMs: Double = 80
+
+    /// Records one AX operation (every query it made, not only the first): a failure if any step failed or the whole
+    /// took longer than `slowCallMs`, a success otherwise.
+    public func record(bundleID: String?, succeeded: Bool, elapsedMs: Double) {
+        if succeeded, elapsedMs <= Self.slowCallMs {
+            recordSuccess(bundleID: bundleID)
+        } else {
+            recordFailure(bundleID: bundleID)
+        }
+    }
+
     /// Clears state for a single bundle ID, or all bundle IDs when `bundleID` is nil.
     public func reset(bundleID: String? = nil) {
         lock.withLock {
@@ -93,5 +106,20 @@ public final class AXCircuitBreaker {
                 entries.removeAll()
             }
         }
+    }
+}
+
+/// Retries of AX text injection (Spotlight can be busy for a moment). Bounded in time, not only in count: a key must
+/// not wait on a slow app for more than `budgetMs` before the synthetic-event fallback runs (audit 2026-12-07).
+public enum AXInjectRetry {
+    public static let maxAttempts = 3
+    public static let budgetMs: Double = 40
+    public static let pauseMicros: UInt32 = 5000
+
+    /// Whether attempt number `attempt` (0-based) may run, `elapsedMs` after the first started, with the breaker
+    /// saying `allowed`.
+    public static func mayTry(attempt: Int, elapsedMs: Double, allowed: Bool) -> Bool {
+        guard attempt < maxAttempts, allowed else { return false }
+        return attempt == 0 || elapsedMs + Double(pauseMicros) / 1000 < budgetMs
     }
 }
