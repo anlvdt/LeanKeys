@@ -2461,7 +2461,7 @@ enum LeanSettingsWindow {
             typing: AnyView(LeanTypingSettingsView(appState: .shared)),
             snippets: AnyView(InlineSnippetsView(appState: .shared)),
             apps: AnyView(LeanAppsSettingsView(appState: .shared)),
-            advanced: { close in AnyView(LeanAdvancedSettingsView(appState: .shared, close: close)) },
+            advanced: AnyView(LeanAdvancedSettingsView(appState: .shared)),
             about: AnyView(LeanAboutPopoverView()),
             versionBadge: AnyView(LeanFooterUpdateBadge())
         )
@@ -2474,8 +2474,8 @@ enum LeanSettingsWindow {
                 guard let page = note.object as? NavigationPage else { return nil }
                 switch page {
                 case .settings: return .page(.typing)
-                case .advanced: return .openAdvanced
-                case .about: return .openAbout
+                case .advanced: return .page(.advanced)
+                case .about: return .page(.about)
                 }
             }
             .eraseToAnyPublisher()
@@ -2492,26 +2492,19 @@ enum LeanSettingsWindow {
     }
 
     /// The pages `SettingsSnapshot` draws when the app is launched with LEANKEYS_SNAPSHOT_DIR: each tab as the window
-    /// shows it (page and footer, without the title bar), the Advanced sheet and About.
+    /// shows it (page and footer, without the title bar).
     @MainActor
     static func snapshotShots() -> [SettingsSnapshot.Shot] {
         let content = content()
-        let pages: [(String, SettingsPage, AnyView)] = [
-            ("typing", .typing, content.typing), ("snippets", .snippets, content.snippets), ("apps", .apps, content.apps),
+        let pages: [(String, SettingsPage)] = [
+            ("typing", .typing), ("snippets", .snippets), ("apps", .apps), ("advanced", .advanced), ("about", .about),
         ]
-        var shots = pages.map { name, page, view in
+        let shots = pages.map { name, page in
             SettingsSnapshot.Shot(name: "settings-\(name)",
                                   size: NSSize(width: LeanMetrics.windowWidth, height: page.height)) {
-                SettingsTabController.pagePreview(view, content: content)
+                SettingsTabController.pagePreview(page, content: content)
             }
         }
-        shots.append(SettingsSnapshot.Shot(
-            name: "settings-advanced",
-            size: NSSize(width: LeanMetrics.advancedSheetWidth, height: LeanMetrics.advancedSheetHeight)
-        ) { content.advanced {} })
-        shots.append(SettingsSnapshot.Shot(name: "settings-about", size: NSSize(width: 310, height: 420)) {
-            LeanAboutPopoverView()
-        })
         return shots
     }
 }

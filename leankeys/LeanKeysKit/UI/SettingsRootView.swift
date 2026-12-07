@@ -2,15 +2,18 @@ import AppKit
 import Combine
 import SwiftUI
 
-/// The three top-level tabs of LeanKeys' Preferences window.
+/// The five toolbar tabs of LeanKeys' Preferences window, as in Rectangle, Maccy or Safari: everyday pages first,
+/// then Advanced and About, so nothing hides behind a footer button or a sheet.
 public enum SettingsPage: CaseIterable {
-    case typing, snippets, apps
+    case typing, snippets, apps, advanced, about
 
     public var title: String {
         switch self {
         case .typing: return "Gõ"
         case .snippets: return "Gõ tắt"
         case .apps: return "Ứng dụng"
+        case .advanced: return "Nâng cao"
+        case .about: return "Giới thiệu"
         }
     }
 
@@ -19,6 +22,8 @@ public enum SettingsPage: CaseIterable {
         case .typing: return "keyboard"
         case .snippets: return "text.badge.plus"
         case .apps: return "square.grid.2x2"
+        case .advanced: return "gearshape.2"
+        case .about: return "info.circle"
         }
     }
 
@@ -29,39 +34,43 @@ public enum SettingsPage: CaseIterable {
         case .typing: return 680
         case .snippets: return 470
         case .apps: return 500
+        case .advanced: return 600
+        case .about: return 470
         }
     }
+
+    /// About shows the version itself; every other tab ends with the version and update footer.
+    public var showsFooter: Bool { self != .about }
 
     /// Maps legacy `NavigationPage` raw strings so existing callers land on a valid tab.
     public init?(legacyRawValue: String) {
         switch legacyRawValue {
-        case "Cài đặt", "Nâng cao", "Giới thiệu": self = .typing
+        case "Cài đặt": self = .typing
+        case "Nâng cao": self = .advanced
+        case "Giới thiệu": self = .about
         default: return nil
         }
     }
 }
 
-/// Optional secondary requests sent to the Settings window (opening a tab, the Advanced sheet or About).
+/// Requests sent to the Settings window from the menu: open a tab.
 public enum SettingsSecondaryAction: Equatable {
     case page(SettingsPage)
-    case openAdvanced
-    case openAbout
 }
 
 /// The Preferences window: native toolbar tabs (as in Finder, Safari, Maccy or Rectangle), one width, each tab its
-/// own height, and a quiet footer with the version and "Nâng cao…". The Advanced page and About open as sheets.
+/// own height, and a quiet footer with the version and update state.
 public final class SettingsTabController: NSTabViewController {
     public struct Content {
         public let typing: AnyView
         public let snippets: AnyView
         public let apps: AnyView
-        /// Builds the Advanced page; call the closure it is given to close the sheet.
-        public let advanced: (_ close: @escaping () -> Void) -> AnyView
+        public let advanced: AnyView
         public let about: AnyView
         public let versionBadge: AnyView
 
         public init(typing: AnyView, snippets: AnyView, apps: AnyView,
-                    advanced: @escaping (_ close: @escaping () -> Void) -> AnyView,
+                    advanced: AnyView,
                     about: AnyView, versionBadge: AnyView) {
             self.typing = typing
             self.snippets = snippets
@@ -69,6 +78,16 @@ public final class SettingsTabController: NSTabViewController {
             self.advanced = advanced
             self.about = about
             self.versionBadge = versionBadge
+        }
+
+        func view(for page: SettingsPage) -> AnyView {
+            switch page {
+            case .typing: return typing
+            case .snippets: return snippets
+            case .apps: return apps
+            case .advanced: return advanced
+            case .about: return about
+            }
         }
     }
 
@@ -107,31 +126,13 @@ public final class SettingsTabController: NSTabViewController {
     }
 
     /// One tab's content (page and footer) outside a window, for review images.
-    public static func pagePreview(_ page: AnyView, content: Content) -> some View {
-        SettingsPageContainer(page: page, versionBadge: content.versionBadge, about: content.about, openAdvanced: {})
+    public static func pagePreview(_ page: SettingsPage, content: Content) -> some View {
+        SettingsPageContainer(page: content.view(for: page), versionBadge: page.showsFooter ? content.versionBadge : nil)
     }
 
     public func select(_ page: SettingsPage) {
         guard let index = SettingsPage.allCases.firstIndex(of: page) else { return }
         selectedTabViewItemIndex = index
-    }
-
-    public func presentAdvanced() {
-        presentSheet { [content] close in
-            content.advanced(close)
-                .frame(width: LeanMetrics.advancedSheetWidth, height: LeanMetrics.advancedSheetHeight)
-        }
-    }
-
-    public func presentAbout() {
-        presentSheet { [content] close in
-            VStack(spacing: 0) {
-                content.about
-                Button("Đóng", action: close)
-                    .keyboardShortcut(.cancelAction)
-                    .padding(.bottom, 16)
-            }
-        }
     }
 
     override public func tabView(_ tabView: NSTabView, didSelect item: NSTabViewItem?) {
@@ -141,17 +142,9 @@ public final class SettingsTabController: NSTabViewController {
     }
 
     private func makeItem(_ page: SettingsPage) -> NSTabViewItem {
-        let pageView: AnyView
-        switch page {
-        case .typing: pageView = content.typing
-        case .snippets: pageView = content.snippets
-        case .apps: pageView = content.apps
-        }
         let root = SettingsPageContainer(
-            page: pageView,
-            versionBadge: content.versionBadge,
-            about: content.about,
-            openAdvanced: { [weak self] in self?.presentAdvanced() }
+            page: content.view(for: page),
+            versionBadge: page.showsFooter ? content.versionBadge : nil
         )
         let host = NSHostingController(rootView: root)
         host.title = page.title // the window title follows the selected tab, as in macOS Preferences windows
@@ -165,19 +158,7 @@ public final class SettingsTabController: NSTabViewController {
     private func handle(_ action: SettingsSecondaryAction) {
         switch action {
         case let .page(page): select(page)
-        case .openAdvanced: presentAdvanced()
-        case .openAbout: presentAbout()
         }
-    }
-
-    private func presentSheet<V: View>(_ build: (@escaping () -> Void) -> V) {
-        guard presentedViewControllers?.isEmpty ?? true else { return }
-        var sheet: NSViewController?
-        let host = NSHostingController(rootView: build { [weak self] in
-            if let sheet { self?.dismiss(sheet) }
-        })
-        sheet = host
-        presentAsSheet(host)
     }
 
     /// Keeps the window's top edge in place while its height follows the selected tab.
@@ -191,45 +172,31 @@ public final class SettingsTabController: NSTabViewController {
     }
 }
 
-/// One tab: the page (a grouped `Form`), a hairline, and the footer.
+/// One tab: the page (a grouped `Form`), then a hairline and the version footer, except on About.
 struct SettingsPageContainer: View {
     let page: AnyView
-    let versionBadge: AnyView
-    let about: AnyView
-    let openAdvanced: () -> Void
+    let versionBadge: AnyView?
 
     var body: some View {
         VStack(spacing: 0) {
             page.frame(maxWidth: .infinity, maxHeight: .infinity).leanPageFont()
-            Divider()
-            SettingsFooter(versionBadge: versionBadge, about: about, openAdvanced: openAdvanced)
+            if let versionBadge {
+                Divider()
+                SettingsFooter(versionBadge: versionBadge)
+            }
         }
         .background(Color(NSColor.windowBackgroundColor))
     }
 }
 
-/// Version and update state on the left (with ⓘ for About), "Nâng cao…" on the right. Nothing else.
+/// Version and update state. Nothing else.
 struct SettingsFooter: View {
     let versionBadge: AnyView
-    let about: AnyView
-    let openAdvanced: () -> Void
-    @State private var showAbout = false
 
     var body: some View {
         HStack(spacing: 6) {
             versionBadge
-            Button {
-                showAbout.toggle()
-            } label: {
-                Image(systemName: "info.circle")
-            }
-            .buttonStyle(.borderless)
-            .foregroundStyle(.secondary)
-            .help("Giới thiệu")
-            .accessibilityLabel(Text("Giới thiệu"))
-            .popover(isPresented: $showAbout, arrowEdge: .top) { about }
             Spacer()
-            Button("Nâng cao…", action: openAdvanced)
         }
         .controlSize(.small)
         .padding(.horizontal, 20)

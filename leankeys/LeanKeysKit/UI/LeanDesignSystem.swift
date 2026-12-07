@@ -8,8 +8,6 @@ public enum LeanMetrics {
     public static let windowWidth: CGFloat = 540
     /// Kept for callers that still size a whole page; the tab controller uses `SettingsPage.height`.
     public static let windowHeight: CGFloat = 470
-    public static let advancedSheetWidth: CGFloat = 540
-    public static let advancedSheetHeight: CGFloat = 540
 }
 
 /// The type scale of the Settings window, one step above macOS's 13/11 pt so it reads comfortably at a glance:
