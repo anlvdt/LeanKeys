@@ -1727,6 +1727,7 @@ private func keyboardCallback(
     }
 
     let perfStart = Log.isEnabled ? CFAbsoluteTimeGetCurrent() : 0 // LEANKEYS-HOOK: debug-log
+    let keyStart = CFAbsoluteTimeGetCurrent(); injectSeconds = 0 // LEANKEYS-HOOK: engine-dispatch (KeyLatency: Giới thiệu shows the time per key)
     let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
     // LEANKEYS-HOOK-BEGIN: engine-dispatch
     // Expire DetectionCache on Tab, Return, or Cmd+Space / Cmd+key so Spotlight & focus switches re-detect cleanly.
@@ -1768,6 +1769,7 @@ private func keyboardCallback(
         let (method, delays) = detectMethod()
         if method == .passthrough { EngineRouter.shared.discardPending(); RustBridge.clearBuffer(); return Unmanaged.passUnretained(event) } // LEANKEYS-HOOK: engine-dispatch
         defer { if perfStart > 0 { let ms = String(format: "%.3f", (CFAbsoluteTimeGetCurrent() - perfStart) * 1000); Log.info("perf: key ms=\(ms)") } } // LEANKEYS-HOOK: debug-log
+        defer { KeyLatency.shared.record(seconds: CFAbsoluteTimeGetCurrent() - keyStart - injectSeconds) } // LEANKEYS-HOOK: engine-dispatch (processing only: the injection waits are left out)
         Log.info("keyDown: code=\(DebugLog.keyLabel(keyCode))") // LEANKEYS-HOOK: debug-log
 
         if let (bs, chars, keyConsumed) = RustBridge.processKey(keyCode: keyCode, caps: caps, ctrl: bypassIME, shift: shift, option: hasOption) { // LEANKEYS-HOOK: engine-dispatch
@@ -1816,6 +1818,7 @@ private func keyboardCallback(
         return Unmanaged.passUnretained(event)
     }
     defer { if perfStart > 0 { let ms = String(format: "%.3f", (CFAbsoluteTimeGetCurrent() - perfStart) * 1000); Log.info("perf: key ms=\(ms)") } } // LEANKEYS-HOOK: debug-log
+    defer { KeyLatency.shared.record(seconds: CFAbsoluteTimeGetCurrent() - keyStart - injectSeconds) } // LEANKEYS-HOOK: engine-dispatch (processing only: the injection waits are left out)
     Log.info("keyDown: code=\(DebugLog.keyLabel(keyCode))") // LEANKEYS-HOOK: debug-log (after pass-through: nothing logged in a sign-in field)
 
     // Arrow keys with any modifier (Cmd/Option/Shift) that moves cursor - clear buffer
@@ -2094,13 +2097,19 @@ private func detectMethod() -> (InjectionMethod, (UInt32, UInt32, UInt32)) {
     return cached(resolvedMethod, resolvedDelays, resolvedName) // LEANKEYS-HOOK: engine-dispatch
 }
 
+// LEANKEYS-HOOK-BEGIN: engine-dispatch
+/// Time spent injecting during the key being handled (event-tap thread): KeyLatency counts LeanKeys' own work only.
+private var injectSeconds: CFAbsoluteTime = 0
+// LEANKEYS-HOOK-END
 private func sendReplacement(backspace bs: Int, chars: [Character], method: InjectionMethod, delays: (UInt32, UInt32, UInt32), proxy: CGEventTapProxy) {
     let str = String(chars)
     Log.info("inject: bs=\(bs) text=\(DebugLog.redact(chars)) method=\(method) delays=\(delays)") // LEANKEYS-HOOK: debug-log
 
     let perfStart = Log.isEnabled ? CFAbsoluteTimeGetCurrent() : 0 // LEANKEYS-HOOK: debug-log
+    let sendStart = CFAbsoluteTimeGetCurrent() // LEANKEYS-HOOK: engine-dispatch (KeyLatency leaves the injection out)
     // Use TextInjector for synchronized text injection
     TextInjector.shared.injectSync(bs: bs, text: str, method: method, delays: delays, proxy: proxy)
+    injectSeconds += CFAbsoluteTimeGetCurrent() - sendStart // LEANKEYS-HOOK: engine-dispatch
     if perfStart > 0 { let ms = String(format: "%.3f", (CFAbsoluteTimeGetCurrent() - perfStart) * 1000); Log.info("perf: send bs=\(bs) len=\(chars.count) ms=\(ms)") } // LEANKEYS-HOOK: debug-log
 }
 

@@ -2,12 +2,66 @@
 import XCTest
 
 final class AppCompatibilityRegistryTests: XCTestCase {
+    /// TextEdit's AppKit text view takes an edit with no waits; other unknown apps keep the default.
+    func testZeroWaitAppsUseFastWithNoWaits() {
+        let textEdit = AppCompatibilityRegistry.profile(bundleID: "com.apple.TextEdit", role: "AXTextArea")
+        XCTAssertEqual(textEdit, AppInjectionProfile(strategy: .fast, delays: (0, 0, 0), settle: 0, name: "fast:appkit"))
+        XCTAssertEqual(InjectionTuning.settleMicros(.fast, name: "fast:appkit", bundleID: "com.apple.TextEdit",
+                                                    defaults: UserDefaults(suiteName: "zero-wait-\(UUID().uuidString)")!), 0)
+        XCTAssertEqual(AppCompatibilityRegistry.profile(bundleID: "com.example.unknown").name, "default")
+        // A search field in TextEdit's find bar still uses selection.
+        XCTAssertEqual(AppCompatibilityRegistry.profile(bundleID: "com.apple.TextEdit", role: "AXSearchField").name, "sel:search")
+    }
+
+    /// Safari content areas wait 1 + 3 + 1 ms and settle 1 ms; its address bar keeps the longer emptyChar waits.
+    func testSafariContentUsesShorterWaits() {
+        let content = AppCompatibilityRegistry.profile(bundleID: "com.apple.Safari", role: "AXTextArea")
+        XCTAssertEqual(content, AppInjectionProfile(strategy: .charByChar, delays: (1000, 3000, 1000), settle: 1000, name: "char:safari"))
+        let fresh = UserDefaults(suiteName: "safari-\(UUID().uuidString)")!
+        let d = InjectionTuning.delays(for: "char:safari", bundleID: "com.apple.Safari", (3000, 8000, 3000), defaults: fresh)
+        XCTAssertEqual([d.0, d.1, d.2], [1000, 3000, 1000])
+        XCTAssertEqual(InjectionTuning.settleMicros(.other, name: "char:safari", bundleID: "com.apple.Safari", defaults: fresh), 1000)
+        XCTAssertEqual(AppCompatibilityRegistry.profile(bundleID: "com.apple.Safari", role: "AXTextField").name, "emptyChar:safari")
+    }
+
+    /// Xcode's editor takes an edit with no waits; the other native code editors keep fast:code.
+    func testXcodeUsesNoWaits() {
+        XCTAssertEqual(AppCompatibilityRegistry.profile(bundleID: "com.apple.dt.Xcode"),
+                       AppInjectionProfile(strategy: .fast, delays: (0, 0, 0), settle: 0, name: "fast:xcode"))
+        let fresh = UserDefaults(suiteName: "xcode-\(UUID().uuidString)")!
+        let d = InjectionTuning.delays(for: "fast:xcode", bundleID: "com.apple.dt.Xcode", (1000, 3000, 1500), defaults: fresh)
+        XCTAssertEqual([d.0, d.1, d.2], [0, 0, 0])
+        XCTAssertEqual(InjectionTuning.settleMicros(.fast, name: "fast:xcode", bundleID: "com.apple.dt.Xcode", defaults: fresh), 0)
+        XCTAssertEqual(AppCompatibilityRegistry.profile(bundleID: "com.sublimetext.4").name, "fast:code")
+        XCTAssertTrue(CodeApps.contains("com.apple.dt.Xcode"))
+    }
+
+    func testWordAndExcelUseNoWaitsRestOfOfficeKeepsThem() {
+        XCTAssertEqual(AppCompatibilityRegistry.profile(bundleID: "com.microsoft.Word"),
+                       AppInjectionProfile(strategy: .slow, delays: (0, 0, 0), settle: 0, name: "slow:word"))
+        let fresh = UserDefaults(suiteName: "word-\(UUID().uuidString)")!
+        let d = InjectionTuning.delays(for: "slow:word", bundleID: "com.microsoft.Word", (8000, 25000, 8000), defaults: fresh)
+        XCTAssertEqual([d.0, d.1, d.2], [0, 0, 0])
+        XCTAssertEqual(InjectionTuning.settleMicros(.slow, name: "slow:word", bundleID: "com.microsoft.Word", defaults: fresh), 0)
+        let excel = InjectionTuning.delays(for: "slow:excel", bundleID: "com.microsoft.Excel", (8000, 25000, 8000), defaults: fresh)
+        XCTAssertEqual([excel.0, excel.1, excel.2], [0, 0, 0])
+        XCTAssertEqual(AppCompatibilityRegistry.profile(bundleID: "com.microsoft.Excel").settle, 0)
+        let ppt = InjectionTuning.delays(for: "slow:powerpoint", bundleID: "com.microsoft.Powerpoint", (8000, 25000, 8000), defaults: fresh)
+        XCTAssertEqual([ppt.0, ppt.1, ppt.2], [3000, 8000, 3000])
+    }
+
+    func testKiroIsAVSCodeEditor() {
+        let profile = AppCompatibilityRegistry.profile(bundleID: "dev.kiro.desktop")
+        XCTAssertEqual(profile, AppInjectionProfile(strategy: .slow, delays: (0, 0, 0), settle: 0, name: "slow:monaco"))
+        XCTAssertTrue(CodeApps.contains("dev.kiro.desktop"))
+    }
+
     func testCursorMapsToTunedCodeProfileNotClaude() {
         let profile = AppCompatibilityRegistry.profile(bundleID: "com.todesktop.230313mzl4w4u92")
         XCTAssertEqual(profile.strategy, .slow)
-        XCTAssertEqual(profile.name, "slow:code")
-        XCTAssertEqual([profile.delays.0, profile.delays.1, profile.delays.2], [1000, 3000, 1000])
-        XCTAssertEqual(profile.settle, 1000)
+        XCTAssertEqual(profile.name, "slow:monaco")
+        XCTAssertEqual([profile.delays.0, profile.delays.1, profile.delays.2], [0, 0, 0])
+        XCTAssertEqual(profile.settle, 0)
         XCTAssertTrue(CodeApps.contains("com.todesktop.230313mzl4w4u92"))
     }
 
@@ -48,11 +102,15 @@ final class AppCompatibilityRegistryTests: XCTestCase {
         ] {
             let p = AppCompatibilityRegistry.profile(bundleID: id)
             XCTAssertEqual(p.strategy, .slow, id)
-            XCTAssertEqual(p.name, "slow:code", id)
-            XCTAssertEqual([p.delays.0, p.delays.1, p.delays.2], [1000, 3000, 1000], id)
-            XCTAssertEqual(p.settle, 1000, id)
+            XCTAssertEqual(p.name, "slow:monaco", id)
+            XCTAssertEqual([p.delays.0, p.delays.1, p.delays.2], [0, 0, 0], id)
+            XCTAssertEqual(p.settle, 0, id)
+            XCTAssertEqual(InjectionTuning.settleMicros(.slow, name: p.name, bundleID: id,
+                                                        defaults: UserDefaults(suiteName: "monaco-\(UUID().uuidString)")!), 0, id)
             XCTAssertTrue(CodeApps.contains(id), id)
         }
+        let terminal = AppCompatibilityRegistry.profile(bundleID: "com.apple.Terminal")
+        XCTAssertEqual(terminal, AppInjectionProfile(strategy: .slow, delays: (1000, 3000, 1000), settle: 1000, name: "slow:code"))
     }
 
     func testGPUTerminalsAndModernIDEsHaveLowerLatencyProfiles() {
@@ -134,8 +192,12 @@ final class AppCompatibilityRegistryTests: XCTestCase {
         let chrome = AppCompatibilityRegistry.profile(bundleID: "com.google.Chrome", role: "AXTextArea")
         XCTAssertEqual(chrome.strategy, .emptyCharPrefix)
         XCTAssertEqual(chrome.name, "emptyChar:browser")
-        XCTAssertEqual([chrome.delays.0, chrome.delays.1, chrome.delays.2], [1000, 2000, 1000])
-        XCTAssertEqual(chrome.settle, 1000)
+        XCTAssertEqual([chrome.delays.0, chrome.delays.1, chrome.delays.2], [0, 0, 0])
+        XCTAssertEqual(chrome.settle, 0)
+        let edge = AppCompatibilityRegistry.profile(bundleID: "com.microsoft.edgemac", role: "AXTextArea")
+        XCTAssertEqual(edge.name, "emptyChar:browser")
+        XCTAssertEqual([edge.delays.0, edge.delays.1, edge.delays.2], [1000, 2000, 1000], "other Chromium browsers keep their waits")
+        XCTAssertEqual(edge.settle, 1000)
     }
 
     func testIsDiscordCachedBundleIDCheck() {

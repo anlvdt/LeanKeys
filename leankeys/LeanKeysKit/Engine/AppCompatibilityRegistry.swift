@@ -92,6 +92,7 @@ public enum AppCompatibilityRegistry {
         "com.exafunction.windsurf",
         "com.google.antigravity",
         "com.google.antigravity-ide",
+        "dev.kiro.desktop",
     ]
 
     /// Native / GPU-accelerated code editors (Zed, Xcode, Sublime, Nova, BBEdit).
@@ -148,6 +149,13 @@ public enum AppCompatibilityRegistry {
         "com.moonlight-stream.Moonlight",    // Moonlight
         "org.tigervnc.tigervnc",             // TigerVNC
         "com.amazon.workspaces",             // AWS WorkSpaces
+    ]
+
+    /// Apps whose text views are AppKit's own, measured to take an edit with no waits (2026-12-06, 86-sentence corpus
+    /// typed at 15 and 30 ms per key, output identical to the waited path, three repeats). They keep the `.fast`
+    /// strategy: posting through the tap's proxy (`.syncProxy`) instead doubled and misplaced letters in TextEdit.
+    public static let zeroWaitApps: Set<String> = [
+        "com.apple.TextEdit",
     ]
 
     /// Safari browsers.
@@ -304,7 +312,9 @@ public enum AppCompatibilityRegistry {
             if role == "AXTextField" {
                 return AppInjectionProfile(strategy: .emptyCharPrefix, delays: (3000, 8000, 3000), settle: 5000, name: "emptyChar:safari")
             }
-            return AppInjectionProfile(strategy: .charByChar, delays: (3000, 8000, 3000), settle: 5000, name: "char:safari")
+            // Content areas: 1 + 3 + 1 ms and a 1 ms settle (2026-12-06 webbench: p95 92 → 67 ms, same accuracy; with
+            // no waits a restored English word doubled, "useruser", 8 times in 40).
+            return AppInjectionProfile(strategy: .charByChar, delays: (1000, 3000, 1000), settle: 1000, name: "char:safari")
         }
 
         // 6. ProseMirror editors (both browsers AND Electron apps respect BrowserEditorInjection.method() uniformly).
@@ -324,6 +334,9 @@ public enum AppCompatibilityRegistry {
         }
 
         // 7. Chromium & other browsers — preserve empirically proven emptyCharPrefix.
+        if bundleID == "com.google.Chrome" { // measured with no waits, see InjectionTuning.tuning(for:bundleID:)
+            return AppInjectionProfile(strategy: .emptyCharPrefix, delays: (0, 0, 0), settle: 0, name: "emptyChar:browser")
+        }
         if chromiumBrowsers.contains(bundleID) {
             return AppInjectionProfile(strategy: .emptyCharPrefix, delays: (1000, 2000, 1000), settle: 1000, name: "emptyChar:browser")
         }
@@ -339,8 +352,13 @@ public enum AppCompatibilityRegistry {
             return AppInjectionProfile(strategy: .slow, delays: (3000, 8000, 3000), settle: 3000, name: "slow:jb")
         }
 
-        // 9. VS Code family (VS Code, Insiders, VSCodium, Cursor, Windsurf, Antigravity) & Terminal.app.
-        if vsCodeFamilyEditors.contains(bundleID) || bundleID == "com.apple.Terminal" {
+        // 9. VS Code family (VS Code, Insiders, VSCodium, Cursor, Windsurf, Antigravity, Kiro): Monaco took every edit
+        //    with no waits (2026-12-06: 40 typed sentences at 15 ms in VS Code, Cursor and Kiro, output identical to
+        //    the 1 + 3 + 1 ms waits and 1 ms settle). Terminal.app was not measured and keeps them.
+        if vsCodeFamilyEditors.contains(bundleID) {
+            return AppInjectionProfile(strategy: .slow, delays: (0, 0, 0), settle: 0, name: "slow:monaco")
+        }
+        if bundleID == "com.apple.Terminal" {
             return AppInjectionProfile(strategy: .slow, delays: (1000, 3000, 1000), settle: 1000, name: "slow:code")
         }
 
@@ -357,6 +375,10 @@ public enum AppCompatibilityRegistry {
         // 12. Modern native code editors (Zed, Sublime, Nova, BBEdit, Xcode).
         if bundleID == "dev.zed.Zed" || bundleID == "dev.zed.Zed-Preview" {
             return AppInjectionProfile(strategy: .slow, delays: (1500, 4000, 1500), settle: 1500, name: "slow:code")
+        }
+        // Xcode took every edit with no waits (2026-12-06: 40 typed sentences at 15 ms, output identical to the waits).
+        if bundleID == "com.apple.dt.Xcode" {
+            return AppInjectionProfile(strategy: .fast, delays: (0, 0, 0), settle: 0, name: "fast:xcode")
         }
         if nativeCodeEditors.contains(bundleID) {
             return AppInjectionProfile(strategy: .fast, delays: (1000, 3000, 1500), settle: 1000, name: "fast:code")
@@ -392,12 +414,13 @@ public enum AppCompatibilityRegistry {
             break
         }
 
-        // 16. Microsoft Office suite.
+        // 16. Microsoft Office suite. Word and Excel took every edit with no waits (2026-12-07: 40 typed sentences at
+        //     15 ms in a blank document / cell, same output as 3 + 8 + 3 ms); the rest was not measured.
         switch bundleID {
         case "com.microsoft.Excel":
-            return AppInjectionProfile(strategy: .slow, delays: (3000, 8000, 3000), settle: 3000, name: "slow:excel")
+            return AppInjectionProfile(strategy: .slow, delays: (0, 0, 0), settle: 0, name: "slow:excel")
         case "com.microsoft.Word":
-            return AppInjectionProfile(strategy: .slow, delays: (3000, 8000, 3000), settle: 3000, name: "slow:word")
+            return AppInjectionProfile(strategy: .slow, delays: (0, 0, 0), settle: 0, name: "slow:word")
         case "com.microsoft.Powerpoint":
             return AppInjectionProfile(strategy: .slow, delays: (3000, 8000, 3000), settle: 3000, name: "slow:powerpoint")
         case "com.microsoft.onenote.mac":
@@ -425,7 +448,12 @@ public enum AppCompatibilityRegistry {
             return AppInjectionProfile(strategy: .syncProxy, delays: (0, 0, 0), settle: 1000, name: "sync:game")
         }
 
-        // 18. Default fast profile.
+        // 18. AppKit text views measured to need no waits between the backspaces, the text and the next key.
+        if zeroWaitApps.contains(bundleID) {
+            return AppInjectionProfile(strategy: .fast, delays: (0, 0, 0), settle: 0, name: "fast:appkit")
+        }
+
+        // 19. Default fast profile.
         return AppInjectionProfile(strategy: .fast, delays: (1000, 3000, 1500), settle: 1000, name: "default")
     }
 }

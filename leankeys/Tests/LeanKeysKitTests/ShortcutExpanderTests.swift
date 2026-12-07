@@ -83,8 +83,6 @@ final class ShortcutExpanderTests: XCTestCase {
 
     func testExpandsOnSpaceWithVikey() {
         let router = makeRouter()
-        var phrases: [String] = []
-        router.mirror.onPhrase = { phrases.append($0.text) }
         type("vn", into: router)
         let resetsBefore = engine.resetCalls
 
@@ -98,36 +96,33 @@ final class ShortcutExpanderTests: XCTestCase {
 
         // The mirror holds what is on screen.
         XCTAssertEqual(router.mirror.currentWord, "")
-        router.mirror.reset()
-        XCTAssertEqual(phrases, ["Việt Nam"])
+        XCTAssertEqual(router.mirror.typedTail, "Việt Nam ")
     }
 
     func testPunctuationAndReturnPassThrough() {
         let router = makeRouter()
-        var phrases: [String] = []
-        router.mirror.onPhrase = { phrases.append($0.text) }
 
         type("vn", into: router)
         var r = handled(router.intercept(keyCode: Key.comma, caps: false, ctrl: false, shift: false))
         XCTAssertEqual(r??.0, 2)
         XCTAssertEqual(r??.1, Array("Việt Nam"))
         XCTAssertEqual(r??.2, false, "the comma is typed by the key itself")
+        XCTAssertEqual(router.mirror.typedTail, "Việt Nam,")
         router.mirror.reset()
-        XCTAssertEqual(phrases, ["Việt Nam,"])
 
         type("ko", into: router)
         r = handled(router.intercept(keyCode: Key.one, caps: false, ctrl: false, shift: true))
         XCTAssertEqual(r??.1, Array("không"))
         XCTAssertEqual(r??.2, false, "Shift+1 (!) is typed by the key itself")
+        XCTAssertEqual(router.mirror.typedTail, "không!")
         router.clear()
-        XCTAssertEqual(phrases.last, "không")
 
         type("vn", into: router)
         r = handled(router.intercept(keyCode: Key.returnKey, caps: false, ctrl: false, shift: false))
         XCTAssertEqual(r??.0, 2)
         XCTAssertEqual(r??.1, Array("Việt Nam"))
         XCTAssertEqual(r??.2, false, "Return is posted for real so it still submits")
-        XCTAssertEqual(phrases.last, "Việt Nam")
+        XCTAssertEqual(router.mirror.typedTail, "", "Return starts a new line")
     }
 
     func testCaseRules() {

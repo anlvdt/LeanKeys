@@ -77,8 +77,10 @@ final class InjectionTuningTests: XCTestCase {
     }
 
     func testTunedDelays() {
-        let browser = InjectionTuning.delays(for: "emptyChar:browser", bundleID: "com.google.Chrome", (3000, 8000, 3000), defaults: defaults)
+        let browser = InjectionTuning.delays(for: "emptyChar:browser", bundleID: "com.microsoft.edgemac", (3000, 8000, 3000), defaults: defaults)
         XCTAssertEqual([browser.0, browser.1, browser.2], [1000, 2000, 1000])
+        let chrome = InjectionTuning.delays(for: "emptyChar:browser", bundleID: "com.google.Chrome", (3000, 8000, 3000), defaults: defaults)
+        XCTAssertEqual([chrome.0, chrome.1, chrome.2], [0, 0, 0], "Chrome was measured with no waits")
         let code = InjectionTuning.delays(for: "slow:code", bundleID: "com.microsoft.VSCode", (8000, 25000, 8000), defaults: defaults)
         XCTAssertEqual([code.0, code.1, code.2], [1000, 3000, 1000])
     }
@@ -108,7 +110,8 @@ final class InjectionTuningTests: XCTestCase {
     }
 
     func testTunedSettle() {
-        XCTAssertEqual(InjectionTuning.settleMicros(.other, name: "emptyChar:browser", bundleID: "com.google.Chrome", defaults: defaults), 1000)
+        XCTAssertEqual(InjectionTuning.settleMicros(.other, name: "emptyChar:browser", bundleID: "com.microsoft.edgemac", defaults: defaults), 1000)
+        XCTAssertEqual(InjectionTuning.settleMicros(.other, name: "emptyChar:browser", bundleID: "com.google.Chrome", defaults: defaults), 0)
         XCTAssertEqual(InjectionTuning.settleMicros(.slow, name: "slow:code", bundleID: "com.microsoft.VSCode", defaults: defaults), 1000)
         XCTAssertEqual(InjectionTuning.settleMicros(.slow, name: "slow:notion", bundleID: "com.microsoft.VSCode", defaults: defaults), 8000)
         XCTAssertEqual(InjectionTuning.settleMicros(.other, name: nil, bundleID: "com.microsoft.VSCode", defaults: defaults), 5000)

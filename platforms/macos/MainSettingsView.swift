@@ -2416,6 +2416,15 @@ struct LeanAboutPopoverView: View {
                     .leanSecondary()
                     .monospacedDigit()
             }
+            // Measured here, on this Mac, for the last keys typed (KeyLatency): "nhanh" as a number to check.
+            TimelineView(.periodic(from: .now, by: 1)) { _ in
+                Label(KeyLatency.aboutLine(KeyLatency.shared.summary()), systemImage: "bolt")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             HStack(spacing: 10) {
                 AboutLink(icon: "ant", title: "Báo lỗi", url: AppMetadata.issuesURL)
                 AboutLink(icon: "chevron.left.forwardslash.chevron.right", title: "GitHub", url: AppMetadata.repository)

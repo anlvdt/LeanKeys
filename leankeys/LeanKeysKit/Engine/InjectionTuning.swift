@@ -55,6 +55,21 @@ public enum InjectionTuning {
             settle: 1000,
             apps: AppCompatibilityRegistry.vsCodeFamilyEditors.union(["com.apple.Terminal"])
         ),
+        "fast:xcode": Tuned(
+            delays: (0, 0, 0),
+            settle: 0,
+            apps: ["com.apple.dt.Xcode"]
+        ),
+        "char:safari": Tuned(
+            delays: (1000, 3000, 1000),
+            settle: 1000,
+            apps: AppCompatibilityRegistry.safariBrowsers
+        ),
+        "slow:monaco": Tuned(
+            delays: (0, 0, 0),
+            settle: 0,
+            apps: AppCompatibilityRegistry.vsCodeFamilyEditors
+        ),
         "slow:terminal": Tuned(
             delays: (2000, 6000, 2000),
             settle: 2000,
@@ -115,6 +130,11 @@ public enum InjectionTuning {
     /// The tuning for detection `name` in app `bundleID`, or nil when either is not tuned.
     public static func tuning(for name: String?, bundleID: String?) -> Tuned? {
         guard let name, let bundleID else { return nil }
+        // Chrome measured with no waits (2026-12-07): webbench input/textarea/contenteditable/ProseMirror and the
+        // omnibox (40 typed sentences at 15 ms) gave the same output. Other Chromium browsers keep the tuned waits.
+        if name == "emptyChar:browser", bundleID == "com.google.Chrome" {
+            return Tuned(delays: (0, 0, 0), settle: 0, apps: [bundleID])
+        }
         if let t = tuned[name], t.apps.contains(bundleID) { return t }
         // Prefix/special rules from AppCompatibilityRegistry: JetBrains + Android Studio, Zed, GPU terminals under legacy "slow:code".
         if name == "slow:jb", AppCompatibilityRegistry.isJetBrains(bundleID) {
@@ -126,11 +146,17 @@ public enum InjectionTuning {
         if name == "slow:code", AppCompatibilityRegistry.gpuTerminals.contains(bundleID) {
             return Tuned(delays: (2000, 6000, 2000), settle: 2000, apps: [bundleID])
         }
+        if name == "slow:word" && bundleID == "com.microsoft.Word" || name == "slow:excel" && bundleID == "com.microsoft.Excel" {
+            return Tuned(delays: (0, 0, 0), settle: 0, apps: [bundleID])
+        }
         if name == "slow:excel" || name == "slow:word" || name == "slow:powerpoint" || name == "slow:onenote" {
             return Tuned(delays: (3000, 8000, 3000), settle: 3000, apps: [bundleID])
         }
         if name == "slow:outlook", bundleID == "com.microsoft.Outlook" {
             return Tuned(delays: (5000, 12000, 5000), settle: 4000, apps: [bundleID])
+        }
+        if name == "fast:appkit", AppCompatibilityRegistry.zeroWaitApps.contains(bundleID) {
+            return Tuned(delays: (0, 0, 0), settle: 0, apps: [bundleID])
         }
         if name == "sel:prosemirror" || name == "sel:jb" {
             return Tuned(delays: (0, 0, 0), settle: 2000, apps: [bundleID])

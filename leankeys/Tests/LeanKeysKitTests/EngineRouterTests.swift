@@ -405,7 +405,7 @@ final class EngineRouterTests: XCTestCase {
         XCTAssertEqual(result?.0, 3)
         XCTAssertEqual(result.map { String($0.1) }, "cos ")
         XCTAssertEqual(result?.2, true)
-        XCTAssertEqual(router.mirror.phraseText, "cos ")
+        XCTAssertEqual(router.mirror.typedTail, "cos ")
     }
 
     /// Auto switch off (the router's default): ⌃⌫ changes the word, not the language. Nothing is announced (the menu
