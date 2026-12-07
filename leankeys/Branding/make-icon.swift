@@ -1,4 +1,5 @@
-// Draws LeanKeys' app icon (a light squircle key with a deep blue "ê") and writes AppIcon.icns next to this file,
+// Draws LeanKeys' app icon (a mint squircle with a green "e" whose circumflex is a leaf) and writes AppIcon.icns next
+// to this file,
 // plus assets/leankeys-logo.png (256 px) for the README and the Xcode asset catalog's AppIcon and AppLogo.
 // Also writes LeanKeysIcon.icon, the Icon Composer bundle macOS 26 uses for its light, dark and tinted icons.
 // Run from anywhere: swift leankeys/Branding/make-icon.swift
@@ -45,6 +46,62 @@ func squirclePath(in rect: NSRect, exponent: CGFloat = 5.0) -> NSBezierPath {
     return path
 }
 
+/// The letter "e" (SF Rounded) and the leaf that stands in for its circumflex, laid out inside `body`.
+/// Shared by the bitmap icons and the macOS 26 Icon Composer layers so both draw the same shapes.
+/// Small icons (32 pt and below) get a heavier letter and a bigger leaf without its vein, so the leaf survives at 16 px.
+func artwork(in body: CGRect, small: Bool) -> (e: CGPath, leaf: CGPath, vein: CGPath?) {
+    let h = body.height
+    func line(_ size: CGFloat) -> CTLine {
+        var font = NSFont.systemFont(ofSize: size, weight: small ? .bold : .semibold)
+        if let rounded = font.fontDescriptor.withDesign(.rounded), let f = NSFont(descriptor: rounded, size: size) {
+            font = f
+        }
+        return CTLineCreateWithAttributedString(NSAttributedString(string: "e", attributes: [.font: font]))
+    }
+    let probe = CTLineGetBoundsWithOptions(line(100), .useGlyphPathBounds)
+    let eLine = line(100 * h * (small ? 0.52 : 0.50) / probe.height)
+    let ink = CTLineGetBoundsWithOptions(eLine, .useGlyphPathBounds)
+    let inkCentre = CGPoint(x: body.midX, y: body.midY - (small ? 0.10 : 0.08) * h)
+    let e = CGMutablePath()
+    for run in CTLineGetGlyphRuns(eLine) as! [CTRun] {
+        let runFont = (CTRunGetAttributes(run) as NSDictionary)[kCTFontAttributeName] as! CTFont
+        let count = CTRunGetGlyphCount(run)
+        var glyphs = [CGGlyph](repeating: 0, count: count)
+        var positions = [CGPoint](repeating: .zero, count: count)
+        CTRunGetGlyphs(run, CFRange(), &glyphs)
+        CTRunGetPositions(run, CFRange(), &positions)
+        for i in 0 ..< count {
+            guard let glyph = CTFontCreatePathForGlyph(runFont, glyphs[i], nil) else { continue }
+            let move = CGAffineTransform(translationX: inkCentre.x - ink.midX + positions[i].x,
+                                         y: inkCentre.y - ink.midY + positions[i].y)
+            e.addPath(glyph, transform: move)
+        }
+    }
+    let eTop = inkCentre.y + ink.height / 2
+
+    // The leaf, drawn in the mockup's SVG units (y down): bounding box x 38...64, y about 20.6...36.
+    let leafWidthUnits: CGFloat = 26
+    let scale = h * (small ? 0.42 : 0.36) / leafWidthUnits
+    let left = body.midX + 0.01 * h - leafWidthUnits * scale / 2
+    let bottom = eTop + (small ? 0.03 : 0.04) * h
+    func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+        CGPoint(x: left + (x - 38) * scale, y: bottom + (36 - y) * scale)
+    }
+    let leaf = CGMutablePath()
+    leaf.move(to: pt(38, 34))
+    leaf.addCurve(to: pt(64, 22), control1: pt(44, 22), control2: pt(56, 20))
+    leaf.addCurve(to: pt(38, 34), control1: pt(60, 31), control2: pt(50, 37))
+    leaf.closeSubpath()
+    var vein: CGPath?
+    if !small {
+        let v = CGMutablePath()
+        v.move(to: pt(40, 33.5))
+        v.addCurve(to: pt(62, 23), control1: pt(48, 29), control2: pt(55, 26))
+        vein = v.copy(strokingWithWidth: 1.6 * scale, lineCap: .round, lineJoin: .round, miterLimit: 4)
+    }
+    return (e, leaf, vein)
+}
+
 /// Icons shown at 32 pt or less (16, 16@2x, 32 and 32@2x) get their own drawing: every file up to 64 px.
 let smallStyleMaxPixels = 64
 
@@ -89,47 +146,25 @@ func render(_ px: Int) throws -> Data {
         NSGraphicsContext.restoreGraphicsState()
     }
 
-    // 2. Key face: a pale blue, so the key reads on white windows as well as dark ones, and an edge that is
-    //    a hairline when large and a firm pixel line when small.
-    NSGradient(starting: color(0xF7FAFF), ending: color(small ? 0xD3E0F8 : 0xDCE6F7))!.draw(in: bodyPath, angle: -90)
+    // 2. Face: pale mint, so the icon reads on white windows as well as dark ones, and an edge that is a hairline
+    //    when large and a firm pixel line when small.
+    NSGradient(starting: color(0xF0FDF4), ending: color(small ? 0xCDF5DA : 0xDCFCE7))!.draw(in: bodyPath, angle: -90)
     let edgeWidth = small ? max(1, 24 * s) : max(0.6, 4 * s)
     let edge = squirclePath(in: bodyRect.insetBy(dx: edgeWidth / 2, dy: edgeWidth / 2), exponent: 5.0)
     edge.lineWidth = edgeWidth
-    color(0x1D3A8A, alpha: small ? 0.24 : 0.10).setStroke()
+    color(0x166534, alpha: small ? 0.26 : 0.12).setStroke()
     edge.stroke()
 
-    // 3. The letter "ê" in deep blue, SF Rounded, sized by its ink: 60 % of the key's height when large,
-    //    72 % and bold when small so the circumflex survives at 16 px. Ink centred optically on the key.
-    let weight: NSFont.Weight = small ? .bold : .semibold
-    func glyphLine(_ size: CGFloat) -> CTLine {
-        var font = NSFont.systemFont(ofSize: size, weight: weight)
-        if let rounded = font.fontDescriptor.withDesign(.rounded), let f = NSFont(descriptor: rounded, size: size) {
-            font = f
-        }
-        return CTLineCreateWithAttributedString(NSAttributedString(string: "ê", attributes: [.font: font]))
-    }
-    let probe = CTLineGetBoundsWithOptions(glyphLine(100), .useGlyphPathBounds)
-    let line = glyphLine(100 * bodyRect.height * (small ? 0.72 : 0.60) / probe.height)
-    let ink = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
+    // 3. The green "e" and its leaf.
+    let art = artwork(in: bodyRect, small: small)
     let cg = NSGraphicsContext.current!.cgContext
-    cg.saveGState()
-    cg.setFillColor(color(0x1D4ED8).cgColor)
-    for run in CTLineGetGlyphRuns(line) as! [CTRun] {
-        let runFont = (CTRunGetAttributes(run) as NSDictionary)[kCTFontAttributeName] as! CTFont
-        let count = CTRunGetGlyphCount(run)
-        var glyphs = [CGGlyph](repeating: 0, count: count)
-        var positions = [CGPoint](repeating: .zero, count: count)
-        CTRunGetGlyphs(run, CFRange(), &glyphs)
-        CTRunGetPositions(run, CFRange(), &positions)
-        for i in 0 ..< count {
-            guard let glyph = CTFontCreatePathForGlyph(runFont, glyphs[i], nil) else { continue }
-            var move = CGAffineTransform(translationX: bodyRect.midX - ink.midX + positions[i].x,
-                                         y: bodyRect.midY - 12 * s - ink.midY + positions[i].y)
-            if let placed = glyph.copy(using: &move) { cg.addPath(placed) }
-        }
+    var fills: [(CGPath, UInt32)] = [(art.e, 0x15803D), (art.leaf, 0x22C55E)]
+    if let vein = art.vein { fills.append((vein, 0xF0FDF4)) }
+    for (path, hex) in fills {
+        cg.addPath(path)
+        cg.setFillColor(color(hex).cgColor)
+        cg.fillPath()
     }
-    cg.fillPath()
-    cg.restoreGState()
 
     NSGraphicsContext.restoreGraphicsState()
     guard let png = rep.representation(using: .png, properties: [:]) else {
@@ -168,7 +203,7 @@ try render(128).write(to: assets.appendingPathComponent("AppLogo.imageset/AppLog
 try render(256).write(to: assets.appendingPathComponent("AppLogo.imageset/AppLogo@2x.png"))
 print("wrote \(assets.path)")
 
-// macOS 26 icon: an Icon Composer bundle (LeanKeysIcon.icon) with one glass "ê" layer over a gradient fill, each
+// macOS 26 icon: an Icon Composer bundle (LeanKeysIcon.icon) with glass "e" and leaf layers over a gradient fill, each
 // with a dark specialization. The system draws the squircle, the Liquid Glass and the tinted/clear variants itself.
 // build.sh compiles it with actool; AppIcon.icns stays as CFBundleIconFile for macOS 13 to 15.
 func svgPathData(_ path: CGPath) -> String {
@@ -188,36 +223,11 @@ func svgPathData(_ path: CGPath) -> String {
     return d
 }
 
-func glyphSVG() -> String {
-    func line(_ size: CGFloat) -> CTLine {
-        var font = NSFont.systemFont(ofSize: size, weight: .semibold)
-        if let rounded = font.fontDescriptor.withDesign(.rounded), let f = NSFont(descriptor: rounded, size: size) {
-            font = f
-        }
-        return CTLineCreateWithAttributedString(NSAttributedString(string: "ê", attributes: [.font: font]))
-    }
-    // The same proportions as the large .icns drawing: ink 60 % of the key, nudged 12/824 of it below centre.
-    let probe = CTLineGetBoundsWithOptions(line(100), .useGlyphPathBounds)
-    let glyphLine = line(100 * 1024 * 0.60 / probe.height)
-    let ink = CTLineGetBoundsWithOptions(glyphLine, .useGlyphPathBounds)
-    let combined = CGMutablePath()
-    for run in CTLineGetGlyphRuns(glyphLine) as! [CTRun] {
-        let runFont = (CTRunGetAttributes(run) as NSDictionary)[kCTFontAttributeName] as! CTFont
-        let count = CTRunGetGlyphCount(run)
-        var glyphs = [CGGlyph](repeating: 0, count: count)
-        var positions = [CGPoint](repeating: .zero, count: count)
-        CTRunGetGlyphs(run, CFRange(), &glyphs)
-        CTRunGetPositions(run, CFRange(), &positions)
-        for i in 0 ..< count {
-            guard let glyph = CTFontCreatePathForGlyph(runFont, glyphs[i], nil) else { continue }
-            let move = CGAffineTransform(translationX: 512 - ink.midX + positions[i].x,
-                                         y: 512 - 15 - ink.midY + positions[i].y)
-            combined.addPath(glyph, transform: move)
-        }
-    }
-    return """
+/// One Icon Composer layer: `path` in the 1024-pt canvas, filled with `hex` (icon.json overrides the fill).
+func layerSVG(_ path: CGPath, _ hex: String) -> String {
+    """
     <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-    <path fill="#1D4ED8" d="\(svgPathData(combined))"/>
+    <path fill="\(hex)" d="\(svgPathData(path))"/>
     </svg>
 
     """
@@ -236,24 +246,31 @@ func gradient(_ top: UInt32, _ bottom: UInt32) -> [String: Any] {
 let iconBundle = here.appendingPathComponent("LeanKeysIcon.icon")
 try? FileManager.default.removeItem(at: iconBundle)
 try FileManager.default.createDirectory(at: iconBundle.appendingPathComponent("Assets"), withIntermediateDirectories: true)
-try glyphSVG().write(to: iconBundle.appendingPathComponent("Assets/glyph.svg"), atomically: true, encoding: .utf8)
+// The same proportions as the large drawing; the system's squircle stands in for the 824-pt body.
+let layerArt = artwork(in: CGRect(x: 100, y: 100, width: 824, height: 824), small: false)
+try layerSVG(layerArt.e, "#15803D").write(to: iconBundle.appendingPathComponent("Assets/e.svg"), atomically: true, encoding: .utf8)
+try layerSVG(layerArt.leaf, "#22C55E").write(to: iconBundle.appendingPathComponent("Assets/leaf.svg"), atomically: true, encoding: .utf8)
+func layer(_ name: String, light: UInt32, dark: UInt32) -> [String: Any] {
+    [
+        "name": name,
+        "image-name": "\(name).svg",
+        "glass": true,
+        "fill-specializations": [
+            ["value": ["solid": srgb(light)]],
+            ["appearance": "dark", "value": ["solid": srgb(dark)]],
+            // Tinted and clear icons are made from luminance: white shapes stay readable over any tint.
+            ["appearance": "tinted", "value": ["solid": srgb(0xFFFFFF)]],
+        ],
+    ]
+}
 let iconJSON: [String: Any] = [
     "fill-specializations": [
-        ["value": gradient(0xF7FAFF, 0xDCE6F7)],
-        ["appearance": "dark", "value": gradient(0x2A3552, 0x121A2E)],
+        ["value": gradient(0xF0FDF4, 0xDCFCE7)],
+        ["appearance": "dark", "value": gradient(0x14281C, 0x0A1A10)],
     ],
     "groups": [[
-        "layers": [[
-            "name": "glyph",
-            "image-name": "glyph.svg",
-            "glass": true,
-            "fill-specializations": [
-                ["value": ["solid": srgb(0x1D4ED8)]],
-                ["appearance": "dark", "value": ["solid": srgb(0x8FB4FF)]],
-                // Tinted and clear icons are made from luminance: a white letter keeps it readable over any tint.
-                ["appearance": "tinted", "value": ["solid": srgb(0xFFFFFF)]],
-            ],
-        ]],
+        // Icon Composer lists layers front to back: the leaf sits above the letter.
+        "layers": [layer("leaf", light: 0x22C55E, dark: 0x4ADE80), layer("e", light: 0x15803D, dark: 0x86EFAC)],
         "shadow": ["kind": "neutral", "opacity": 0.5],
         "translucency": ["enabled": true, "value": 0.4],
     ]],

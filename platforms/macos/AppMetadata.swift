@@ -15,7 +15,7 @@ enum AppMetadata {
     }
 
     static let displayName = LeanBranding.name // LEANKEYS-HOOK: branding
-    static let tagline = "Bộ gõ tiếng Việt nhẹ, gõ đúng, gõ được ở mọi ứng dụng" // LEANKEYS-HOOK: copy
+    static let tagline = "Gõ tiếng Việt nhẹ như không." // LEANKEYS-HOOK: copy
     static let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
     static let buildNumber = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
 

@@ -4,7 +4,8 @@
 </h1>
 
 <p align="center">
-  <strong>Bộ gõ tiếng Việt cho macOS: nhẹ, gõ đúng, gõ được ở mọi ứng dụng.</strong><br>
+  <strong>Gõ tiếng Việt nhẹ như không.</strong><br>
+  Bộ gõ tiếng Việt cho macOS: gõ đúng, gõ được ở mọi ứng dụng.<br>
   Không tự đổi chữ sau lưng bạn, không chạy gì khi bạn không gõ, không gửi chữ bạn gõ đi đâu.
 </p>
 
