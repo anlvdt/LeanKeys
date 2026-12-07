@@ -335,6 +335,12 @@ public enum AppCompatibilityRegistry {
 
         // 7. Chromium & other browsers — preserve empirically proven emptyCharPrefix.
         if bundleID == "com.google.Chrome" { // measured with no waits, see InjectionTuning.tuning(for:bundleID:)
+            // Page text areas (textarea, contenteditable) have no inline autocomplete to break, so the U+202F prefix and
+            // its extra backspace only add two events the page re-renders for (2026-12-07: typing felt heavy in web
+            // apps). Text fields keep it: the omnibox and page <input> autocomplete are both AXTextField.
+            if role == "AXTextArea" {
+                return AppInjectionProfile(strategy: .fast, delays: (0, 0, 0), settle: 0, name: "fast:chrome-area")
+            }
             return AppInjectionProfile(strategy: .emptyCharPrefix, delays: (0, 0, 0), settle: 0, name: "emptyChar:browser")
         }
         if chromiumBrowsers.contains(bundleID) {

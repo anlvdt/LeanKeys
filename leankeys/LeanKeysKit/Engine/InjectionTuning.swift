@@ -132,6 +132,9 @@ public enum InjectionTuning {
         guard let name, let bundleID else { return nil }
         // Chrome measured with no waits (2026-12-07): webbench input/textarea/contenteditable/ProseMirror and the
         // omnibox (40 typed sentences at 15 ms) gave the same output. Other Chromium browsers keep the tuned waits.
+        if name == "fast:chrome-area", bundleID == "com.google.Chrome" {
+            return Tuned(delays: (0, 0, 0), settle: 0, apps: [bundleID])
+        }
         if name == "emptyChar:browser", bundleID == "com.google.Chrome" {
             return Tuned(delays: (0, 0, 0), settle: 0, apps: [bundleID])
         }
@@ -158,7 +161,10 @@ public enum InjectionTuning {
         if name == "fast:appkit", AppCompatibilityRegistry.zeroWaitApps.contains(bundleID) {
             return Tuned(delays: (0, 0, 0), settle: 0, apps: [bundleID])
         }
-        if name == "sel:prosemirror" || name == "sel:jb" {
+        if name == "sel:prosemirror" { // no waits at all, see selectionWaits
+            return Tuned(delays: (0, 0, 0), settle: 0, apps: [bundleID])
+        }
+        if name == "sel:jb" {
             return Tuned(delays: (0, 0, 0), settle: 2000, apps: [bundleID])
         }
         return nil
@@ -208,6 +214,16 @@ public enum InjectionTuning {
         guard parts.count == 3, parts.allSatisfy({ $0 != nil }) else { return fallback }
         let v = parts.map { UInt32(min(max($0!, 0), Int(maxSettleMicros))) }
         return (v[0], v[1], v[2])
+    }
+
+    /// Detections whose selection edit really waits zero where its delays say 0. Every other selection detection
+    /// (combo boxes, search fields, JetBrains) reads 0 as Gõ Nhanh's 1 + 3 + 2 ms.
+    public static let zeroWaitSelections: Set<String> = ["sel:prosemirror"]
+
+    /// The waits `TextInjector.injectViaSelection` uses: after each Shift+Left, after the selection, per text chunk.
+    public static func selectionWaits(name: String?, _ delays: (UInt32, UInt32, UInt32)) -> (UInt32, UInt32, UInt32) {
+        if let name, zeroWaitSelections.contains(name) { return delays }
+        return (delays.0 > 0 ? delays.0 : 1000, delays.1 > 0 ? delays.1 : 3000, delays.2 > 0 ? delays.2 : 2000)
     }
 
     /// Microseconds `injectSync` sleeps for one backspace-method edit (fast, slow, charByChar, emptyCharPrefix):

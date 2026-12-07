@@ -391,9 +391,7 @@ private class TextInjector {
     private func injectViaSelection(bs: Int, text: String, delays: (UInt32, UInt32, UInt32)) {
         guard let src = CGEventSource(stateID: .privateState) else { return }
 
-        let selDelay = delays.0 > 0 ? delays.0 : 1000
-        let waitDelay = delays.1 > 0 ? delays.1 : 3000
-        let textDelay = delays.2 > 0 ? delays.2 : 2000
+        let (selDelay, waitDelay, textDelay) = InjectionTuning.selectionWaits(name: DetectionCache.name, delays) // LEANKEYS-HOOK: engine-dispatch (sel:prosemirror waits zero; others keep 1 + 3 + 2 ms for 0)
 
         if bs > 0 {
             // If text is empty (backspace-only, no replacement), use backspace to properly delete spaces/punctuation

@@ -188,8 +188,21 @@ final class AppCompatibilityRegistryTests: XCTestCase {
         }
     }
 
+    func testChromeTextAreasDropTheEmptyCharPrefix() {
+        let area = AppCompatibilityRegistry.profile(bundleID: "com.google.Chrome", role: "AXTextArea")
+        XCTAssertEqual(area.strategy, .fast)
+        XCTAssertEqual(area.name, "fast:chrome-area")
+        XCTAssertEqual([area.delays.0, area.delays.1, area.delays.2], [0, 0, 0])
+        XCTAssertEqual(area.settle, 0)
+        let t = InjectionTuning.tuning(for: "fast:chrome-area", bundleID: "com.google.Chrome")
+        XCTAssertEqual(t?.settle, 0)
+        // Other Chromium browsers are not measured: they keep emptyCharPrefix in text areas too.
+        let edge = AppCompatibilityRegistry.profile(bundleID: "com.microsoft.edgemac", role: "AXTextArea")
+        XCTAssertEqual(edge.strategy, .emptyCharPrefix)
+    }
+
     func testChromePreservesEmptyCharPrefixWithTunedDelays() {
-        let chrome = AppCompatibilityRegistry.profile(bundleID: "com.google.Chrome", role: "AXTextArea")
+        let chrome = AppCompatibilityRegistry.profile(bundleID: "com.google.Chrome", role: "AXTextField")
         XCTAssertEqual(chrome.strategy, .emptyCharPrefix)
         XCTAssertEqual(chrome.name, "emptyChar:browser")
         XCTAssertEqual([chrome.delays.0, chrome.delays.1, chrome.delays.2], [0, 0, 0])

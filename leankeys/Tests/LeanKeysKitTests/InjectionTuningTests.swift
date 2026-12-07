@@ -266,5 +266,17 @@ final class BrowserEditorInjectionTests: XCTestCase {
         XCTAssertFalse(BrowserEditorInjection.isProseMirror(role: "AXTextArea", domClasses: ["monaco-editor"]))
         XCTAssertFalse(BrowserEditorInjection.isProseMirror(role: "AXTextArea", domClasses: []))
     }
-}
 
+    func testSelectionWaitsAreZeroOnlyForProseMirror() {
+        let pm = InjectionTuning.selectionWaits(name: "sel:prosemirror", (0, 0, 0))
+        XCTAssertEqual([pm.0, pm.1, pm.2], [0, 0, 0])
+        XCTAssertEqual(InjectionTuning.tuning(for: "sel:prosemirror", bundleID: "com.anthropic.claudefordesktop")?.settle, 0)
+        for name in ["sel:combo", "sel:search", "sel:jb", nil] {
+            let w = InjectionTuning.selectionWaits(name: name, (0, 0, 0))
+            XCTAssertEqual([w.0, w.1, w.2], [1000, 3000, 2000], "\(name ?? "nil")")
+        }
+        let jb = InjectionTuning.selectionWaits(name: "sel:jb", (500, 0, 700))
+        XCTAssertEqual([jb.0, jb.1, jb.2], [500, 3000, 700])
+        XCTAssertEqual(InjectionTuning.tuning(for: "sel:jb", bundleID: "com.jetbrains.intellij")?.settle, 2000)
+    }
+}
