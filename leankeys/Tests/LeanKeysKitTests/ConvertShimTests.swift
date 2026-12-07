@@ -610,3 +610,60 @@ final class ConvertShimTests: XCTestCase {
         }
     }
 }
+
+/// The convert key under the configuration LeanKeys ships: double-key fix and auto switch off, spell check on or off.
+final class ShippedConfigConvertTests: XCTestCase {
+    override func setUp() {
+        super.setUp()
+        XCTAssertEqual(lk_vikey_init(), 1)
+        lk_vikey_set_fix_filter(nil)
+        lk_vikey_set_convert_filter(nil)
+    }
+
+    override func tearDown() {
+        lk_vikey_set_options(1, 1, 0) // the shim's own defaults, which the other shim tests expect
+        lk_vikey_set_double_key_fix(1)
+        lk_vikey_set_restore_wrong_spelling(1)
+        lk_vikey_set_language(1)
+        lk_vikey_reset_context()
+        var undo = lk_undo()
+        while lk_vikey_take_undo(&undo) == 1 {}
+        super.tearDown()
+    }
+
+    private func shipped(spellCheck: Int32) -> Line {
+        lk_vikey_set_options(1, 0, 0)
+        lk_vikey_set_double_key_fix(0)
+        lk_vikey_set_restore_wrong_spelling(spellCheck)
+        lk_vikey_set_language(1)
+        lk_vikey_reset_context()
+        return Line()
+    }
+
+    func testConvertWorksWithSpellCheckOnAndOff() {
+        for spellCheck: Int32 in [1, 0] {
+            var l = shipped(spellCheck: spellCheck)
+            XCTAssertEqual(l.type("cos "), "có ")
+            XCTAssertEqual(l.type("⌃"), "cos ")
+            XCTAssertEqual(l.type("⌃"), "có ")
+            l = shipped(spellCheck: spellCheck)
+            XCTAssertEqual(l.type("toi uong beer "), "toi uong bể ")
+            XCTAssertEqual(l.type("⌃"), "toi uong beer ")
+            l = shipped(spellCheck: spellCheck)
+            XCTAssertEqual(l.type("pus"), "pú")
+            XCTAssertEqual(l.type("⌃"), "pus")
+            XCTAssertEqual(l.type("h "), "push ")
+        }
+    }
+
+    /// Spell check gives back "push" at the space; ⌃⌫ still turns it into Telex, and with spell check off it goes
+    /// the other way.
+    func testConvertAfterSpellCheckRestore() {
+        var l = shipped(spellCheck: 1)
+        XCTAssertEqual(l.type("push "), "push ")
+        XCTAssertEqual(l.type("⌃"), "púh ")
+        l = shipped(spellCheck: 0)
+        XCTAssertEqual(l.type("push "), "púh ")
+        XCTAssertEqual(l.type("⌃"), "push ")
+    }
+}

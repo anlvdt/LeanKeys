@@ -22,11 +22,11 @@
 
 LeanKeys là bộ gõ tiếng Việt chạy trên thanh menu của macOS. Nó dùng lại hai lõi gõ đã được kiểm chứng (Vikey và Gõ Nhanh) và viết lại toàn bộ phần chạy trên macOS với ba mục tiêu:
 
-1. **Gõ đúng.** Phím ra đúng Telex hay VNI bạn gõ. Những gì có thể tự đổi chữ (tự chuyển Việt/Anh, tự viết hoa đầu câu) đều tắt sẵn, bạn bật khi cần.
+1. **Gõ đúng.** Phím ra đúng Telex hay VNI bạn gõ. LeanKeys không tự đổi chữ: không tự chuyển Việt/Anh, không tự viết hoa, không tự sửa phím.
 2. **Nhẹ.** Không chạy gì khi bạn không gõ. Mỗi phím đi qua LeanKeys gần như không chậm thêm.
 3. **Gõ được ở mọi nơi.** Trình duyệt, app Electron, trình soạn mã, terminal, Office, ô tìm kiếm Spotlight. Mỗi loại app có cách chèn chữ riêng đã được đo.
 
-LeanKeys **không có** gợi ý từ, gạch đỏ kiểm tra chính tả, thanh chọn từ chiếm phím `Tab`, `↓`, `Esc`, hay tính năng học từ những gì bạn gõ.
+LeanKeys **không có** gợi ý từ, gạch đỏ dưới chữ, thanh chọn từ chiếm phím `Tab`, `↓`, `Esc`, hay tính năng học từ những gì bạn gõ.
 
 ## Nhẹ đến mức nào
 
@@ -47,13 +47,10 @@ LeanKeys chặn phím trên một luồng riêng có ưu tiên cao, nên cửa s
 
 - **Telex và VNI**, đặt dấu kiểu mới (`oà`, `uý`) hoặc kiểu cũ (`òa`, `úy`).
 - **`W` thành `Ư`** và **`[` `]` thành `Ơ` `Ư`**, tuỳ chọn.
-- **Telex nâng cao kiểu Laban Key**, tắt sẵn: `cc→ch`, `gg→gi`, `kk→kh`, `nn→ng`, `pp→ph`, `qq→qu`, `tt→th` ở đầu từ.
+- **Kiểm tra chính tả** như UniKey, bật sẵn: khi từ vừa gõ không thể là tiếng Việt, LeanKeys trả lại đúng phím bạn đã gõ (`push` vẫn là `push`). Tắt đi thì mọi phím đều theo Telex hay VNI.
 - **`⌃⌫` đổi từ vừa gõ** giữa tiếng Việt và phím gốc (`cos` ⇄ `có`, `beer` ⇄ `bể`), giữ nguyên dấu câu và khoảng trắng phía sau.
-- **Sửa phím lặp**: gõ thừa phím dấu (`hocjj` rồi `⌫`) vẫn ra `học`.
 - **Địa danh Tây Nguyên**: gõ đúng *Đắk Lắk*, *Krông Búk*, *Cư M'gar*, kể cả khi gõ dấu sau chữ `k`.
 - **Bảng gõ tắt**: `vn` → `Việt Nam`, `VN` → `VIỆT NAM`, nhập và xuất được.
-- **Từ giữ nguyên**: danh sách từ kỹ thuật hay tiếng Anh mà LeanKeys không bao giờ đổi.
-- **Tự chuyển Việt/Anh theo từ đang gõ**, tắt sẵn, bật hoặc tạm dừng ngay từ thanh menu.
 
 ### Theo từng ứng dụng
 
@@ -99,8 +96,8 @@ LeanKeys không tự viết lại phần ghép dấu tiếng Việt: đặt dấ
 
 **Tầng lõi gõ (dùng lại, có sửa):**
 
-- **Vikey** (C++, `vendor/vikey`, dòng OpenKey) là lõi mặc định cho Telex. Mã gốc giữ nguyên, LeanKeys bọc lại trong `VikeyEngine.swift` và tắt tự chuyển Việt/Anh mặc định.
-- **Gõ Nhanh** (Rust, `core/`) dùng cho VNI và là lõi Telex thứ hai. LeanKeys sửa trực tiếp trong các khối đánh dấu `LEANKEYS-HOOK`: bỏ cấp phát bộ nhớ ở mỗi phím, thêm hàm gọi không cấp phát `ime_key_into`, và sửa 78 trường hợp thoát phím lặp sai (`chooosing` → `choosing`), vẫn đúng 100 % trên 30.337 từ Telex và VNI chuẩn.
+- **Vikey** (C++, `vendor/vikey`, dòng OpenKey) là lõi mặc định cho Telex. Mã gốc giữ nguyên, LeanKeys bọc lại trong `VikeyEngine.swift` và luôn tắt tự chuyển Việt/Anh.
+- **Gõ Nhanh** (Rust, `core/`) dùng cho VNI, và gõ Telex thay Vikey nếu Vikey không khởi động được. LeanKeys sửa trực tiếp trong các khối đánh dấu `LEANKEYS-HOOK`: bỏ cấp phát bộ nhớ ở mỗi phím, thêm hàm gọi không cấp phát `ime_key_into`, và sửa 78 trường hợp thoát phím lặp sai (`chooosing` → `choosing`), vẫn đúng 100 % trên 30.337 từ Telex và VNI chuẩn.
 
 **Tầng macOS (viết mới cho LeanKeys, gói `LeanKeysKit` trong `leankeys/`):**
 
