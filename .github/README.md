@@ -30,13 +30,13 @@ LeanKeys **không có** gợi ý từ, gạch đỏ dưới chữ, thanh chọn 
 
 ### Ô thì đội mũ
 
-Biểu tượng của LeanKeys lấy từ bài học vỡ lòng: *“O tròn như quả trứng gà, Ô thì đội mũ, Ơ thì thêm râu”*. Icon là một bảng con, chữ O viết phấn đội chiếc mũ phấn vàng. Trên thanh menu cũng vậy:
+Biểu tượng của LeanKeys lấy từ bài học vỡ lòng: *“O tròn như quả trứng gà, Ô thì đội mũ, Ơ thì thêm râu”*. Icon là một bảng con, chữ O viết phấn đội chiếc mũ phấn vàng. Trên thanh menu, LeanKeys là một bảng con nhỏ:
 
 | Thanh menu | Nghĩa |
 |---|---|
-| **Ô** (chữ O đội mũ) | Đang gõ tiếng Việt |
-| **O** mờ, không mũ | Đang gõ tiếng Anh |
-| Ổ khoá | macOS đang khoá phím (ô mật khẩu), LeanKeys tạm dừng |
+| Bảng đặc, chữ **V** | Đang gõ tiếng Việt |
+| Khung mảnh, chữ **E** mờ | Đang gõ tiếng Anh |
+| Bảng đặc, ổ khoá | macOS đang khoá phím (ô mật khẩu), LeanKeys tạm dừng |
 
 ## Nhẹ đến mức nào
 

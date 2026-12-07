@@ -25,7 +25,7 @@ public enum SettingsPage: CaseIterable {
         }
     }
 
-    /// The toolbar image. Gõ shows the menu bar's Ô (the O wearing its hat), so the tab and the status item are one
+    /// The toolbar image. Gõ shows the menu bar's V key, so the tab and the status item are one
     /// sign; the other tabs use SF Symbols.
     public var image: NSImage? {
         if self == .typing { return MenuBarStatusIcon.image(text: "V", active: true) }

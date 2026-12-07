@@ -15,39 +15,20 @@ final class MenuBarStatusIconTests: XCTestCase {
         }
     }
 
-    /// Every state is the same thin outline, so no state is a heavy block beside the system's thin glyphs.
-    /// Vietnamese on and the Secure Input lock are drawn at full strength; English is the same key, faded.
-    func testEveryStateIsAThinOutlineAndPassiveIsFaded() throws {
+    /// Vietnamese on and the Secure Input lock are a solid slate with the letter cut out; English is a thin outline,
+    /// faded. Fill tells the state, so "on" never looks like "off".
+    func testOnIsASolidSlateAndOffIsAFadedOutline() throws {
         let v = try render2x(MenuBarStatusIcon.image(text: "V", active: true))
         let e = try render2x(MenuBarStatusIcon.image(text: "E", active: false))
         let lock = try render2x(MenuBarStatusIcon.secureInputImage())
 
-        for rep in [v, e, lock] {
-            XCTAssertLessThan(alphaCoverage(rep), 0.40)
-        }
+        XCTAssertGreaterThan(alphaCoverage(v), 0.45)
+        XCTAssertGreaterThan(alphaCoverage(lock), 0.45)
+        XCTAssertLessThan(alphaCoverage(e), 0.30)
         XCTAssertGreaterThan(peakAlpha(v), 0.95)
-        XCTAssertGreaterThan(peakAlpha(lock), 0.95)
         XCTAssertLessThan(peakAlpha(e), 0.7)
-        XCTAssertNotEqual(
-            v.tiffRepresentation,
-            try render2x(MenuBarStatusIcon.image(text: "E", active: true)).tiffRepresentation
-        )
-    }
-
-    /// "Ô thì đội mũ": Vietnamese draws the O with its hat above it; English is the O alone, nothing above.
-    func testVietnameseOWearsAHatAndEnglishDoesNot() throws {
-        let v = try render2x(MenuBarStatusIcon.image(text: "V", active: true))
-        let e = try render2x(MenuBarStatusIcon.image(text: "E", active: true))
-        // The hat's apex band: 14.5 to 15.5 pt from the bottom, across the middle of the key (rows count from the top at 2x).
-        func hatInk(_ rep: NSBitmapImageRep) -> CGFloat {
-            var ink: CGFloat = 0
-            for y in 5...6 {
-                for x in 21...29 { ink = max(ink, rep.colorAt(x: x, y: y)?.alphaComponent ?? 0) }
-            }
-            return ink
-        }
-        XCTAssertGreaterThan(hatInk(v), 0.6)
-        XCTAssertLessThan(hatInk(e), 0.1)
+        // The lock is cut out of the slate: the centre of the key is not solid.
+        XCTAssertLessThan(alphaCoverage(lock), alphaCoverage(try render2x(MenuBarStatusIcon.image(text: "", active: true))))
     }
 
     /// The letter fills most of the key's height, so the filled key is not a heavy white block with a small V in it.
