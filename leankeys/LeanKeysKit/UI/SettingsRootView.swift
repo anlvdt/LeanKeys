@@ -94,6 +94,8 @@ public final class SettingsTabController: NSTabViewController {
 
     private let content: Content
     private var requestSubscription: AnyCancellable?
+    private var documentObservers: [NSObjectProtocol] = []
+    private var watchedDocuments: Set<ObjectIdentifier> = []
 
     public init(content: Content, requests: AnyPublisher<SettingsSecondaryAction, Never>) {
         self.content = content
@@ -138,8 +140,26 @@ public final class SettingsTabController: NSTabViewController {
 
     override public func tabView(_ tabView: NSTabView, didSelect item: NSTabViewItem?) {
         super.tabView(tabView, didSelect: item)
-        guard let item, let index = tabView.tabViewItems.firstIndex(of: item) else { return }
-        resizeWindow(toContentHeight: SettingsPage.allCases[index].height)
+        fitWindowToSelectedTab(animate: true)
+        // SwiftUI lays the page out on the next pass: measure again then, and follow it while it grows or shrinks.
+        DispatchQueue.main.async { [weak self] in
+            self?.watchSelectedTab()
+            self?.fitWindowToSelectedTab(animate: false)
+        }
+    }
+
+    override public func viewDidAppear() {
+        super.viewDidAppear()
+        watchSelectedTab()
+        fitWindowToSelectedTab(animate: false)
+    }
+
+    /// The window's content height for a tab: its scrolling content when known (`documentHeight`), else `fallback`,
+    /// never below `minHeight` nor above `maxHeight` (the screen). Only content taller than the screen scrolls.
+    static func fittedContentHeight(documentHeight: CGFloat?, fallback: CGFloat, maxHeight: CGFloat,
+                                    minHeight: CGFloat = 300) -> CGFloat {
+        let wanted = documentHeight.flatMap { $0 > 0 ? ceil($0) : nil } ?? fallback
+        return min(max(wanted, minHeight), max(maxHeight, minHeight))
     }
 
     private func makeItem(_ page: SettingsPage) -> NSTabViewItem {
@@ -165,14 +185,56 @@ public final class SettingsTabController: NSTabViewController {
         }
     }
 
+    /// The page's own scroll view (a grouped Form or the About ScrollView): the outermost one, not a list inside it.
+    private static func outerScrollView(in view: NSView) -> NSScrollView? {
+        var queue = [view]
+        while !queue.isEmpty {
+            let next = queue.removeFirst()
+            if let scroll = next as? NSScrollView { return scroll }
+            queue += next.subviews
+        }
+        return nil
+    }
+
+    /// Refits the window whenever the selected page's content changes height (a section shown or hidden, the debug
+    /// log turned on). The content's height follows the window's width only, which is fixed, so this cannot loop.
+    private func watchSelectedTab() {
+        let index = max(selectedTabViewItemIndex, 0)
+        guard index < tabViewItems.count, let page = tabViewItems[index].viewController?.view,
+              let document = Self.outerScrollView(in: page)?.documentView,
+              !watchedDocuments.contains(ObjectIdentifier(document)) else { return }
+        watchedDocuments.insert(ObjectIdentifier(document))
+        document.postsFrameChangedNotifications = true
+        documentObservers.append(NotificationCenter.default.addObserver(
+            forName: NSView.frameDidChangeNotification, object: document, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.fitWindowToSelectedTab(animate: false) }
+        })
+    }
+
+    private func fitWindowToSelectedTab(animate: Bool) {
+        let index = max(selectedTabViewItemIndex, 0)
+        guard let window = view.window, index < tabViewItems.count else { return }
+        let page = tabViewItems[index].viewController?.view
+        let document = page.flatMap { Self.outerScrollView(in: $0)?.documentView?.frame.height }
+        let screen = (window.screen ?? NSScreen.main)?.visibleFrame ?? window.frame
+        let maxHeight = window.contentRect(forFrameRect: screen).height
+        let height = Self.fittedContentHeight(documentHeight: document, fallback: SettingsPage.allCases[index].height,
+                                              maxHeight: maxHeight)
+        // NSTabViewController sizes the window to the selected child's preferredContentSize on every switch: keep it fitted.
+        tabViewItems[index].viewController?.preferredContentSize = NSSize(width: LeanMetrics.windowWidth, height: height)
+        resizeWindow(toContentHeight: height, animate: animate)
+    }
+
     /// Keeps the window's top edge in place while its height follows the selected tab.
-    private func resizeWindow(toContentHeight height: CGFloat) {
+    private func resizeWindow(toContentHeight height: CGFloat, animate: Bool) {
         guard let window = view.window else { return }
+        guard abs(window.contentRect(forFrameRect: window.frame).height - height) >= 1 else { return }
         let content = NSRect(x: 0, y: 0, width: LeanMetrics.windowWidth, height: height)
         var frame = window.frameRect(forContentRect: content)
         frame.origin.x = window.frame.minX
         frame.origin.y = window.frame.maxY - frame.height
-        window.setFrame(frame, display: true, animate: window.isVisible)
+        window.setFrame(frame, display: true, animate: animate && window.isVisible)
     }
 }
 

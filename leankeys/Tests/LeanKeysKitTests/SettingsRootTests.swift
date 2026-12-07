@@ -44,3 +44,23 @@ final class SettingsWindowSizingTests: XCTestCase {
         }
     }
 }
+
+/// Each tab is as tall as its content, so a scroll bar only shows when the content is taller than the screen.
+final class SettingsWindowFitTests: XCTestCase {
+    func testFitsTheContentWhenItFitsOnScreen() {
+        XCTAssertEqual(SettingsTabController.fittedContentHeight(documentHeight: 607.4, fallback: 612, maxHeight: 900), 608)
+    }
+
+    func testStopsAtTheScreenSoOnlyThenItScrolls() {
+        XCTAssertEqual(SettingsTabController.fittedContentHeight(documentHeight: 1400, fallback: 612, maxHeight: 900), 900)
+    }
+
+    func testUsesTheFallbackBeforeTheContentIsLaidOut() {
+        XCTAssertEqual(SettingsTabController.fittedContentHeight(documentHeight: nil, fallback: 430, maxHeight: 900), 430)
+        XCTAssertEqual(SettingsTabController.fittedContentHeight(documentHeight: 0, fallback: 430, maxHeight: 900), 430)
+    }
+
+    func testNeverShorterThanTheMinimum() {
+        XCTAssertEqual(SettingsTabController.fittedContentHeight(documentHeight: 120, fallback: 612, maxHeight: 900), 300)
+    }
+}
