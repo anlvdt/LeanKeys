@@ -38,7 +38,15 @@ callers were not traced to the end, so treat them as "probably unused", not prov
 Runtime cost is nil: `__TEXT` is mapped lazily and pages that are never touched never become
 resident. The cost is download and disk size only.
 
-## Options (vendor/vikey is not edited here)
+## Done: the bigram table is left out (same day)
+
+`Package.swift` force-includes `leankeys/VikeyData/NoBigramData.h` (`-include`) into the
+VikeyEngine target. It defines `BigramData_h` with empty tables, so Engine.cpp's
+`#include "BigramData.h"` is skipped. vendor/vikey is unchanged, and Vikey's own tests still
+build with the full table. AutoSwitchData and EnglishForms stay: the dictionary scores may
+be read outside auto-switch (Caps Lock names, for one).
+
+## Options considered (vendor/vikey is not edited here)
 
 1. **Upstream compile switch in Vikey** (recommended): wrap the three `#include`s and their
    readers in `#ifndef VIKEY_NO_AUTOSWITCH` (or make the built-in bigram table optional, as the
@@ -46,8 +54,9 @@ resident. The cost is download and disk size only.
    the VikeyEngine target of the root `Package.swift`
    (`cxxSettings: [.define("VIKEY_NO_AUTOSWITCH")]`), which is LeanKeys' own file, not an
    upstream one.
-2. **Header shadowing from LeanKeys**: does not work. `#include "BigramData.h"` searches the
-   including file's folder first, so a stub on the header search path is never seen.
+2. **Header shadowing from LeanKeys**: a stub on the header search path does not work
+   (`#include "BigramData.h"` searches the including file's folder first), but defining the
+   include guard first through `-include` does. That is what was done above.
 3. **Do nothing**: no speed or memory effect; only the DMG and app size.
 
 The size saved by option 1 was not measured on a DMG: per slice up to 3.43 MB of executable

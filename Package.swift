@@ -1,6 +1,12 @@
 // swift-tools-version:5.9
 // LeanKeys: Vikey's engine (vendor/vikey, untouched) behind a C shim, with a Swift TypingEngine on top.
+import Foundation
 import PackageDescription
+
+// Vikey's auto-switch bigram table (2.5 MB per slice) is never read in LeanKeys, which keeps auto-switch off:
+// this header stands in for it. See leankeys/VikeyData/NoBigramData.h.
+let noBigramData = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+    .appendingPathComponent("leankeys/VikeyData/NoBigramData.h").path
 
 let package = Package(
     name: "LeanKeys",
@@ -17,7 +23,7 @@ let package = Package(
             path: "vendor/vikey/Engine",
             sources: ["Engine.cpp", "Vietnamese.cpp", "SmartSwitchKey.cpp", "Driver.cpp", "platforms"],
             publicHeadersPath: "platforms",
-            cxxSettings: [.headerSearchPath("platforms"), .unsafeFlags(["-w"])]
+            cxxSettings: [.headerSearchPath("platforms"), .unsafeFlags(["-w", "-include", noBigramData])]
         ),
         .target(
             name: "VikeyShim",
