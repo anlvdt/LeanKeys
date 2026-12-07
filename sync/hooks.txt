@@ -53,3 +53,6 @@ FILE	platforms/macos/Assets.xcassets/AppIcon.appiconset/icon_512.png
 FILE	platforms/macos/Assets.xcassets/AppIcon.appiconset/icon_64.png
 FILE	platforms/macos/Assets.xcassets/AppLogo.imageset/AppLogo.png
 FILE	platforms/macos/Assets.xcassets/AppLogo.imageset/AppLogo@2x.png
+# Sponsor and affiliate content of Gõ Nhanh's author was removed (2026-12-05, dd7f7ff); LeanKeys shows its own README at .github/README.md.
+FILE	README.md
+FILE	CONTRIBUTORS.md
