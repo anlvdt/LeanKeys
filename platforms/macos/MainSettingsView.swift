@@ -2398,7 +2398,7 @@ struct DebugLogRow: View {
 struct LeanAboutPopoverView: View {
     static let promises: [(icon: String, title: String, detail: String)] = [
         ("checkmark.circle", "Gõ đúng", "không tự đổi chữ khi bạn chưa bật"),
-        ("leaf", "Nhẹ", "không chạy gì khi bạn không gõ"),
+        ("wind", "Nhẹ", "không chạy gì khi bạn không gõ"),
         ("lock", "Riêng tư", "chữ bạn gõ không rời khỏi máy này"),
     ]
 

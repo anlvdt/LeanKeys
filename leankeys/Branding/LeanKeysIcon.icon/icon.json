@@ -2,39 +2,13 @@
   "fill-specializations" : [
     {
       "value" : {
-        "linear-gradient" : [
-          "srgb:0.94118,0.99216,0.95686,1.00000",
-          "srgb:0.86275,0.98824,0.90588,1.00000"
-        ],
-        "orientation" : {
-          "start" : {
-            "x" : 0.5,
-            "y" : 0
-          },
-          "stop" : {
-            "x" : 0.5,
-            "y" : 1
-          }
-        }
+        "solid" : "srgb:0.13333,0.21176,0.18039,1.00000"
       }
     },
     {
       "appearance" : "dark",
       "value" : {
-        "linear-gradient" : [
-          "srgb:0.07843,0.15686,0.10980,1.00000",
-          "srgb:0.03922,0.10196,0.06275,1.00000"
-        ],
-        "orientation" : {
-          "start" : {
-            "x" : 0.5,
-            "y" : 0
-          },
-          "stop" : {
-            "x" : 0.5,
-            "y" : 1
-          }
-        }
+        "solid" : "srgb:0.10196,0.14902,0.12941,1.00000"
       }
     }
   ],
@@ -45,13 +19,13 @@
           "fill-specializations" : [
             {
               "value" : {
-                "solid" : "srgb:0.13333,0.77255,0.36863,1.00000"
+                "solid" : "srgb:0.96078,0.78431,0.29804,1.00000"
               }
             },
             {
               "appearance" : "dark",
               "value" : {
-                "solid" : "srgb:0.29020,0.87059,0.50196,1.00000"
+                "solid" : "srgb:0.96078,0.78431,0.29804,1.00000"
               }
             },
             {
@@ -62,20 +36,20 @@
             }
           ],
           "glass" : true,
-          "image-name" : "leaf.svg",
-          "name" : "leaf"
+          "image-name" : "hat.svg",
+          "name" : "hat"
         },
         {
           "fill-specializations" : [
             {
               "value" : {
-                "solid" : "srgb:0.08235,0.50196,0.23922,1.00000"
+                "solid" : "srgb:0.95294,0.94118,0.90196,1.00000"
               }
             },
             {
               "appearance" : "dark",
               "value" : {
-                "solid" : "srgb:0.52549,0.93725,0.67451,1.00000"
+                "solid" : "srgb:0.95294,0.94118,0.90196,1.00000"
               }
             },
             {
@@ -86,8 +60,32 @@
             }
           ],
           "glass" : true,
-          "image-name" : "e.svg",
-          "name" : "e"
+          "image-name" : "o.svg",
+          "name" : "o"
+        },
+        {
+          "fill-specializations" : [
+            {
+              "value" : {
+                "solid" : "srgb:0.72157,0.52549,0.30588,1.00000"
+              }
+            },
+            {
+              "appearance" : "dark",
+              "value" : {
+                "solid" : "srgb:0.54118,0.39216,0.21961,1.00000"
+              }
+            },
+            {
+              "appearance" : "tinted",
+              "value" : {
+                "solid" : "srgb:1.00000,1.00000,1.00000,1.00000"
+              }
+            }
+          ],
+          "glass" : false,
+          "image-name" : "frame.svg",
+          "name" : "frame"
         }
       ],
       "shadow" : {
@@ -96,7 +94,7 @@
       },
       "translucency" : {
         "enabled" : true,
-        "value" : 0.40000000000000002
+        "value" : 0.20000000000000001
       }
     }
   ],

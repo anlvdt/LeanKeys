@@ -25,6 +25,13 @@ public enum SettingsPage: CaseIterable {
         }
     }
 
+    /// The toolbar image. Gõ shows the menu bar's Ô (the O wearing its hat), so the tab and the status item are one
+    /// sign; the other tabs use SF Symbols.
+    public var image: NSImage? {
+        if self == .typing { return MenuBarStatusIcon.image(text: "V", active: true) }
+        return NSImage(systemSymbolName: symbol, accessibilityDescription: title)
+    }
+
     /// Content height of the tab, footer included. The window keeps one width and takes this height on each tab,
     /// as macOS Preferences windows do, so no tab shows a large empty area.
     public var height: CGFloat {
@@ -143,7 +150,7 @@ public final class SettingsTabController: NSTabViewController {
         host.preferredContentSize = NSSize(width: LeanMetrics.windowWidth, height: page.height)
         let item = NSTabViewItem(viewController: host)
         item.label = page.title
-        item.image = NSImage(systemSymbolName: page.symbol, accessibilityDescription: page.title)
+        item.image = page.image
         return item
     }
 

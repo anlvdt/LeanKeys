@@ -4,7 +4,7 @@
 </h1>
 
 <p align="center">
-  <strong>Gõ tiếng Việt nhẹ như không.</strong><br>
+  <strong>Gõ tiếng Việt như viết lên bảng.</strong><br>
   Bộ gõ tiếng Việt cho macOS: gõ đúng, gõ được ở mọi ứng dụng.<br>
   Không tự đổi chữ sau lưng bạn, không chạy gì khi bạn không gõ, không gửi chữ bạn gõ đi đâu.
 </p>
@@ -12,8 +12,8 @@
 <p align="center">
   <a href="https://github.com/anlvdt/LeanKeys/releases/latest"><img src="https://img.shields.io/github/v/release/anlvdt/LeanKeys?label=T%E1%BA%A3i%20v%E1%BB%81" alt="Bản mới nhất"></a>
   <img src="https://img.shields.io/badge/macOS-13%2B%20%C2%B7%20Apple%20Silicon%20%26%20Intel-000000?logo=apple&logoColor=white" alt="macOS 13 trở lên">
-  <img src="https://img.shields.io/badge/Telex%20%C2%B7%20VNI-c%C3%B3-green" alt="Telex và VNI">
-  <img src="https://img.shields.io/badge/Gi%E1%BA%A5y%20ph%C3%A9p-GPL--3.0-blue.svg" alt="Giấy phép GPL-3.0">
+  <img src="https://img.shields.io/badge/Telex%20%C2%B7%20VNI-c%C3%B3-2E6B52" alt="Telex và VNI">
+  <img src="https://img.shields.io/badge/Gi%E1%BA%A5y%20ph%C3%A9p-GPL--3.0-5B3FA0" alt="Giấy phép GPL-3.0">
 </p>
 
 ---
@@ -27,6 +27,16 @@ LeanKeys là bộ gõ tiếng Việt chạy trên thanh menu của macOS. Nó d�
 3. **Gõ được ở mọi nơi.** Trình duyệt, app Electron, trình soạn mã, terminal, Office, ô tìm kiếm Spotlight. Mỗi loại app có cách chèn chữ riêng đã được đo.
 
 LeanKeys **không có** gợi ý từ, gạch đỏ dưới chữ, thanh chọn từ chiếm phím `Tab`, `↓`, `Esc`, hay tính năng học từ những gì bạn gõ.
+
+### Ô thì đội mũ
+
+Biểu tượng của LeanKeys lấy từ bài học vỡ lòng: *“O tròn như quả trứng gà, Ô thì đội mũ, Ơ thì thêm râu”*. Icon là một bảng con, chữ O viết phấn đội chiếc mũ phấn vàng. Trên thanh menu cũng vậy:
+
+| Thanh menu | Nghĩa |
+|---|---|
+| **Ô** (chữ O đội mũ) | Đang gõ tiếng Việt |
+| **O** mờ, không mũ | Đang gõ tiếng Anh |
+| Ổ khoá | macOS đang khoá phím (ô mật khẩu), LeanKeys tạm dừng |
 
 ## Nhẹ đến mức nào
 

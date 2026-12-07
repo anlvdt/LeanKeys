@@ -125,18 +125,22 @@ $PB -c "Delete :NSAppleEventsUsageDescription" "$PLIST" 2>/dev/null || true
 # Finder's Get Info: Gõ Nhanh's "All rights reserved." line does not fit a GPL derivative.
 $PB -c "Set :NSHumanReadableCopyright © 2025 Kha Phan (Gõ Nhanh) · © 2026 $NAME · GPL-3.0" "$PLIST" 2>/dev/null ||
     $PB -c "Add :NSHumanReadableCopyright string © 2025 Kha Phan (Gõ Nhanh) · © 2026 $NAME · GPL-3.0" "$PLIST"
-# Assets.car is recompiled with LeanKeysIcon.icon as the app icon, keeping the catalog's other images (AppLogo).
+# Assets.car is recompiled with LeanKeysIcon.icon as the app icon, keeping the catalog's other images (AppLogo,
+# AccentColor).
 # CFBundleIconName points macOS 26 at it; CFBundleIconFile keeps the hand-tuned AppIcon.icns for macOS 13 to 15.
 ACTOOL_OUT="$ROOT/build/actool"
 rm -rf "$ACTOOL_OUT" && mkdir -p "$ACTOOL_OUT"
 xcrun actool --compile "$ACTOOL_OUT" --platform macosx --minimum-deployment-target 13.0 \
-    --app-icon LeanKeysIcon --output-partial-info-plist "$ACTOOL_OUT/partial.plist" \
+    --app-icon LeanKeysIcon --accent-color AccentColor --output-partial-info-plist "$ACTOOL_OUT/partial.plist" \
     --errors --output-format human-readable-text \
     "$ROOT/platforms/macos/Assets.xcassets" "$GLASS_ICON" >/dev/null
 [[ -f "$ACTOOL_OUT/Assets.car" ]] || { echo "build.sh: actool produced no Assets.car" >&2; exit 1; }
 cp "$ACTOOL_OUT/Assets.car" "$APP/Contents/Resources/Assets.car"
 $PB -c "Set :CFBundleIconName LeanKeysIcon" "$PLIST" 2>/dev/null || $PB -c "Add :CFBundleIconName string LeanKeysIcon" "$PLIST"
 $PB -c "Set :CFBundleIconFile AppIcon" "$PLIST" 2>/dev/null || $PB -c "Add :CFBundleIconFile string AppIcon" "$PLIST"
+# Brand accent (xanh lá bảng, the slate's green): switches, the selected tab and menu ticks when the system accent is
+# "Multicolor"; a user's own accent colour still wins.
+$PB -c "Set :NSAccentColorName AccentColor" "$PLIST" 2>/dev/null || $PB -c "Add :NSAccentColorName string AccentColor" "$PLIST"
 cp "$ICON" "$APP/Contents/Resources/AppIcon.icns"
 
 # Local symbols only serve a debugger; the release binary drops them (global symbols stay for crash reports).
