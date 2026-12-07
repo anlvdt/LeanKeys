@@ -176,27 +176,4 @@ public enum KeyPassthrough {
         }
         return out
     }
-
-    // MARK: Chromium and Electron
-
-    private static let preparedLock = NSLock()
-    private static var preparedProcesses: Set<String> = []
-
-    /// Electron apps (Slack, Discord, Bitwarden…) build their web accessibility tree only once an assistive client
-    /// asks for it, so until then a sign-in box reads as a plain web area and its words are never seen. Sets
-    /// `AXManualAccessibility` once per process, off the key thread. Called on app switch.
-    public static func prepare(_ app: NSRunningApplication?) {
-        guard let app, let url = app.bundleURL else { return }
-        let pid = app.processIdentifier
-        let key = "\(pid)-\(app.launchDate?.timeIntervalSince1970 ?? 0)"
-        let fresh = preparedLock.withLock { preparedProcesses.insert(key).inserted }
-        guard fresh else { return }
-        DispatchQueue.global(qos: .utility).async {
-            let electron = url.appendingPathComponent("Contents/Frameworks/Electron Framework.framework")
-            guard FileManager.default.fileExists(atPath: electron.path) else { return }
-            let element = AXUIElementCreateApplication(pid)
-            AXUIElementSetMessagingTimeout(element, 0.25)
-            AXUIElementSetAttributeValue(element, "AXManualAccessibility" as CFString, kCFBooleanTrue)
-        }
-    }
 }

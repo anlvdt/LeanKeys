@@ -2353,7 +2353,6 @@ class PerAppModeManager {
         clearDetectionCache() // Clear injection method cache on app switch
         // LEANKEYS-HOOK-BEGIN: engine-dispatch
         let frontApp = NSWorkspace.shared.frontmostApplication
-        KeyPassthrough.prepare(frontApp) // audit M2: Electron sign-in fields readable
         FrontmostFocusWatcher.shared.watch(frontApp) // focus events expire DetectionCache (no TTL while they are live)
         BrowserEditorInjection.prefetchElectronApp(bundleID: bundleId, bundleURL: frontApp?.bundleURL)
         // LEANKEYS-HOOK-END
