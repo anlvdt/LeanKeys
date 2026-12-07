@@ -75,28 +75,14 @@ public final class VikeyEngine: TypingEngine {
 
     public var isVietnamese: Bool { lk_vikey_language() == 1 }
 
-    /// Spec 12.1: Backspace right after a doubled key ("hocjj") gives back the Vietnamese word ("học").
-    /// On by default; process-wide, like the engine.
-    /// While pure Telex is on the request is kept and applied when it ends.
-    public static func setDoubleKeyFix(_ on: Bool) {
-        doubleKeyFixRequested = on
-        lk_vikey_set_double_key_fix(on && !pure ? 1 : 0)
-    }
-
-    private static var doubleKeyFixRequested = true
-
-    /// Pure Telex: every automatic fix off (auto switch, restore of a wrong spelling, the ⌫ repair after a doubled
-    /// key); the keys are plain Telex. The values other code requests (`setAutoSwitch`, `setDoubleKeyFix`) stay
-    /// stored while it is on, and take effect again when it ends. Process-wide, like the engine.
-    public func setPureTelex(_ on: Bool) {
-        Self.pure = on
+    /// Spell check: Vikey restores the raw keys of a word that cannot be Vietnamese. Vikey's other automatic fixes
+    /// (language switching, the ⌫ repair after a doubled key) are always off. Process-wide, like the engine.
+    public func setSpellCheck(_ on: Bool) {
         Self.applyOptions()
-        lk_vikey_set_double_key_fix(Self.doubleKeyFixRequested && !on ? 1 : 0)
-        lk_vikey_set_restore_wrong_spelling(on ? 0 : 1)
+        lk_vikey_set_double_key_fix(0)
+        lk_vikey_set_restore_wrong_spelling(on ? 1 : 0)
         resetContext()
     }
-
-    private static var pure = false
 
     /// Spec 12.2: the user's ⌫⌫ undo of Vikey's fix of a word, once per undo; nil when there is none. Call it on the
     /// key-handling thread, right after `process` (the shim's undo slot has no lock).
@@ -133,22 +119,17 @@ public final class VikeyEngine: TypingEngine {
         }
     }
 
-    public func setAutoSwitch(_ on: Bool) {
-        Self.options.autoSwitch = on
-        Self.applyOptions()
-    }
-
     public func setModernTone(_ on: Bool) {
         Self.options.modernTone = on
         Self.applyOptions()
     }
 
     /// lk_vikey_set_options sets all three at once, so the current values live here (process-wide, like the
-    /// engine). Standalone shim default keeps autoSwitch=true; `EngineRouter` defaults `autoSwitch = false`.
-    private static var options = (modernTone: true, autoSwitch: true, telexStyle: Int32(0))
+    /// engine). Automatic language switching is always off.
+    private static var options = (modernTone: true, telexStyle: Int32(0))
 
     private static func applyOptions() {
-        lk_vikey_set_options(options.modernTone ? 1 : 0, options.autoSwitch && !pure ? 1 : 0, options.telexStyle)
+        lk_vikey_set_options(options.modernTone ? 1 : 0, 0, options.telexStyle)
     }
 
     // MARK: - Mac virtual key codes (vendor/vikey/Engine/platforms/mac.h)

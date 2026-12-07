@@ -21,7 +21,7 @@ class SoundManager {
     }
 
     func playToggleSound(enabled: Bool) {
-        guard AppState.shared.soundEnabled else { return }
+        guard SettingsLayout.playsSwitchSound, AppState.shared.soundEnabled else { return } // LEANKEYS-HOOK: settings-engine (the switch was removed on 2026-12-07)
 
         // Stop any currently playing sound to handle rapid toggling
         currentSound?.stop()
@@ -144,15 +144,14 @@ class AppState: ObservableObject {
     }
 
     // LEANKEYS-HOOK-BEGIN: auto-fix
-    /// The master switch "Tự sửa khi gõ". `EngineRouter.shared.autoFix` is the only store; the two Gõ Nhanh values
-    /// below are sent as `value && autoFix`, so they are pushed again whenever it changes.
-    @Published var autoFix: Bool = EngineRouter.shared.autoFix {
+    /// "Kiểm tra chính tả". `EngineRouter.shared.spellCheck` is the only store; Gõ Nhanh's restore (VNI) follows it,
+    /// so it is pushed again whenever it changes.
+    @Published var spellCheck: Bool = EngineRouter.shared.spellCheck {
         didSet {
-            guard autoFix != EngineRouter.shared.autoFix else { return }
-            EngineRouter.shared.autoFix = autoFix
+            guard spellCheck != EngineRouter.shared.spellCheck else { return }
+            EngineRouter.shared.spellCheck = spellCheck
             RustBridge.clearBuffer()
             RustBridge.setEnglishAutoRestore(englishAutoRestore)
-            updateAutoCapitalizeEngine()
         }
     }
 
@@ -1051,7 +1050,7 @@ struct SettingsPageView: View {
             VStack(spacing: 0) {
                 SettingsToggleRow("Gõ tiếng Việt", subtitle: "Tắt là gõ English, như chọn English trên thanh menu", weight: .semibold, isOn: $appState.isEnabled) // LEANKEYS-HOOK: settings-engine (copy audit H4)
                 Divider().padding(.leading, 12) // LEANKEYS-HOOK: auto-fix
-                SettingsToggleRow("Tự sửa khi gõ", subtitle: "Tắt: phím ra đúng Telex, LeanKeys không tự đổi chữ hay Việt/Anh", isOn: $appState.autoFix) // LEANKEYS-HOOK: auto-fix
+                SettingsToggleRow("Kiểm tra chính tả", subtitle: "Trả lại phím gốc khi từ không phải tiếng Việt", isOn: $appState.spellCheck) // LEANKEYS-HOOK: auto-fix
                 Divider().padding(.leading, 12)
                 inputMethodRow
                 if appState.currentMethod == .telex {
@@ -1144,8 +1143,8 @@ struct SettingsPageView: View {
     }
 
     private var englishAutoRestoreRow: some View {
-        SettingsToggleRow("Tự khôi phục tiếng Anh", subtitle: appState.autoFix ? nil : "Đang tắt bởi Tự sửa khi gõ", indented: true, isOn: $appState.englishAutoRestore) // LEANKEYS-HOOK: auto-fix
-            .disabled(!appState.autoFix) // LEANKEYS-HOOK: auto-fix
+        SettingsToggleRow("Tự khôi phục tiếng Anh", subtitle: appState.spellCheck ? nil : "Đang tắt bởi Kiểm tra chính tả", indented: true, isOn: $appState.englishAutoRestore) // LEANKEYS-HOOK: auto-fix
+            .disabled(!appState.spellCheck) // LEANKEYS-HOOK: auto-fix
     }
 
     private var shortcutsRow: some View {
@@ -1746,8 +1745,8 @@ struct AutoCapitalizeRow: View {
         SettingsRow {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Tự viết hoa đầu câu").font(.system(size: 13))
-                if !appState.autoFix { // LEANKEYS-HOOK: auto-fix
-                    Text("Đang tắt bởi Tự sửa khi gõ").font(.system(size: 11)).foregroundColor(Color(NSColor.secondaryLabelColor)) // LEANKEYS-HOOK: auto-fix
+                if !appState.spellCheck { // LEANKEYS-HOOK: auto-fix
+                    Text("Đang tắt bởi Kiểm tra chính tả").font(.system(size: 11)).foregroundColor(Color(NSColor.secondaryLabelColor)) // LEANKEYS-HOOK: auto-fix
                 } else if appState.autoCapitalize { // LEANKEYS-HOOK: auto-fix
                     Button { showSheet = true } label: { // LEANKEYS-HOOK: copy (a button: keyboard focus, Space, VoiceOver)
                     Text(subtitleText)
@@ -1760,7 +1759,7 @@ struct AutoCapitalizeRow: View {
             }
             Spacer()
             Toggle("Tự viết hoa đầu câu", isOn: $appState.autoCapitalize).toggleStyle(.leanSwitchOnly).controlSize(.mini).labelsHidden() // LEANKEYS-HOOK: settings-engine (title: VoiceOver name)
-                .disabled(!appState.autoFix) // LEANKEYS-HOOK: auto-fix
+                .disabled(!appState.spellCheck) // LEANKEYS-HOOK: auto-fix
         }
         .sheet(isPresented: $showSheet) {
             AutoCapitalizeExcludedAppsSheet(appState: appState)
@@ -1933,24 +1932,20 @@ struct LaunchAtLoginToggleRow: View {
 #Preview { MainSettingsView() }
 // LEANKEYS-HOOK-BEGIN: settings-engine
 extension AppState {
-    /// What the status card shows: the language typing now, the auto-switch state (only when opt-in autoSwitch is enabled), and any Secure Input block.
+    /// What the status card shows: the language typing now and any Secure Input block.
     var leanStatusSnapshot: StatusSnapshot {
         StatusSnapshot(
             vietnamese: isEnabled,
-            autoSwitchApplies: EngineRouter.shared.active == .vikey && EngineRouter.shared.autoSwitchEnabled,
-            autoSwitchOn: EngineRouter.shared.autoSwitchOn,
             blocked: shouldShowSecureInputWarning,
-            blockingApp: secureInputHolderName.flatMap { $0.isEmpty ? nil : $0 },
-            autoFix: autoFix
+            blockingApp: secureInputHolderName.flatMap { $0.isEmpty ? nil : $0 }
         )
     }
 }
 
-/// Tab "Gõ": how Vietnamese is typed, the switch shortcuts, and the two system options. A grouped `Form`.
+/// Tab "Gõ": how Vietnamese is typed (spell check included), the shortcuts, and the system options. A grouped `Form`.
 struct LeanTypingSettingsView: View {
     @ObservedObject var appState: AppState
     @State private var isRecordingShortcut = false
-    @State private var isRecordingSecondaryShortcut = false
     @State private var isRecordingRestoreShortcut = false
     @State private var hasConflicts = SystemConflictDetector.detect().hasConflicts
 
@@ -1981,6 +1976,11 @@ struct LeanTypingSettingsView: View {
                     LeanToggle("Gõ W thành Ư", isOn: $appState.autoWShortcut)
                     LeanToggle("Gõ [ ] thành Ơ Ư", isOn: $appState.bracketShortcut)
                 }
+                LeanToggle(
+                    "Kiểm tra chính tả",
+                    subtitle: "Trả lại phím gốc khi từ không phải tiếng Việt",
+                    isOn: $appState.spellCheck
+                )
             }
 
             Section {
@@ -1989,14 +1989,6 @@ struct LeanTypingSettingsView: View {
                     isRecording: $isRecordingShortcut,
                     title: "Chuyển Việt/Anh",
                     subtitle: "Bấm vào phím tắt để đổi"
-                )
-                LeanShortcutRecorderRow(
-                    shortcut: $appState.secondaryToggleShortcut,
-                    isRecording: $isRecordingSecondaryShortcut,
-                    title: "Phím tắt phụ",
-                    subtitle: "Cho bàn phím rời không có phím fn",
-                    isEnabled: $appState.secondaryToggleShortcutEnabled,
-                    duplicateOf: appState.toggleShortcut
                 )
                 if SettingsLayout.showsRestoreShortcut(active: EngineRouter.shared.active) {
                     LeanShortcutRecorderRow(
@@ -2014,7 +2006,6 @@ struct LeanTypingSettingsView: View {
 
             Section(header: Text("Hệ thống").leanHeader()) {
                 LeanToggle("Nhớ Việt/Anh theo từng ứng dụng", isOn: $appState.perAppModeEnabled)
-                LeanToggle("Âm thanh khi chuyển Việt/Anh", isOn: $appState.soundEnabled)
                 LeanToggle(
                     "Mở LeanKeys khi đăng nhập",
                     isOn: Binding(
@@ -2149,13 +2140,7 @@ private struct LeanShortcutRecorderRow: View {
 }
 
 struct InlineSnippetsView: View {
-    enum Segment: Int, CaseIterable {
-        case shortcuts, pinned
-    }
-
     @ObservedObject var appState: AppState
-    @ObservedObject private var vikeyFixes = VikeyFixes.shared
-    @State private var segment: Segment = .shortcuts
     @State private var formKey = ""
     @State private var formValue = ""
     @State private var editingId: UUID?
@@ -2165,22 +2150,7 @@ struct InlineSnippetsView: View {
     private var canSave: Bool { !formKey.isEmpty && !formValue.isEmpty }
 
     var body: some View {
-        VStack(spacing: 0) {
-            Picker("", selection: $segment) {
-                Text("Bảng gõ tắt (\(appState.shortcuts.count))").tag(Segment.shortcuts)
-                Text("Từ giữ nguyên (\(vikeyFixes.pinnedWords.count))").tag(Segment.pinned)
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
-            .padding(.top, 16)
-
-            if segment == .shortcuts {
-                shortcutsWorkspace
-            } else {
-                PinnedWordsSection(model: vikeyFixes)
-            }
-        }
+        shortcutsWorkspace.padding(.top, 6)
     }
 
     private var shortcutsWorkspace: some View {
@@ -2400,6 +2370,31 @@ private struct LeanFooterUpdateBadge: View {
     }
 }
 
+/// "Nhật ký gỡ lỗi", moved here from the removed Nâng cao page: for a bug report only, off unless turned on.
+struct DebugLogRow: View {
+    @State private var logEnabled = DebugLog.isOnAfterExpiry()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Nhật ký gỡ lỗi").font(.callout)
+                    Text(DebugLog.settingsSubtitle).font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .help("Ghi cách xử lý phím vào ~/Library/Logs/LeanKeys/debug.log. " + DebugLog.settingsSubtitle + ".")
+                Spacer()
+                LogToggleButton(isEnabled: $logEnabled)
+                    .controlSize(.mini)
+            }
+            if logEnabled {
+                LogViewerSection()
+            }
+        }
+        .padding(.top, 4)
+    }
+}
+
 struct LeanAboutPopoverView: View {
     static let promises: [(icon: String, title: String, detail: String)] = [
         ("checkmark.circle", "Gõ đúng", "không tự đổi chữ khi bạn chưa bật"),
@@ -2435,23 +2430,15 @@ struct LeanAboutPopoverView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            // Measured here, on this Mac, for the last keys typed (KeyLatency): "nhanh" as a number to check.
-            TimelineView(.periodic(from: .now, by: 1)) { _ in
-                Label(KeyLatency.aboutLine(KeyLatency.shared.summary()), systemImage: "bolt")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
             HStack(spacing: 10) {
                 AboutLink(icon: "ant", title: "Báo lỗi", url: AppMetadata.issuesURL)
                 AboutLink(icon: "chevron.left.forwardslash.chevron.right", title: "GitHub", url: AppMetadata.repository)
             }
             AcknowledgementsSection()
+            DebugLogRow()
         }
         .padding(16)
-        .frame(width: 310)
+        .frame(width: 340)
     }
 }
 
@@ -2461,8 +2448,7 @@ enum LeanSettingsWindow {
             typing: AnyView(LeanTypingSettingsView(appState: .shared)),
             snippets: AnyView(InlineSnippetsView(appState: .shared)),
             apps: AnyView(LeanAppsSettingsView(appState: .shared)),
-            advanced: AnyView(LeanAdvancedSettingsView(appState: .shared)),
-            about: AnyView(LeanAboutPopoverView()),
+            about: AnyView(ScrollView { LeanAboutPopoverView().frame(maxWidth: .infinity) }),
             versionBadge: AnyView(LeanFooterUpdateBadge())
         )
     }
@@ -2474,7 +2460,7 @@ enum LeanSettingsWindow {
                 guard let page = note.object as? NavigationPage else { return nil }
                 switch page {
                 case .settings: return .page(.typing)
-                case .advanced: return .page(.advanced)
+                case .advanced: return .page(.typing)
                 case .about: return .page(.about)
                 }
             }
@@ -2497,7 +2483,7 @@ enum LeanSettingsWindow {
     static func snapshotShots() -> [SettingsSnapshot.Shot] {
         let content = content()
         let pages: [(String, SettingsPage)] = [
-            ("typing", .typing), ("snippets", .snippets), ("apps", .apps), ("advanced", .advanced), ("about", .about),
+            ("typing", .typing), ("snippets", .snippets), ("apps", .apps), ("about", .about),
         ]
         let shots = pages.map { name, page in
             SettingsSnapshot.Shot(name: "settings-\(name)",

@@ -21,18 +21,15 @@ public protocol TypingEngine: AnyObject {
     func resetContext()
     func setVietnamese(_ on: Bool)
     var isVietnamese: Bool { get }
-    /// Switching between Vietnamese and English by itself while typing (on by default).
-    func setAutoSwitch(_ on: Bool)
     /// Modern tone placement ("hoà") rather than classic ("hòa"); on by default.
     func setModernTone(_ on: Bool)
     /// The next key, when it is Return/Enter, may finish the word being typed as Space would. Off by default.
     func allowFixAtNextReturn()
-    /// Pure Telex: no automatic fix at all (no auto switch, no restore of a wrong spelling, no ⌫ repair of a doubled
-    /// key). Off by default; engines without such fixes ignore it.
-    func setPureTelex(_ on: Bool)
+    /// Spell check: a word that cannot be Vietnamese gets its raw keys back. On by default; engines without it ignore it.
+    func setSpellCheck(_ on: Bool)
 }
 
 public extension TypingEngine {
     func allowFixAtNextReturn() {}
-    func setPureTelex(_ on: Bool) {}
+    func setSpellCheck(_ on: Bool) {}
 }

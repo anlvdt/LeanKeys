@@ -2,7 +2,7 @@ import CryptoKit
 import Foundation
 import Security
 
-/// Where `PinnedWordBook` keeps "Từ giữ nguyên". `save` receives the plaintext; a store that writes to disk encrypts it.
+/// An encrypted store. Since 1.21 only used to erase the data the removed learners left behind (`LeftoverLearnedData`).
 public protocol LearnStore {
     func load() throws -> Data?
     func save(_ data: Data) throws

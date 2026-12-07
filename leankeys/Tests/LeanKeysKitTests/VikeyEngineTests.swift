@@ -71,10 +71,11 @@ final class VikeyEngineTests: XCTestCase {
 
     override func tearDown() {
         // Options are process-wide: put back the defaults for the next test.
-        engine?.setPureTelex(false)
-        engine?.setAutoSwitch(true)
+        // The shim's own defaults (auto switch and the double-key fix on), which the shim tests expect.
         engine?.setModernTone(true)
-        VikeyEngine.setDoubleKeyFix(true)
+        engine?.setSpellCheck(true)
+        lk_vikey_set_options(1, 1, 0)
+        lk_vikey_set_double_key_fix(1)
         // A router on the real engine installs its (memory-only) undo learner's fix filter: unregister it.
         lk_vikey_set_fix_filter(nil)
         engine?.setVietnamese(true)
@@ -82,41 +83,17 @@ final class VikeyEngineTests: XCTestCase {
         super.tearDown()
     }
 
-    /// Pure Telex: no auto switch and no restore of a wrong spelling, so every key is plain Telex.
-    func testPureTelexTypesKeysAsTelex() {
-        engine.setPureTelex(true)
+    /// Spell check off: plain Telex, every key is typed as Telex and the language never changes.
+    func testSpellCheckOffTypesKeysAsTelex() {
+        engine.setSpellCheck(false)
         XCTAssertEqual(Field(engine).type("test push user coss "), "tét púh uẻ cos ")
         XCTAssertTrue(engine.isVietnamese)
-        engine.setPureTelex(false)
+        // Spell check on: a word that cannot be Vietnamese gets its keys back; one that can ("tét") keeps its marks,
+        // as UniKey's spell check does.
+        engine.setSpellCheck(true)
         engine.setVietnamese(true)
         engine.resetContext()
-        XCTAssertEqual(Field(engine).type("test "), "test ")
-    }
-
-    /// Requests made while pure are kept, not applied: they take effect once pure is off.
-    func testAutoSwitchRequestDuringPureTelexAppliesWhenPureEnds() {
-        engine.setAutoSwitch(false)
-        engine.setPureTelex(true)
-        engine.setAutoSwitch(true)
-        XCTAssertEqual(Field(engine).type("test push user coss "), "tét púh uẻ cos ")
-        XCTAssertTrue(engine.isVietnamese)
-        engine.setPureTelex(false)
-        engine.setVietnamese(true)
-        engine.resetContext()
-        // Auto switch (requested true while pure) is in effect: the English word turns the language off.
-        XCTAssertEqual(Field(engine).type("push "), "push ")
-        XCTAssertFalse(engine.isVietnamese)
-    }
-
-    /// Mirror: auto switch never requested, so the language stays Vietnamese after pure ends.
-    func testNoAutoSwitchRequestKeepsVietnameseAfterPureTelex() {
-        engine.setAutoSwitch(false)
-        engine.setPureTelex(true)
-        engine.setPureTelex(false)
-        engine.setVietnamese(true)
-        engine.resetContext()
-        _ = Field(engine).type("push ")
-        XCTAssertTrue(engine.isVietnamese)
+        XCTAssertEqual(Field(engine).type("push test "), "push tét ")
     }
 
     private func backspaceAfterDoubledKey() -> String {
@@ -127,23 +104,17 @@ final class VikeyEngineTests: XCTestCase {
         return f.backspace()
     }
 
-    func testDoubleKeyFixRequestsAcrossPureTelex() {
-        // Control: fix on (default) gives the word back.
-        XCTAssertEqual(backspaceAfterDoubledKey(), "học")
-        // Fix off: Vikey's own Backspace.
-        VikeyEngine.setDoubleKeyFix(false)
-        XCTAssertEqual(backspaceAfterDoubledKey(), "hoc")
-        // Pure on: off even though the request is true.
-        VikeyEngine.setDoubleKeyFix(true)
-        engine.setPureTelex(true)
-        XCTAssertNotEqual(backspaceAfterDoubledKey(), "học")
-        // Pure off: the request (true) is in effect.
-        engine.setPureTelex(false)
-        XCTAssertEqual(backspaceAfterDoubledKey(), "học")
-        // A false request made while pure is applied when pure ends.
-        engine.setPureTelex(true)
-        VikeyEngine.setDoubleKeyFix(false)
-        engine.setPureTelex(false)
+    /// LeanKeys turns Vikey's automatic fixes off whatever the shim defaulted to: an English word restores its keys
+    /// but never switches the language, and ⌫ after a doubled key is a plain Backspace.
+    func testSpellCheckLeavesAutoSwitchAndDoubleKeyFixOff() {
+        lk_vikey_set_options(1, 1, 0)
+        lk_vikey_set_double_key_fix(1)
+        XCTAssertEqual(backspaceAfterDoubledKey(), "học", "control: the shim's own fix is on")
+        engine.setSpellCheck(true)
+        engine.setVietnamese(true)
+        engine.resetContext()
+        XCTAssertEqual(Field(engine).type("push "), "push ")
+        XCTAssertTrue(engine.isVietnamese, "no automatic switch to English")
         XCTAssertEqual(backspaceAfterDoubledKey(), "hoc")
     }
 
@@ -155,29 +126,13 @@ final class VikeyEngineTests: XCTestCase {
         XCTAssertTrue(engine.isVietnamese)
     }
 
-    /// Ruling R25: an off that is not the user's (the echo of an automatic switch, a replay) keeps auto switch.
-    func testNonExplicitOffThroughRouterStillSwitchesBack() {
-        let suite = "VikeyEngineTests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defaults.set(true, forKey: LeanSettings.autoSwitchKey)
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let engine = self.engine!
-        let router = EngineRouter(defaults: defaults, makeVikey: { engine },
-                                  fixes: { .inMemory() })
-        router.setEnabled(false)
-        engine.resetContext()
-        XCTAssertEqual(Field(engine).type("vieejt "), "việt ")
-        XCTAssertTrue(engine.isVietnamese)
-    }
-
     /// Types `keys` through the router (Vikey) and applies each result as the macOS key handler does.
     private func typeThroughRouter(_ keys: String) -> String {
         let suite = "VikeyEngineTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
-        defaults.set(true, forKey: LeanSettings.autoSwitchKey)
         defer { defaults.removePersistentDomain(forName: suite) }
         let engine = self.engine!
-        let router = EngineRouter(defaults: defaults, makeVikey: { engine }, fixes: { .inMemory() },
+        let router = EngineRouter(defaults: defaults, makeVikey: { engine },
                                   frontmostBundleID: { "com.tinyspeck.slackmacgap" })
         router.setEnabled(false)
         engine.resetContext()
@@ -209,11 +164,9 @@ final class VikeyEngineTests: XCTestCase {
     func testExplicitOffThroughRouterStaysEnglish() {
         let suite = "VikeyEngineTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
-        defaults.set(true, forKey: LeanSettings.autoSwitchKey)
         defer { defaults.removePersistentDomain(forName: suite) }
         let engine = self.engine!
-        let router = EngineRouter(defaults: defaults, makeVikey: { engine },
-                                  fixes: { .inMemory() })
+        let router = EngineRouter(defaults: defaults, makeVikey: { engine })
         router.setEnabled(false, explicit: true)
         engine.resetContext()
         XCTAssertEqual(Field(engine).type("vieejt "), "vieejt ")

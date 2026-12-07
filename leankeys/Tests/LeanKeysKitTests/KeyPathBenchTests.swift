@@ -8,10 +8,10 @@ final class KeyPathBenchTests: XCTestCase {
         let engine = try XCTUnwrap(VikeyEngine())
         let initMS = Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6
         engine.setVietnamese(true)
-        engine.setPureTelex(true)
+        engine.setSpellCheck(false)
         engine.resetContext()
         defer {
-            engine.setPureTelex(false)
+            engine.setSpellCheck(true)
             engine.resetContext()
         }
         // "chaof banj " in macOS virtual key codes.

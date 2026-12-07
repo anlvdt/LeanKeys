@@ -44,4 +44,16 @@ public enum SettingsLayout {
     public static func advancedSettingsApply(advancedMode: Bool) -> Bool {
         advancedMode || !showsAdvancedModeToggle
     }
+
+    // Switches removed on 2026-12-07 (only what a professional input method needs). Gõ Nhanh's code that read them
+    // reads these fixed values instead, so a value stored by an older version no longer has any effect.
+
+    /// "Âm thanh khi chuyển Việt/Anh": never.
+    public static let playsSwitchSound = false
+    /// "Phím tắt phụ": none; the one switch shortcut is enough.
+    public static let hasSecondaryToggleShortcut = false
+    /// "Không theo dõi ô tìm kiếm Spotlight/Raycast": the panels are always watched, so typing there stays reliable.
+    public static let skipsPanelDetection = false
+    /// "Mở lại LeanKeys khi đóng Cài đặt": never.
+    public static let restartsOnSettingsClose = false
 }

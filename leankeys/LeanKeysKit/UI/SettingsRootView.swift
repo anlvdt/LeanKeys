@@ -2,17 +2,16 @@ import AppKit
 import Combine
 import SwiftUI
 
-/// The five toolbar tabs of LeanKeys' Preferences window, as in Rectangle, Maccy or Safari: everyday pages first,
-/// then Advanced and About, so nothing hides behind a footer button or a sheet.
+/// The four toolbar tabs of LeanKeys' Preferences window, as in Rectangle, Maccy or Safari. There is no Advanced page:
+/// every automatic fix and rarely used switch was removed on 2026-12-07, and the debug log sits on About.
 public enum SettingsPage: CaseIterable {
-    case typing, snippets, apps, advanced, about
+    case typing, snippets, apps, about
 
     public var title: String {
         switch self {
         case .typing: return "Gõ"
         case .snippets: return "Gõ tắt"
         case .apps: return "Ứng dụng"
-        case .advanced: return "Nâng cao"
         case .about: return "Giới thiệu"
         }
     }
@@ -22,7 +21,6 @@ public enum SettingsPage: CaseIterable {
         case .typing: return "keyboard"
         case .snippets: return "text.badge.plus"
         case .apps: return "square.grid.2x2"
-        case .advanced: return "gearshape.2"
         case .about: return "info.circle"
         }
     }
@@ -34,8 +32,7 @@ public enum SettingsPage: CaseIterable {
         case .typing: return 680
         case .snippets: return 470
         case .apps: return 500
-        case .advanced: return 600
-        case .about: return 470
+        case .about: return 520
         }
     }
 
@@ -45,8 +42,7 @@ public enum SettingsPage: CaseIterable {
     /// Maps legacy `NavigationPage` raw strings so existing callers land on a valid tab.
     public init?(legacyRawValue: String) {
         switch legacyRawValue {
-        case "Cài đặt": self = .typing
-        case "Nâng cao": self = .advanced
+        case "Cài đặt", "Nâng cao": self = .typing
         case "Giới thiệu": self = .about
         default: return nil
         }
@@ -65,17 +61,14 @@ public final class SettingsTabController: NSTabViewController {
         public let typing: AnyView
         public let snippets: AnyView
         public let apps: AnyView
-        public let advanced: AnyView
         public let about: AnyView
         public let versionBadge: AnyView
 
         public init(typing: AnyView, snippets: AnyView, apps: AnyView,
-                    advanced: AnyView,
                     about: AnyView, versionBadge: AnyView) {
             self.typing = typing
             self.snippets = snippets
             self.apps = apps
-            self.advanced = advanced
             self.about = about
             self.versionBadge = versionBadge
         }
@@ -85,7 +78,6 @@ public final class SettingsTabController: NSTabViewController {
             case .typing: return typing
             case .snippets: return snippets
             case .apps: return apps
-            case .advanced: return advanced
             case .about: return about
             }
         }

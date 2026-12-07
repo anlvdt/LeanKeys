@@ -1,7 +1,7 @@
 import XCTest
 @testable import LeanKeysKit
 
-/// The removed name learner's file and its key files are deleted at launch: the card that could erase them is gone.
+/// Files and switches of removed features are deleted at launch: the cards that could erase them are gone.
 final class LeftoverLearnedDataTests: XCTestCase {
     private var dir: URL!
 
@@ -22,7 +22,7 @@ final class LeftoverLearnedDataTests: XCTestCase {
         let hmac = KeychainEncryptedFileStore.keyURL(for: url, account: "hmac-sha256")
         XCTAssertTrue(exists(url) && exists(aes) && exists(hmac))
 
-        XCTAssertTrue(LeftoverLearnedData.removeNames(at: url))
+        XCTAssertTrue(LeftoverLearnedData.removeStore(at: url, keychainService: "io.github.anlvdt.leankeys.names"))
 
         XCTAssertFalse(exists(url))
         XCTAssertFalse(exists(aes))
@@ -30,12 +30,28 @@ final class LeftoverLearnedDataTests: XCTestCase {
     }
 
     func testNothingToRemoveIsFine() {
-        XCTAssertTrue(LeftoverLearnedData.removeNames(at: dir.appendingPathComponent("LeanKeys/learned-names.bin")))
+        XCTAssertTrue(LeftoverLearnedData.removeStore(at: dir.appendingPathComponent("LeanKeys/undo-rules.bin"),
+                                                         keychainService: "io.github.anlvdt.leankeys.undo"))
     }
 
     func testTheAppPathIsTheOldLearnersFile() {
         XCTAssertEqual(LeftoverLearnedData.namesURL.path,
                        FileManager.default.homeDirectoryForCurrentUser.path
                            + "/Library/Application Support/LeanKeys/learned-names.bin")
+    }
+
+    func testThePinnedWordsPathIsTheOldStore() {
+        XCTAssertEqual(LeftoverLearnedData.pinnedWordsURL.path,
+                       FileManager.default.homeDirectoryForCurrentUser.path
+                           + "/Library/Application Support/LeanKeys/undo-rules.bin")
+    }
+
+    func testRemovedSwitchesAreForgottenButSpellCheckIsKept() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "leftover-\(UUID().uuidString)"))
+        for key in LeftoverLearnedData.removedSettingKeys { defaults.set(true, forKey: key) }
+        defaults.set(false, forKey: LeanSettings.spellCheckKey)
+        LeftoverLearnedData.forgetRemovedSettings(in: defaults)
+        for key in LeftoverLearnedData.removedSettingKeys { XCTAssertNil(defaults.object(forKey: key), key) }
+        XCTAssertFalse(LeanSettings(defaults: defaults).spellCheck)
     }
 }

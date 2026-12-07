@@ -25,29 +25,6 @@ final class UISnapshotTests: XCTestCase {
         }
     }
 
-    /// The "Tự động" card (master switch, auto switch, double-key fix), memory-only model.
-    @MainActor
-    func testRenderAutoFixImages() throws {
-        try XCTSkipUnless(
-            ProcessInfo.processInfo.environment["LEANKEYS_SNAPSHOTS"] == "1",
-            "Set LEANKEYS_SNAPSHOTS=1 to write review images to docs/ui/"
-        )
-        let outDir = Self.outDir()
-        try FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
-        for (label, name) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
-            let appearance = try XCTUnwrap(NSAppearance(named: name))
-            let card = Form {
-                AutoFixSection(model: .inMemory(), autoFix: .constant(true), autoSwitch: .constant(false))
-            }
-            .formStyle(.grouped)
-            .frame(height: 260)
-            let url = outDir.appendingPathComponent("settings-auto-fix-\(label).png")
-            try? FileManager.default.removeItem(at: url)
-            try Self.render(card, width: 500, height: 260, appearance: appearance, to: url)
-            XCTAssertTrue(FileManager.default.fileExists(atPath: url.path), "\(url.lastPathComponent) was not written")
-        }
-    }
-
     /// docs/ui/: this file is leankeys/Tests/LeanKeysKitTests/UISnapshotTests.swift, so four levels up is the repo root.
     private static func outDir() -> URL {
         URL(fileURLWithPath: #filePath)

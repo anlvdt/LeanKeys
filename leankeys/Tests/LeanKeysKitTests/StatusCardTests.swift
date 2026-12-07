@@ -3,36 +3,21 @@ import XCTest
 
 final class StatusCardTests: XCTestCase {
     func testLanguageTitle() {
-        XCTAssertEqual(StatusSnapshot(vietnamese: true, autoSwitchApplies: false, autoSwitchOn: false, blocked: false, blockingApp: nil).languageTitle, "Tiếng Việt")
-        XCTAssertEqual(StatusSnapshot(vietnamese: false, autoSwitchApplies: false, autoSwitchOn: false, blocked: false, blockingApp: nil).languageTitle, "English")
+        XCTAssertEqual(StatusSnapshot(vietnamese: true, blocked: false, blockingApp: nil).languageTitle, "Tiếng Việt")
+        XCTAssertEqual(StatusSnapshot(vietnamese: false, blocked: false, blockingApp: nil).languageTitle, "English")
     }
 
-    func testAutoSwitchLine() {
-        XCTAssertEqual(StatusSnapshot(vietnamese: true, autoSwitchApplies: true, autoSwitchOn: true, blocked: false, blockingApp: nil).autoSwitchLine, "Tự chuyển Việt/Anh: Bật")
-        XCTAssertEqual(StatusSnapshot(vietnamese: true, autoSwitchApplies: true, autoSwitchOn: false, blocked: false, blockingApp: nil).autoSwitchLine, "Tự chuyển Việt/Anh: Tạm dừng")
-        XCTAssertNil(StatusSnapshot(vietnamese: true, autoSwitchApplies: false, autoSwitchOn: true, blocked: false, blockingApp: nil).autoSwitchLine)
-    }
-
-    func testAutoFixOffLine() {
-        // The master switch "Tự sửa khi gõ" wins over both Bật and Tạm dừng.
-        let off = StatusSnapshot(vietnamese: true, autoSwitchApplies: true, autoSwitchOn: true, blocked: false, blockingApp: nil, autoFix: false)
-        XCTAssertEqual(off.autoSwitchLine, "Tự chuyển Việt/Anh: Tắt")
-        XCTAssertTrue(off.autoSwitchHelp.contains("Tự sửa khi gõ"))
-        let offPaused = StatusSnapshot(vietnamese: false, autoSwitchApplies: true, autoSwitchOn: false, blocked: false, blockingApp: nil, autoFix: false)
-        XCTAssertEqual(offPaused.autoSwitchLine, "Tự chuyển Việt/Anh: Tắt")
-        XCTAssertNil(StatusSnapshot(vietnamese: true, autoSwitchApplies: false, autoSwitchOn: false, blocked: false, blockingApp: nil, autoFix: false).autoSwitchLine)
-        // On by default: existing callers are unchanged.
-        XCTAssertEqual(StatusSnapshot(vietnamese: true, autoSwitchApplies: true, autoSwitchOn: true, blocked: false, blockingApp: nil).autoSwitchLine, "Tự chuyển Việt/Anh: Bật")
-    }
-
-    func testSubSwitchNoteWhenAutoFixOff() {
-        XCTAssertEqual(AutoFixSection.autoFixOffNote, "Đang tắt bởi Tự sửa khi gõ")
+    /// No automatic switching any more: the card shows the language and, when blocked, the warning. Nothing else.
+    func testCardHasNoAutoSwitchLine() {
+        let snapshot = StatusSnapshot(vietnamese: true, blocked: false, blockingApp: nil)
+        XCTAssertNil(snapshot.warningLine)
+        XCTAssertEqual(snapshot.languageTitle, "Tiếng Việt")
     }
 
     func testWarningLine() {
-        XCTAssertEqual(StatusSnapshot(vietnamese: true, autoSwitchApplies: false, autoSwitchOn: false, blocked: true, blockingApp: "1Password").warningLine, "⚠︎ 1Password đang chặn gõ tiếng Việt")
-        XCTAssertEqual(StatusSnapshot(vietnamese: true, autoSwitchApplies: false, autoSwitchOn: false, blocked: true, blockingApp: nil).warningLine, "⚠︎ Một ứng dụng đang chặn gõ tiếng Việt")
-        XCTAssertNil(StatusSnapshot(vietnamese: true, autoSwitchApplies: false, autoSwitchOn: false, blocked: false, blockingApp: "1Password").warningLine)
+        XCTAssertEqual(StatusSnapshot(vietnamese: true, blocked: true, blockingApp: "1Password").warningLine, "⚠︎ 1Password đang chặn gõ tiếng Việt")
+        XCTAssertEqual(StatusSnapshot(vietnamese: true, blocked: true, blockingApp: nil).warningLine, "⚠︎ Một ứng dụng đang chặn gõ tiếng Việt")
+        XCTAssertNil(StatusSnapshot(vietnamese: true, blocked: false, blockingApp: "1Password").warningLine)
     }
 
     func testWarningLineDisplayDropsGlyphOnlyForRender() {
@@ -46,13 +31,6 @@ final class StatusCardTests: XCTestCase {
         XCTAssertEqual(WarningLine.accessibilityText(for: "⚠︎ 1Password đang chặn gõ tiếng Việt"),
                        "Cảnh báo: 1Password đang chặn gõ tiếng Việt")
         XCTAssertTrue(StatusSnapshot.warningHelp.contains("Rời ô đó"))
-    }
-
-    func testAutoSwitchHelpSaysHowToResume() {
-        let on = StatusSnapshot(vietnamese: true, autoSwitchApplies: true, autoSwitchOn: true, blocked: false, blockingApp: nil)
-        let paused = StatusSnapshot(vietnamese: false, autoSwitchApplies: true, autoSwitchOn: false, blocked: false, blockingApp: nil)
-        XCTAssertEqual(on.autoSwitchHelp, "LeanKeys tự chuyển Việt/Anh theo từ bạn gõ.")
-        XCTAssertTrue(paused.autoSwitchHelp.contains("Chọn Tiếng Việt để bật lại"))
     }
 
     func testStatusItemAccessibilityLabel() {

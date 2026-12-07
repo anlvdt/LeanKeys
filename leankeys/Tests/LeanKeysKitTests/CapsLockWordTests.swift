@@ -23,7 +23,7 @@ final class CapsLockWordTests: XCTestCase {
     /// field's text.
     private func type(_ keys: String, capsLock: Bool, thenBackspaces: Int = 0) -> String {
         guard let engine = VikeyEngine() else { XCTFail("no engine"); return "" }
-        engine.setAutoSwitch(true)
+        lk_vikey_set_options(1, 1, 0) // the shim's own default: auto switch on
         engine.setVietnamese(true)
         engine.resetContext()
         var text: [Character] = []

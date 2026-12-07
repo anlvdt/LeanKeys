@@ -56,3 +56,5 @@ FILE	platforms/macos/Assets.xcassets/AppLogo.imageset/AppLogo@2x.png
 # Sponsor and affiliate content of Gõ Nhanh's author was removed (2026-12-05, dd7f7ff); LeanKeys shows its own README at .github/README.md.
 FILE	README.md
 FILE	CONTRIBUTORS.md
+# The secondary switch shortcut was removed (2026-12-07): activeSecondaryToggle() reads SettingsLayout.hasSecondaryToggleShortcut first.
+settings-engine	platforms/macos/AppMetadata.swift

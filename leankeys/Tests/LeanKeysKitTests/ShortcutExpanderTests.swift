@@ -12,7 +12,6 @@ private final class PassEngine: TypingEngine {
     }
     func resetContext() { resetCalls += 1 }
     func setVietnamese(_ on: Bool) { isVietnamese = on }
-    func setAutoSwitch(_ on: Bool) {}
     func setModernTone(_ on: Bool) {}
 }
 
@@ -62,8 +61,7 @@ final class ShortcutExpanderTests: XCTestCase {
         super.tearDown()
     }
 
-    private func makeRouter(stored: EngineKind? = nil) -> EngineRouter {
-        if let stored { defaults.set(stored.rawValue, forKey: "LeanKeys.engine") }
+    private func makeRouter() -> EngineRouter {
         let router = EngineRouter(defaults: defaults, makeVikey: { [unowned self] in self.engine })
         router.setShortcuts([("vn", "Việt Nam"), ("ko", "không")])
         return router
@@ -168,19 +166,12 @@ final class ShortcutExpanderTests: XCTestCase {
     }
 
     func testNoDoubleExpansionOnGoNhanh() {
-        // Gõ Nhanh's own engine expands shortcuts; the router must leave the key to it.
-        let router = makeRouter(stored: .gonhanh)
-        XCTAssertEqual(router.active, .gonhanh)
-        for key: UInt16 in [9, 45] { router.observeGoNhanh(keyCode: key, shift: false, caps: false, result: nil) }
-        XCTAssertEqual(router.mirror.currentWord, "vn")
-        XCTAssertTrue(isPass(router.intercept(keyCode: Key.space, caps: false, ctrl: false, shift: false)))
-
-        // VNI forces Gõ Nhanh too.
+        // Under VNI Gõ Nhanh types and expands shortcuts itself; the router must leave the key to it.
         let vni = makeRouter()
-        vni.selected = .vikey
         vni.setMethod(1)
         XCTAssertEqual(vni.active, .gonhanh)
         for key: UInt16 in [9, 45] { vni.observeGoNhanh(keyCode: key, shift: false, caps: false, result: nil) }
+        XCTAssertEqual(vni.mirror.currentWord, "vn")
         XCTAssertTrue(isPass(vni.intercept(keyCode: Key.space, caps: false, ctrl: false, shift: false)))
     }
 

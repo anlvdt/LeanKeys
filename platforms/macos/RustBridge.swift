@@ -830,15 +830,14 @@ class RustBridge {
     /// Set whether to enable English auto-restore (experimental)
     /// When enabled, automatically restores English words that were transformed
     static func setEnglishAutoRestore(_ enabled: Bool) {
-        let effective = enabled && EngineRouter.shared.autoFix // LEANKEYS-HOOK: auto-fix
+        let effective = EngineRouter.shared.spellCheck // LEANKEYS-HOOK: auto-fix (Kiểm tra chính tả drives it under VNI; the old switch is gone)
         rustLock.withLock { ime_english_auto_restore(effective) } // LEANKEYS-HOOK: auto-fix
-        EngineRouter.shared.setEnglishAutoRestore(effective) // LEANKEYS-HOOK: engine-dispatch
     }
 
     /// Set whether to enable auto-capitalize after sentence-ending punctuation
     /// When enabled, capitalizes first letter after . ! ? Enter
     static func setAutoCapitalize(_ enabled: Bool) {
-        let effective = enabled && EngineRouter.shared.autoFix // LEANKEYS-HOOK: auto-fix
+        let effective = false // LEANKEYS-HOOK: auto-fix (auto-capitalisation was removed on 2026-12-06)
         rustLock.withLock { ime_auto_capitalize(effective) } // LEANKEYS-HOOK: auto-fix
         EngineRouter.shared.setAutoCapitalize(effective) // LEANKEYS-HOOK: engine-dispatch
     }
@@ -846,8 +845,7 @@ class RustBridge {
     /// Set whether to allow foreign consonants (z, w, j, f) as valid initials
     /// When enabled, these letters are accepted as Vietnamese consonants for loanwords
     static func setAllowForeignConsonants(_ enabled: Bool) {
-        rustLock.withLock { ime_allow_foreign_consonants(enabled) } // LEANKEYS-HOOK: engine-dispatch
-        EngineRouter.shared.setAllowForeignConsonants(enabled) // LEANKEYS-HOOK: engine-dispatch
+        rustLock.withLock { ime_allow_foreign_consonants(false) } // LEANKEYS-HOOK: engine-dispatch (removed 2026-12-07: z, w, j, f are never initials)
         Log.info("Allow foreign consonants: \(enabled)")
     }
 
@@ -2305,7 +2303,7 @@ class PerAppModeManager {
     /// Called by FocusChangeObserver when a special panel app (Spotlight, Raycast) becomes active.
     /// This is event-driven and happens BEFORE any keystroke, fixing the race condition.
     func handleSpecialPanelAppActivated(_ bundleId: String) {
-        guard !(SettingsLayout.advancedSettingsApply(advancedMode: AppState.shared.advancedMode) && AppState.shared.disablePanelDetection) else { return } // LEANKEYS-HOOK: copy (copy audit I2)
+        guard !(SettingsLayout.advancedSettingsApply(advancedMode: AppState.shared.advancedMode) && SettingsLayout.skipsPanelDetection) else { return } // LEANKEYS-HOOK: copy (copy audit I2; the switch was removed on 2026-12-07)
         spotlightChecked = true // Mark as checked (AXObserver detected it)
         handleAppSwitch(bundleId)
     }

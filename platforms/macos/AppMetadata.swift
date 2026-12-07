@@ -236,6 +236,7 @@ struct KeyboardShortcut: Codable, Equatable {
     /// Secondary toggle shortcut, or nil when the user has not enabled it.
     /// Lets an external keyboard without an fn key still toggle the engine (issue #416).
     static func activeSecondaryToggle() -> KeyboardShortcut? {
+        guard SettingsLayout.hasSecondaryToggleShortcut else { return nil } // LEANKEYS-HOOK: settings-engine (removed 2026-12-07)
         guard UserDefaults.standard.bool(forKey: SettingsKey.secondaryToggleShortcutEnabled) else { return nil }
         return loadSecondaryToggle()
     }

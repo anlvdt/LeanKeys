@@ -14,7 +14,6 @@ private final class ScriptedEngine: TypingEngine {
     }
     func resetContext() {}
     func setVietnamese(_ on: Bool) { isVietnamese = on }
-    func setAutoSwitch(_ on: Bool) {}
     func setModernTone(_ on: Bool) {}
 }
 
@@ -120,7 +119,7 @@ final class TextMirrorTests: XCTestCase {
         defaults.removePersistentDomain(forName: suite)
         addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
         let router = EngineRouter(defaults: defaults, makeVikey: { ScriptedEngine() })
-        router.selected = engine
+        if engine == .gonhanh { router.setMethod(1) } // Gõ Nhanh types only under VNI
         return router
     }
 
@@ -173,7 +172,7 @@ final class TextMirrorTests: XCTestCase {
             let defaults = UserDefaults(suiteName: suite)!
             addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
             let router = EngineRouter(defaults: defaults, makeVikey: { vikey })
-            router.selected = engine
+            if engine == .gonhanh { router.setMethod(1) }
             // "Vieejt Nam." in Telex: e, e → ê (edit), j → ệ (edit), Space, Shift+n, a, m, "." passes through.
             typealias Step = (code: UInt16, shift: Bool, edit: (Int, [Character], Bool)?)
             let steps: [Step] = [

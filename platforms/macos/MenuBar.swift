@@ -745,7 +745,7 @@ class MenuBarController: NSObject, NSWindowDelegate {
         // Restart app to reclaim memory if enabled
         // Use deferred restart: if app is quitting, applicationWillTerminate
         // will cancel this before it runs
-        guard SettingsLayout.advancedSettingsApply(advancedMode: AppState.shared.advancedMode), // LEANKEYS-HOOK: settings-engine (copy audit I2)
+        guard SettingsLayout.restartsOnSettingsClose, // LEANKEYS-HOOK: settings-engine (the switch was removed on 2026-12-07)
               AppState.shared.restartOnClose else { return }
         let path = Bundle.main.bundleURL.path
         let work = DispatchWorkItem { [weak self] in

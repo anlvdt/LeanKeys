@@ -12,8 +12,6 @@ struct AdvancedSettingsView: View {
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 20) {
-                EngineSettingsSection(onEngineChanged: { RustBridge.clearBuffer() }) // LEANKEYS-HOOK: settings-engine (first, spec §14.3)
-                AutoFixSection(model: .shared, autoFixOff: !appState.autoFix) // LEANKEYS-HOOK: auto-fix
                 TerminalVietnameseSection(onChange: { clearDetectionCache() }) // LEANKEYS-HOOK: settings-engine (terminal Vietnamese card)
                 RemoteVietnameseSection(onChange: { clearDetectionCache() }) // LEANKEYS-HOOK: settings-engine (remote Vietnamese card)
                 perAppSection // LEANKEYS-HOOK: copy (rare and technical sections last)
@@ -436,73 +434,4 @@ private struct LeanPerAppProfileRow: View {
     }
 }
 
-/// The "Nâng cao" tab: engine ("Cách gõ"), opt-in automation ("Tự động", master switch first), Gõ Nhanh-only options, and the
-/// technical switches with the debug log. Each group is a titled section of one grouped `Form`.
-struct LeanAdvancedSettingsView: View {
-    @ObservedObject var appState: AppState
-    @State private var logEnabled = DebugLog.isOnAfterExpiry()
-    @StateObject private var engine = EngineSettingsModel(onEngineChanged: { RustBridge.clearBuffer() })
-
-    var body: some View {
-        Form {
-                EngineSettingsSection(model: engine)
-                AutoFixSection(
-                    model: .shared,
-                    autoFix: $appState.autoFix,
-                    autoSwitch: engine.selected == .vikey ? $engine.autoSwitchEnabled : nil
-                )
-                if SettingsLayout.showsGoNhanhOnlySettings(active: EngineRouter.shared.active) {
-                    goNhanhOptionsSection
-                }
-                technicalSection
-            }
-            .formStyle(.grouped)
-    }
-
-    private var goNhanhOptionsSection: some View {
-        Section(header: Text("Gõ Nhanh").leanHeader()) {
-            LeanToggle(
-                "Cho phép phụ âm ngoại",
-                subtitle: "z, w, j, f làm phụ âm đầu",
-                isOn: $appState.allowForeignConsonants
-            )
-            if appState.currentMethod == .telex {
-                LeanToggle(
-                    "Tự khôi phục tiếng Anh",
-                    subtitle: appState.autoFix ? "Khôi phục từ tiếng Anh khi nhấn Space" : "Cần bật Tự sửa khi gõ ở trên",
-                    isOn: $appState.englishAutoRestore
-                )
-                .disabled(!appState.autoFix)
-            }
-        }
-    }
-
-    private var technicalSection: some View {
-        Section(header: Text("Kỹ thuật").leanHeader()) {
-            LeanToggle(
-                "Không theo dõi ô tìm kiếm Spotlight/Raycast",
-                subtitle: "Tiết kiệm CPU; gõ trong các ô đó có thể kém ổn định hơn",
-                isOn: $appState.disablePanelDetection
-            )
-            LeanToggle(
-                "Mở lại LeanKeys khi đóng Cài đặt",
-                subtitle: "Giải phóng bộ nhớ mà cửa sổ Cài đặt đã dùng",
-                isOn: $appState.restartOnClose
-            )
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Nhật ký gỡ lỗi")
-                    Text(DebugLog.settingsSubtitle).leanSecondary()
-                }
-                .help("Ghi cách xử lý phím vào ~/Library/Logs/LeanKeys/debug.log. " + DebugLog.settingsSubtitle + ".")
-                Spacer()
-                LogToggleButton(isEnabled: $logEnabled)
-                    .controlSize(.mini)
-            }
-            if logEnabled {
-                LogViewerSection()
-            }
-        }
-    }
-}
 // LEANKEYS-HOOK-END

@@ -1,25 +1,16 @@
 import AppKit
 import SwiftUI
 
-/// What the status card shows: the language LeanKeys is typing in right now, plus the two lines under it.
+/// What the status card shows: the language LeanKeys is typing in right now, plus a warning line when blocked.
 public struct StatusSnapshot: Equatable {
     public var vietnamese: Bool
-    /// True only while Vikey is the active engine: Gõ Nhanh has no automatic switching.
-    public var autoSwitchApplies: Bool
-    public var autoSwitchOn: Bool
-    /// The master switch "Tự sửa khi gõ"; off beats both Bật and Tạm dừng.
-    public var autoFix: Bool
     /// True while a Secure Input holder stops Vietnamese typing.
     public var blocked: Bool
     /// The app holding Secure Input; nil when it is not known.
     public var blockingApp: String?
 
-    public init(vietnamese: Bool, autoSwitchApplies: Bool, autoSwitchOn: Bool, blocked: Bool, blockingApp: String?,
-                autoFix: Bool = true) {
+    public init(vietnamese: Bool, blocked: Bool, blockingApp: String?) {
         self.vietnamese = vietnamese
-        self.autoSwitchApplies = autoSwitchApplies
-        self.autoSwitchOn = autoSwitchOn
-        self.autoFix = autoFix
         self.blocked = blocked
         self.blockingApp = blockingApp
     }
@@ -27,21 +18,6 @@ public struct StatusSnapshot: Equatable {
 
 public extension StatusSnapshot {
     var languageTitle: String { vietnamese ? "Tiếng Việt" : "English" }
-
-    /// nil when automatic switching does not apply.
-    var autoSwitchLine: String? {
-        guard autoSwitchApplies else { return nil }
-        guard autoFix else { return "Tự chuyển Việt/Anh: Tắt" }
-        return autoSwitchOn ? "Tự chuyển Việt/Anh: Bật" : "Tự chuyển Việt/Anh: Tạm dừng"
-    }
-
-    /// Tooltip of the auto-switch line: why it is paused and how to resume (`EngineRouter.setEnabled(explicit:)`).
-    var autoSwitchHelp: String {
-        if !autoFix { return "Công tắc chính Tự sửa khi gõ đang tắt nên LeanKeys không tự chuyển Việt/Anh. Bật lại ở Cài đặt › Nâng cao." }
-        return autoSwitchOn
-            ? "LeanKeys tự chuyển Việt/Anh theo từ bạn gõ."
-            : "Bạn đã tự chọn English nên LeanKeys tạm không tự chuyển. Chọn Tiếng Việt để bật lại."
-    }
 
     /// nil when nothing blocks Vietnamese typing.
     var warningLine: String? {
@@ -54,7 +30,7 @@ public extension StatusSnapshot {
     static let warningHelp = "Một ô mật khẩu đang bật Secure Input. Rời ô đó hoặc thoát ứng dụng đang giữ nó; LeanKeys sẽ tự gõ lại được."
 }
 
-/// Language title, then the auto-switch line, then the warning line in orange when present.
+/// Language title, then the warning line in orange when present.
 public struct StatusCard: View {
     private let snapshot: StatusSnapshot
 
@@ -66,14 +42,6 @@ public struct StatusCard: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(snapshot.languageTitle)
                 .font(.headline)
-            if let autoSwitchLine = snapshot.autoSwitchLine {
-                Text(autoSwitchLine)
-                    .font(.subheadline)
-                    .foregroundStyle(Color(NSColor.secondaryLabelColor))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .help(snapshot.autoSwitchHelp)
-            }
             if let warningLine = snapshot.warningLine {
                 WarningLine(warningLine, help: StatusSnapshot.warningHelp)
             }
