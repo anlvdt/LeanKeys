@@ -3,26 +3,36 @@ import CoreText
 import Foundation
 
 /// Template NSImages for LeanKeys' menu bar icon (`V`, `E`, a non-ABC layout's letter, and the Secure Input lock).
-/// One shape for every state, so the icon never changes width: Vietnamese on (`active`) is a filled key with the letter
-/// cut out, everything else is the same key as a thin outline. The fill tells the state at a glance; the letter says
-/// which. Letters are optically centred with CoreText ink bounds.
+/// One thin outlined key for every state, so the icon never changes width and is never a heavy block beside the
+/// system's thin menu bar glyphs: Vietnamese on (`active`) is the key at full strength with a heavy letter, everything
+/// else is the same key faded to `passiveAlpha`. Strength tells the state at a glance; the letter says which.
+/// The Secure Input lock stays at full strength so a blocked state never reads as "English".
+/// Letters are optically centred with CoreText ink bounds.
 public enum MenuBarStatusIcon {
     /// The image size, kept so the status item's width never shifts.
     public static let size = NSSize(width: 25, height: 18)
     /// The frame drawn inside `size`: 21 x 16 pt, a little taller than the battery glyph, so the key is easy to find
     /// and its letter reads at a glance (the menu bar is 24 pt tall).
     static let frameRect = NSRect(x: 2, y: 1, width: 21, height: 16)
-    static let strokeWidth: CGFloat = 1.4
+    static let strokeWidth: CGFloat = 1.0
+    /// Opacity of the key and its letter when Vietnamese typing is off.
+    static let passiveAlpha: CGFloat = 0.55
     static let cornerRadius: CGFloat = 3.8
 
-    /// `active`: Vietnamese typing is on, drawn filled with the letter cut out. Otherwise an outline with the letter.
+    /// `active`: Vietnamese typing is on, drawn at full strength with a heavy letter. Otherwise the same key, faded.
     public static func image(text: String, active: Bool) -> NSImage {
         let image = NSImage(size: size, flipped: false) { _ in
             if active {
-                drawFilledKey(cuttingOut: text)
-            } else {
+                drawFrame()
+                drawCenteredGlyph(text, font: glyphFont)
+            } else if let cg = NSGraphicsContext.current?.cgContext {
+                cg.saveGState()
+                cg.setAlpha(passiveAlpha)
+                cg.beginTransparencyLayer(auxiliaryInfo: nil)
                 drawFrame()
                 drawCenteredGlyph(text, font: outlineGlyphFont)
+                cg.endTransparencyLayer()
+                cg.restoreGState()
             }
             return true
         }
@@ -66,23 +76,11 @@ public enum MenuBarStatusIcon {
         outline.stroke()
     }
 
-    private static func drawFilledKey(cuttingOut text: String) {
-        guard let cg = NSGraphicsContext.current?.cgContext else { return }
-        cg.saveGState()
-        cg.beginTransparencyLayer(auxiliaryInfo: nil)
-        NSColor.black.setFill()
-        NSBezierPath(roundedRect: frameRect, xRadius: cornerRadius, yRadius: cornerRadius).fill()
-        cg.setBlendMode(.destinationOut)
-        drawCenteredGlyph(text, font: glyphFont)
-        cg.endTransparencyLayer()
-        cg.restoreGState()
-    }
-
-    /// SF Rounded heavy, its capitals about 62 % of the key's height: a large cut-out keeps the filled key from
-    /// reading as a heavy white block beside the system's thin menu bar glyphs.
+    /// SF Rounded heavy, its capitals about 62 % of the key's height, so the active letter reads at a glance inside
+    /// the thin frame.
     static let glyphFont = roundedFont(weight: .heavy)
-    /// The outline keys use the same size one weight lighter, so the letter does not crowd the thin frame.
-    static let outlineGlyphFont = roundedFont(weight: .bold)
+    /// The faded key uses the same size two weights lighter, so its letter looks quieter, not only paler.
+    static let outlineGlyphFont = roundedFont(weight: .semibold)
 
     private static func roundedFont(weight: NSFont.Weight) -> NSFont {
         let base = NSFont.systemFont(ofSize: 14, weight: weight)

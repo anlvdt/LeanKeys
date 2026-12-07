@@ -15,20 +15,21 @@ final class MenuBarStatusIconTests: XCTestCase {
         }
     }
 
-    /// Vietnamese on is a filled key, English and the lock are the same thin outline: the state reads by fill alone.
-    func testActiveIsFilledAndOtherStatesAreOutlines() throws {
-        let v = alphaCoverage(try render2x(MenuBarStatusIcon.image(text: "V", active: true)))
-        let e = alphaCoverage(try render2x(MenuBarStatusIcon.image(text: "E", active: false)))
-        let lock = alphaCoverage(try render2x(MenuBarStatusIcon.secureInputImage()))
+    /// Every state is the same thin outline, so no state is a heavy block beside the system's thin glyphs.
+    /// Vietnamese on and the Secure Input lock are drawn at full strength; English is the same key, faded.
+    func testEveryStateIsAThinOutlineAndPassiveIsFaded() throws {
+        let v = try render2x(MenuBarStatusIcon.image(text: "V", active: true))
+        let e = try render2x(MenuBarStatusIcon.image(text: "E", active: false))
+        let lock = try render2x(MenuBarStatusIcon.secureInputImage())
 
-        for outline in [e, lock] {
-            XCTAssertGreaterThan(outline, 0.15)
-            XCTAssertLessThan(outline, 0.45)
+        for rep in [v, e, lock] {
+            XCTAssertLessThan(alphaCoverage(rep), 0.40)
         }
-        XCTAssertGreaterThan(v, 0.5)
-        XCTAssertGreaterThan(v - e, 0.2)
+        XCTAssertGreaterThan(peakAlpha(v), 0.95)
+        XCTAssertGreaterThan(peakAlpha(lock), 0.95)
+        XCTAssertLessThan(peakAlpha(e), 0.7)
         XCTAssertNotEqual(
-            try render2x(MenuBarStatusIcon.image(text: "V", active: true)).tiffRepresentation,
+            v.tiffRepresentation,
             try render2x(MenuBarStatusIcon.image(text: "E", active: true)).tiffRepresentation
         )
     }
@@ -64,6 +65,16 @@ final class MenuBarStatusIconTests: XCTestCase {
         image.draw(in: NSRect(origin: .zero, size: MenuBarStatusIcon.size))
         NSGraphicsContext.restoreGraphicsState()
         return rep
+    }
+
+    private func peakAlpha(_ rep: NSBitmapImageRep) -> CGFloat {
+        var peak: CGFloat = 0
+        for y in 0..<rep.pixelsHigh {
+            for x in 0..<rep.pixelsWide {
+                peak = max(peak, rep.colorAt(x: x, y: y)?.alphaComponent ?? 0)
+            }
+        }
+        return peak
     }
 
     private func alphaCoverage(_ rep: NSBitmapImageRep) -> Double {
