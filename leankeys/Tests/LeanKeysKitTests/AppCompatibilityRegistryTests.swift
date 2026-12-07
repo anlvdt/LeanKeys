@@ -192,8 +192,12 @@ final class AppCompatibilityRegistryTests: XCTestCase {
         let chrome = AppCompatibilityRegistry.profile(bundleID: "com.google.Chrome", role: "AXTextArea")
         XCTAssertEqual(chrome.strategy, .emptyCharPrefix)
         XCTAssertEqual(chrome.name, "emptyChar:browser")
-        XCTAssertEqual([chrome.delays.0, chrome.delays.1, chrome.delays.2], [1000, 2000, 1000])
-        XCTAssertEqual(chrome.settle, 1000)
+        XCTAssertEqual([chrome.delays.0, chrome.delays.1, chrome.delays.2], [0, 0, 0])
+        XCTAssertEqual(chrome.settle, 0)
+        let edge = AppCompatibilityRegistry.profile(bundleID: "com.microsoft.edgemac", role: "AXTextArea")
+        XCTAssertEqual(edge.name, "emptyChar:browser")
+        XCTAssertEqual([edge.delays.0, edge.delays.1, edge.delays.2], [1000, 2000, 1000], "other Chromium browsers keep their waits")
+        XCTAssertEqual(edge.settle, 1000)
     }
 
     func testIsDiscordCachedBundleIDCheck() {

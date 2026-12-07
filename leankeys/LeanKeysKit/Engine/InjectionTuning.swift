@@ -130,6 +130,11 @@ public enum InjectionTuning {
     /// The tuning for detection `name` in app `bundleID`, or nil when either is not tuned.
     public static func tuning(for name: String?, bundleID: String?) -> Tuned? {
         guard let name, let bundleID else { return nil }
+        // Chrome measured with no waits (2026-12-07): webbench input/textarea/contenteditable/ProseMirror and the
+        // omnibox (40 typed sentences at 15 ms) gave the same output. Other Chromium browsers keep the tuned waits.
+        if name == "emptyChar:browser", bundleID == "com.google.Chrome" {
+            return Tuned(delays: (0, 0, 0), settle: 0, apps: [bundleID])
+        }
         if let t = tuned[name], t.apps.contains(bundleID) { return t }
         // Prefix/special rules from AppCompatibilityRegistry: JetBrains + Android Studio, Zed, GPU terminals under legacy "slow:code".
         if name == "slow:jb", AppCompatibilityRegistry.isJetBrains(bundleID) {

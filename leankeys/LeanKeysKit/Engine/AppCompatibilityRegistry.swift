@@ -334,6 +334,9 @@ public enum AppCompatibilityRegistry {
         }
 
         // 7. Chromium & other browsers — preserve empirically proven emptyCharPrefix.
+        if bundleID == "com.google.Chrome" { // measured with no waits, see InjectionTuning.tuning(for:bundleID:)
+            return AppInjectionProfile(strategy: .emptyCharPrefix, delays: (0, 0, 0), settle: 0, name: "emptyChar:browser")
+        }
         if chromiumBrowsers.contains(bundleID) {
             return AppInjectionProfile(strategy: .emptyCharPrefix, delays: (1000, 2000, 1000), settle: 1000, name: "emptyChar:browser")
         }
