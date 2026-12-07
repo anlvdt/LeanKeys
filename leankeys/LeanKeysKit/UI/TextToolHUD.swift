@@ -30,9 +30,12 @@ public enum TextToolRunner {
 enum TextToolHUD {
     private static var panel: NSPanel?
     private static var hideWork: DispatchWorkItem?
+    private static var generation: UInt64 = 0
 
     static func show(_ message: String, success: Bool) {
         let work = {
+            generation &+= 1
+            let currentGen = generation
             let panel = Self.panel ?? makePanel()
             Self.panel = panel
             guard let label = panel.contentView?.viewWithTag(1) as? NSTextField,
@@ -52,10 +55,13 @@ enum TextToolHUD {
                                  userInfo: [.announcement: message, .priority: NSAccessibilityPriorityLevel.high.rawValue])
             hideWork?.cancel()
             let hide = DispatchWorkItem {
+                guard Self.generation == currentGen else { return }
                 NSAnimationContext.runAnimationGroup({ ctx in
                     ctx.duration = 0.3
                     panel.animator().alphaValue = 0
-                }, completionHandler: { panel.orderOut(nil) })
+                }, completionHandler: {
+                    if Self.generation == currentGen { panel.orderOut(nil) }
+                })
             }
             hideWork = hide
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.6, execute: hide)

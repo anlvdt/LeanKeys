@@ -24,13 +24,23 @@ public final class LayoutKeyMapper {
         "com.apple.keylayout.USInternational-PC",
     ]
 
-    /// Standard US ANSI virtual keycodes for lowercase ASCII letters, digits, and Telex brackets.
+    /// Standard US ANSI virtual keycodes for lowercase ASCII letters, digits, and punctuation/brackets.
     public static let ansiKeyCodeByASCII: [Character: UInt16] = [
         "a": 0x00, "s": 0x01, "d": 0x02, "f": 0x03, "h": 0x04, "g": 0x05, "z": 0x06, "x": 0x07,
         "c": 0x08, "v": 0x09, "b": 0x0B, "q": 0x0C, "w": 0x0D, "e": 0x0E, "r": 0x0F, "y": 0x10,
-        "t": 0x11, "1": 0x12, "2": 0x13, "3": 0x14, "4": 0x15, "6": 0x16, "5": 0x17, "9": 0x19,
-        "7": 0x1A, "8": 0x1C, "0": 0x1D, "]": 0x1E, "o": 0x1F, "u": 0x20, "[": 0x21, "i": 0x22,
-        "p": 0x23, "l": 0x25, "j": 0x26, "k": 0x28, "n": 0x2D, "m": 0x2E,
+        "t": 0x11, "1": 0x12, "2": 0x13, "3": 0x14, "4": 0x15, "6": 0x16, "5": 0x17, "=": 0x18,
+        "9": 0x19, "7": 0x1A, "-": 0x1B, "8": 0x1C, "0": 0x1D, "]": 0x1E, "o": 0x1F, "u": 0x20,
+        "[": 0x21, "i": 0x22, "p": 0x23, "l": 0x25, "j": 0x26, "'": 0x27, "k": 0x28, ";": 0x29,
+        "\\": 0x2A, ",": 0x2B, "/": 0x2C, "n": 0x2D, "m": 0x2E, ".": 0x2F, "`": 0x32,
+    ]
+
+    /// US ANSI physical keycodes that produce letters (`a`-`z`) or Telex brackets (`[`, `]`).
+    /// If a non-QWERTY layout places punctuation on any of these physical positions (e.g. Dvorak `'`/` ,`/`.` on Q/W/E,
+    /// AZERTY `,` on M), it must be remapped to its US ANSI punctuation keycode so Telex doesn't treat it as a letter/bracket.
+    private static let usLetterAndBracketPhysicalKeys: Set<UInt16> = [
+        0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09,
+        0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11, 0x1E, 0x1F, 0x20,
+        0x21, 0x22, 0x23, 0x25, 0x26, 0x28, 0x2D, 0x2E,
     ]
 
     /// Physical ANSI alphanumeric/punctuation keycodes probed when building a layout table via `UCKeyTranslate`.
@@ -79,10 +89,11 @@ public final class LayoutKeyMapper {
         var table: [UInt16: UInt16] = [:]
         for physical in mappablePhysicalKeyCodes {
             guard let ch = unshiftedCharacter(physical),
-                  let ansi = ansiKeyCode(forLogicalCharacter: ch) else { continue }
-            // Only remap ASCII letters (a-z) so AZERTY/QWERTZ/Dvorak/Colemak letter positions align with Telex/VNI
-            // while preserving punctuation/number keycodes unless they produce a letter (e.g. AZERTY ';'→'m').
-            if ch.isASCII && ch.isLetter && ansi != physical {
+                  let ansi = ansiKeyCode(forLogicalCharacter: ch),
+                  ansi != physical else { continue }
+            // Remap all ASCII letters (a-z) plus any punctuation sitting on a US letter/bracket key position
+            // (so Dvorak W/E → ,/. or AZERTY M → , don't fire Telex w/e/m transforms).
+            if (ch.isASCII && ch.isLetter) || usLetterAndBracketPhysicalKeys.contains(physical) {
                 table[physical] = ansi
             }
         }
@@ -153,8 +164,9 @@ public final class LayoutKeyMapper {
         if let mapped = snap.physicalToANSI[keyCode] {
             return mapped
         }
-        // Fallback: inspect event's logical Unicode character if present and ASCII letter.
-        if let event, let ch = Self.logicalASCII(from: event), ch.isLetter,
+        // Fallback: inspect event's logical Unicode character if present and ASCII letter (or punctuation on a US letter/bracket key).
+        if let event, let ch = Self.logicalASCII(from: event),
+           (ch.isLetter || Self.usLetterAndBracketPhysicalKeys.contains(keyCode)),
            let ansi = Self.ansiKeyCode(forLogicalCharacter: ch) {
             return ansi
         }
@@ -168,11 +180,23 @@ public final class LayoutKeyMapper {
         if let mapped = snap.physicalToANSI[keyCode] {
             return mapped
         }
-        if let ch = logicalCharacter, ch.isASCII && ch.isLetter,
+        if let ch = logicalCharacter, ch.isASCII,
+           (ch.isLetter || Self.usLetterAndBracketPhysicalKeys.contains(keyCode)),
            let ansi = Self.ansiKeyCode(forLogicalCharacter: ch) {
             return ansi
         }
         return keyCode
+    }
+
+    /// Returns the physical virtual keycode that produces logical ASCII `char` (e.g. `"v"` for Cmd+V) under the active layout.
+    public func physicalKeyCode(forLogicalASCII char: Character) -> UInt16? {
+        guard let ansi = Self.ansiKeyCode(forLogicalCharacter: char) else { return nil }
+        let snap = lock.withLock { snapshot }
+        if snap.isUSQWERTY { return ansi }
+        if let physical = snap.physicalToANSI.first(where: { $0.value == ansi })?.key {
+            return physical
+        }
+        return ansi
     }
 
     private static func logicalASCII(from event: CGEvent) -> Character? {

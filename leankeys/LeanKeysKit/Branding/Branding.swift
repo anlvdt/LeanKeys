@@ -54,7 +54,7 @@ public enum LeanAcknowledgements {
                role: "nền tảng của LeanKeys: ứng dụng, giao diện và engine mặc định",
                repository: "https://github.com/khaphanspace/gonhanh.org", license: "BSD-3-Clause"),
         Credit(name: "Vikey", authors: "Tony Dinh",
-               role: "engine Vikey, tự chuyển Việt/Anh theo ngữ cảnh",
+               role: "engine Vikey, xử lý gõ Telex",
                repository: "https://github.com/tonyminibot/Vikey", license: "GPL-3.0"),
         Credit(name: "OpenKey", authors: "Mai Vũ Tuyên",
                role: "nguồn gốc engine của Vikey",

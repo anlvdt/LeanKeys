@@ -114,6 +114,11 @@ public final class SettingsTabController: NSTabViewController {
     @available(*, unavailable)
     required init?(coder _: NSCoder) { fatalError("init(coder:) is not used") }
 
+    deinit {
+        requestSubscription?.cancel()
+        documentObservers.forEach(NotificationCenter.default.removeObserver)
+    }
+
     /// A titled, closable window holding the controller, sized to the first tab. Its title is the selected tab's name;
     /// `title` names the window in the Window menu and Mission Control until a tab is chosen.
     public func makeWindow(title: String) -> NSWindow {

@@ -177,15 +177,22 @@ struct LogViewerSection: View {
         guard let handle = FileHandle(forReadingAtPath: path) else { return }
         defer { handle.closeFile() }
         // LEANKEYS-HOOK-BEGIN: debug-log
-        if lastFileSize == 0, size > 65_536 {
+        let truncatedStart = (lastFileSize == 0 && size > 65_536)
+        if truncatedStart {
             lastFileSize = size - 65_536
         }
         // LEANKEYS-HOOK-END
         handle.seek(toFileOffset: lastFileSize)
         let newData = handle.readDataToEndOfFile()
-        lastFileSize = size
-
-        guard let newContent = String(data: newData, encoding: .utf8), !newContent.isEmpty else { return }
+        // LEANKEYS-HOOK-BEGIN: debug-log
+        lastFileSize += UInt64(newData.count)
+        guard !newData.isEmpty else { return }
+        var newContent = String(decoding: newData, as: UTF8.self)
+        if truncatedStart, let firstNewline = newContent.firstIndex(of: "\n") {
+            newContent = String(newContent[newContent.index(after: firstNewline)...])
+        }
+        guard !newContent.isEmpty else { return }
+        // LEANKEYS-HOOK-END
         let newLines = newContent.components(separatedBy: "\n").filter { !$0.isEmpty }
         let combined = logLines + newLines
         let tail = Array(combined.suffix(80))

@@ -43,6 +43,19 @@ final class SettingsWindowSizingTests: XCTestCase {
             XCTAssertEqual(host?.sizingOptions, [], item.label)
         }
     }
+
+    func testControllerDeallocatesCleanly() {
+        let empty = AnyView(EmptyView())
+        let content = SettingsTabController.Content(
+            typing: empty, snippets: empty, apps: empty, about: empty, versionBadge: empty)
+        weak var weakController: SettingsTabController?
+        autoreleasepool {
+            let controller = SettingsTabController(content: content, requests: Empty().eraseToAnyPublisher())
+            weakController = controller
+            _ = controller.view
+        }
+        XCTAssertNil(weakController)
+    }
 }
 
 /// Each tab is as tall as its content, so a scroll bar only shows when the content is taller than the screen.

@@ -419,4 +419,46 @@ final class EngineRouterTests: XCTestCase {
         XCTAssertEqual(String(arrow.1), "→")
         XCTAssertTrue(arrow.2)
     }
+
+    func testSkipWShortcutKeepsWholeLeadingWWordRawAndBackspacesCleanly() {
+        let (router, _) = convertRouter()
+        router.setSkipWShortcut(true)
+        router.setShortcuts([("wc", "World Cup")])
+
+        // "work " (w=13, o=31, r=15, k=40, space=49): must not compose "ork" → "ỏk".
+        for k: UInt16 in [13, 31, 15, 40, 49] {
+            guard case .handled(let r) = router.intercept(keyCode: k, caps: false, ctrl: false, shift: false) else {
+                return XCTFail("expected handled")
+            }
+            XCTAssertNil(r, "key \(k) inside leading-w word must stay raw")
+        }
+
+        // Backspace out of leading 'w' then "aa" → "â" (a=0).
+        _ = router.intercept(keyCode: 13, caps: false, ctrl: false, shift: false) // w
+        _ = router.intercept(keyCode: 51, caps: false, ctrl: false, shift: false) // backspace
+        _ = router.intercept(keyCode: 0, caps: false, ctrl: false, shift: false)  // a
+        guard case .handled(let aa?) = router.intercept(keyCode: 0, caps: false, ctrl: false, shift: false) else {
+            return XCTFail("expected â after deleting leading w")
+        }
+        XCTAssertEqual(String(aa.1), "â")
+
+        // Mid-word 'w' ("tuw" -> "tư"): t=17, u=32, w=13.
+        router.clear()
+        _ = router.intercept(keyCode: 17, caps: false, ctrl: false, shift: false)
+        _ = router.intercept(keyCode: 32, caps: false, ctrl: false, shift: false)
+        guard case .handled(let uw?) = router.intercept(keyCode: 13, caps: false, ctrl: false, shift: false) else {
+            return XCTFail("expected thư/tư mid-word w")
+        }
+        XCTAssertEqual(String(uw.1), "ư")
+
+        // Shortcut starting with 'w' ("wc ") still expands at space.
+        router.clear()
+        _ = router.intercept(keyCode: 13, caps: false, ctrl: false, shift: false)
+        _ = router.intercept(keyCode: 8, caps: false, ctrl: false, shift: false)
+        guard case .handled(let sc?) = router.intercept(keyCode: 49, caps: false, ctrl: false, shift: false) else {
+            return XCTFail("expected shortcut expansion for wc")
+        }
+        XCTAssertEqual(sc.0, 2)
+        XCTAssertEqual(String(sc.1), "World Cup ")
+    }
 }

@@ -46,6 +46,24 @@ final class LeftoverLearnedDataTests: XCTestCase {
                            + "/Library/Application Support/LeanKeys/undo-rules.bin")
     }
 
+    func testTheLearnPathIsTheOldPhraseStore() {
+        XCTAssertEqual(LeftoverLearnedData.learnURL.path,
+                       FileManager.default.homeDirectoryForCurrentUser.path
+                           + "/Library/Application Support/LeanKeys/learn.bin")
+    }
+
+    func testEraseDeletesLegacyKeychainEntries() throws {
+        final class RecordingLegacy: LegacyKeyStore {
+            var deleted: [String] = []
+            func read(_ account: String) throws -> Data? { nil }
+            func delete(_ account: String) throws { deleted.append(account) }
+        }
+        let legacy = RecordingLegacy()
+        let store = KeychainEncryptedFileStore(url: dir.appendingPathComponent("LeanKeys/learn.bin"), legacy: legacy)
+        try store.erase()
+        XCTAssertEqual(Set(legacy.deleted), ["aes-gcm", "hmac-sha256"])
+    }
+
     func testRemovedSwitchesAreForgottenButSpellCheckIsKept() throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "leftover-\(UUID().uuidString)"))
         for key in LeftoverLearnedData.removedSettingKeys { defaults.set(true, forKey: key) }

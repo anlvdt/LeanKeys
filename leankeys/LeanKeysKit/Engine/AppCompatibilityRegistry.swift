@@ -327,7 +327,7 @@ public enum AppCompatibilityRegistry {
             case .charByChar:
                 return AppInjectionProfile(strategy: .charByChar, delays: (3000, 8000, 3000), settle: 5000, name: "char:prosemirror")
             case .selection:
-                return AppInjectionProfile(strategy: .selection, delays: (0, 0, 0), settle: 2000, name: "sel:prosemirror")
+                return AppInjectionProfile(strategy: .selection, delays: (0, 0, 0), settle: 0, name: "sel:prosemirror")
             case .emptyCharPrefix:
                 break // fall through to browser / app rule
             }

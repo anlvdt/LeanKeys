@@ -77,4 +77,25 @@ final class LayoutKeyMapperTests: XCTestCase {
         XCTAssertEqual(mapper.translateToUSANSI(keyCode: 0x27, logicalCharacter: "é"), 0x27)
         XCTAssertNil(LayoutKeyMapper.ansiKeyCode(forLogicalCharacter: "é"))
     }
+
+    func testNonQWERTYPunctuationOnLetterPositionsIsRemapped() {
+        // AZERTY: physical 'm' (0x2E) produces ','; physical ';' (0x29) produces 'm'.
+        let azertyTable = LayoutKeyMapper.buildTable { [0x2E: ",", 0x29: "m"][$0] }
+        let azerty = LayoutKeyMapper()
+        azerty.configure(inputSourceID: "com.apple.keylayout.French", table: azertyTable)
+        XCTAssertEqual(azerty.translateToUSANSI(keyCode: 0x2E), 0x2B, "AZERTY comma maps to ANSI comma, not Telex 'm'")
+        XCTAssertEqual(azerty.translateToUSANSI(keyCode: 0x29), 0x2E)
+
+        // Dvorak: physical 'q' (0x0C) → "'", 'w' (0x0D) → ',', 'e' (0x0E) → '.', '.' (0x2F) → 'v'.
+        let dvorakTable = LayoutKeyMapper.buildTable { [0x0C: "'", 0x0D: ",", 0x0E: ".", 0x2F: "v"][$0] }
+        let dvorak = LayoutKeyMapper()
+        dvorak.configure(inputSourceID: "com.apple.keylayout.Dvorak", table: dvorakTable)
+        XCTAssertEqual(dvorak.translateToUSANSI(keyCode: 0x0D), 0x2B, "Dvorak comma must not fire Telex 'w'")
+        XCTAssertEqual(dvorak.translateToUSANSI(keyCode: 0x0E), 0x2F, "Dvorak period must not fire Telex 'e'")
+        XCTAssertEqual(dvorak.translateToUSANSI(keyCode: 0x0C), 0x27, "Dvorak apostrophe maps to ANSI quote")
+        XCTAssertEqual(dvorak.physicalKeyCode(forLogicalASCII: "v"), 0x2F, "Cmd+V on Dvorak uses physical '.' key")
+
+        let us = LayoutKeyMapper()
+        XCTAssertEqual(us.physicalKeyCode(forLogicalASCII: "v"), 0x09)
+    }
 }

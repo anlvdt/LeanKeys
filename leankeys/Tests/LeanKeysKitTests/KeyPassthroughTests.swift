@@ -226,9 +226,12 @@ final class KeyPassthroughTests: XCTestCase {
     // MARK: Ruling R22: terminals type no Vietnamese at all
 
     func testTerminalsPassThroughEditorsDoNot() {
-        for id in CodeApps.terminals {
+        for id in AppCompatibilityRegistry.terminals {
             XCTAssertEqual(KeyPassthrough.reason(bundleID: id, focused: nil), "terminal", id)
         }
+        let optInDefaults = terminalDefaults(["com.raphaelamorim.rio", "com.termius-dmg.mac"])
+        XCTAssertNil(KeyPassthrough.reason(bundleID: "com.raphaelamorim.rio", focused: nil, defaults: optInDefaults))
+        XCTAssertNil(KeyPassthrough.reason(bundleID: "com.termius-dmg.mac", focused: nil, defaults: optInDefaults))
         for id in ["com.apple.Terminal", "com.googlecode.iterm2", "dev.warp.Warp-Stable", "com.mitchellh.ghostty",
                    "net.kovidgoyal.kitty", "com.github.wez.wezterm"] {
             XCTAssertEqual(KeyPassthrough.reason(bundleID: id, focused: nil), "terminal", id)

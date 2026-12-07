@@ -5,7 +5,9 @@ final class TerminalVietnameseSectionTests: XCTestCase {
     /// Only terminals installed on this Mac are listed, by display name.
     func testListsOnlyInstalledTerminals() {
         let installed = ["com.mitchellh.ghostty": URL(fileURLWithPath: "/Applications/Ghostty.app"),
-                         "com.apple.Terminal": URL(fileURLWithPath: "/System/Applications/Utilities/Terminal.app")]
+                         "com.apple.Terminal": URL(fileURLWithPath: "/System/Applications/Utilities/Terminal.app"),
+                         "com.raphaelamorim.rio": URL(fileURLWithPath: "/Applications/Rio.app"),
+                         "com.termius-dmg.mac": URL(fileURLWithPath: "/Applications/Termius.app")]
         let rows = TerminalVietnameseSection.installedTerminals(appURL: { installed[$0] })
         XCTAssertEqual(Set(rows.map(\.bundleID)), Set(installed.keys))
         XCTAssertEqual(rows.map(\.name), rows.map(\.name).sorted(), "sorted by name")

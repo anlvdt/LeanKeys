@@ -26,8 +26,33 @@ public final class ConverterWindowController: NSObject, NSWindowDelegate {
         if !files.isEmpty { model.add(files); model.mode = .files }
         // A menu-bar app needs to become a regular app for its window to take keyboard focus.
         NSApp.setActivationPolicy(.regular)
+        ensureMainMenu()
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
+    }
+
+    private func ensureMainMenu() {
+        guard NSApp.mainMenu == nil else { return }
+        let mainMenu = NSMenu()
+        let appMenu = NSMenu(title: "LeanKeys")
+        let appItem = NSMenuItem(title: "LeanKeys", action: nil, keyEquivalent: "")
+        appItem.submenu = appMenu
+        appMenu.addItem(NSMenuItem(title: "Đóng cửa sổ", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"))
+        appMenu.addItem(NSMenuItem(title: "Thoát LeanKeys", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        mainMenu.addItem(appItem)
+
+        let editMenu = NSMenu(title: "Sửa")
+        let editItem = NSMenuItem(title: "Sửa", action: nil, keyEquivalent: "")
+        editItem.submenu = editMenu
+        editMenu.addItem(NSMenuItem(title: "Hoàn tác", action: Selector(("undo:")), keyEquivalent: "z"))
+        editMenu.addItem(NSMenuItem(title: "Làm lại", action: Selector(("redo:")), keyEquivalent: "Z"))
+        editMenu.addItem(.separator())
+        editMenu.addItem(NSMenuItem(title: "Cắt", action: #selector(NSText.cut(_:)), keyEquivalent: "x"))
+        editMenu.addItem(NSMenuItem(title: "Sao chép", action: #selector(NSText.copy(_:)), keyEquivalent: "c"))
+        editMenu.addItem(NSMenuItem(title: "Dán", action: #selector(NSText.paste(_:)), keyEquivalent: "v"))
+        editMenu.addItem(NSMenuItem(title: "Chọn tất cả", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"))
+        mainMenu.addItem(editItem)
+        NSApp.mainMenu = mainMenu
     }
 
     public func windowWillClose(_ notification: Notification) {
@@ -63,7 +88,8 @@ final class ConverterModel: ObservableObject {
     /// Only the newest text conversion runs: a queued one that a later edit replaced is skipped before the work,
     /// so pasting a large text and typing on does not pile up full conversions (audit 2026-12-07).
     private let requests = LatestRequest()
-    private let queue = DispatchQueue(label: "LeanKeys.converter", qos: .userInitiated)
+    private let textQueue = DispatchQueue(label: "LeanKeys.converter.text", qos: .userInitiated)
+    private let fileQueue = DispatchQueue(label: "LeanKeys.converter.files", qos: .userInitiated)
 
     var conversion: VietnameseConversion { VietnameseConversion(source: source, target: target, caseTool: caseTool) }
 
@@ -74,7 +100,7 @@ final class ConverterModel: ObservableObject {
         let text = input
         let conversion = conversion
         guard !text.isEmpty else { output = ""; status = ""; return }
-        queue.async { [requests] in
+        textQueue.async { [requests] in
             guard requests.isLatest(gen) else { return }
             let result = conversion.convert(text)
             var status: String
@@ -149,9 +175,9 @@ final class ConverterModel: ObservableObject {
         guard !pending.isEmpty else { return }
         converting = true
         for i in pending { files[i].state = .working }
-        let items = pending.map { ($0, files[$0].url) }
-        queue.async {
-            for (index, url) in items {
+        let items = pending.map { (files[$0].id, files[$0].url) }
+        fileQueue.async {
+            for (id, url) in items {
                 let state: FileItem.State
                 do {
                     state = .done(try DocumentConverter.convert(url, with: conversion, outputFolder: folder))
@@ -159,10 +185,16 @@ final class ConverterModel: ObservableObject {
                     state = .failed(error.localizedDescription)
                 }
                 DispatchQueue.main.async {
-                    if index < self.files.count, self.files[index].url == url { self.files[index].state = state }
+                    self.applyFileResult(id: id, state: state)
                 }
             }
             DispatchQueue.main.async { self.converting = false }
+        }
+    }
+
+    func applyFileResult(id: UUID, state: FileItem.State) {
+        if let idx = files.firstIndex(where: { $0.id == id }) {
+            files[idx].state = state
         }
     }
 
@@ -283,7 +315,10 @@ struct ConverterView: View {
                 } else {
                     List {
                         ForEach(model.files) { item in fileRow(item) }
-                            .onDelete { model.files.remove(atOffsets: $0) }
+                            .onDelete { offsets in
+                                guard !model.converting else { return }
+                                model.files.remove(atOffsets: offsets)
+                            }
                     }
                     .padding(4)
                 }

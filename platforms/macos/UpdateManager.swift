@@ -275,9 +275,10 @@ extension UpdateManager: URLSessionDownloadDelegate {
         }
         // LEANKEYS-HOOK-END
         let cachesURL = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first!
-        let destinationURL = cachesURL.appendingPathComponent("GoNhanh-update.dmg")
+        let destinationURL = SafeInstaller.updateFileURL(in: cachesURL) // LEANKEYS-HOOK: branding
 
         do {
+            _ = try SafeInstaller.prepareUpdateDirectory(in: cachesURL) // LEANKEYS-HOOK: branding
             try? FileManager.default.removeItem(at: destinationURL)
             try FileManager.default.moveItem(at: location, to: destinationURL)
             finishDownload(to: destinationURL)

@@ -47,6 +47,9 @@ public final class EngineRouter {
     private var _bracketShortcut = true
     private var _freeTone = false
     private var _autoCapitalizeSetting = false
+    /// When `_skipWShortcut` is on and a word starts with raw `w`, keep passing subsequent keys of that word
+    /// through untouched until a word break/backspace-to-empty/reset so Vikey doesn't compose `ork` into `ỏk`.
+    private var skippingLeadingWWord = false
 
     public var skipWShortcut: Bool { lock.withLock { _skipWShortcut } }
     public var bracketShortcut: Bool { lock.withLock { _bracketShortcut } }
@@ -125,6 +128,7 @@ public final class EngineRouter {
 
             // A Cmd/Ctrl chord is a shortcut, not typing: the word ends and the key goes through untouched.
             if ctrl {
+                skippingLeadingWWord = false
                 vikey.resetContext()
                 mirror.discard()
                 return .handled(nil)
@@ -132,6 +136,7 @@ public final class EngineRouter {
 
             // Option+key (without Cmd/Ctrl) outside Return/Enter: bypass Telex transforms, still match shortcuts (e.g. √√ → ✅).
             if option, !Self.returnKeys.contains(keyCode) {
+                skippingLeadingWWord = false
                 return .handled(handleOptionKeyLocked(vikey: vikey, keyCode: keyCode, shift: shift, char: char))
             }
 
@@ -173,6 +178,25 @@ public final class EngineRouter {
 
     private func interceptVikeyLocked(_ vikey: TypingEngine, keyCode: UInt16, caps: Bool,
                                       shift: Bool) -> (Int, [Character], Bool)? {
+        if skippingLeadingWWord {
+            if keyCode == Self.backspaceKey {
+                mirror.apply(deleteCount: 1, insert: [])
+                if mirror.currentWord.isEmpty { skippingLeadingWWord = false }
+                return nil
+            }
+            if keyCode == Self.spaceKey || Self.keyFollowsEdit(keyCode, shift: shift) || Self.cursorKeys.contains(keyCode) {
+                skippingLeadingWWord = false
+                if let result = expandShortcutLocked(keyCode: keyCode, shift: shift) {
+                    vikey.resetContext()
+                    observeLocked(keyCode: keyCode, shift: shift, caps: caps, result: result)
+                    return result
+                }
+                observeLocked(keyCode: keyCode, shift: shift, caps: caps, result: nil)
+                return nil
+            }
+            observeLocked(keyCode: keyCode, shift: shift, caps: caps, result: nil)
+            return nil
+        }
         if let result = expandShortcutLocked(keyCode: keyCode, shift: shift) {
             vikey.resetContext()
             observeLocked(keyCode: keyCode, shift: shift, caps: caps, result: result)
@@ -187,8 +211,10 @@ public final class EngineRouter {
             observeLocked(keyCode: keyCode, shift: shift, caps: caps, result: immediate)
             return immediate
         }
-        // Honor `skipWShortcut`: when standalone `w` starts a word and skip-w is enabled, let raw `w` pass through.
+        // Honor `skipWShortcut`: when standalone `w` starts a word and skip-w is enabled, let raw `w` and the rest
+        // of that word pass through without feeding Vikey mid-word.
         if _skipWShortcut, vietnamese, keyCode == Self.wKey, mirror.currentWord.isEmpty {
+            skippingLeadingWWord = true
             vikey.resetContext()
             observeLocked(keyCode: keyCode, shift: shift, caps: caps, result: nil)
             return nil
@@ -220,10 +246,13 @@ public final class EngineRouter {
     }
 
     /// The ⌃⌫ key (design 5.1): the last word between its Telex form and its raw keys.
-    public func convertLastWord() -> (Int, [Character], Bool)? {
+    /// Pass `frontmostBundleID` when calling off the main thread so AppKit `NSWorkspace` is never queried there.
+    public func convertLastWord(frontmostBundleID bundleIDOverride: String? = nil) -> (Int, [Character], Bool)? {
         lock.withLock {
+            skippingLeadingWWord = false
             guard activeLocked == .vikey, let vikeyEngine else { return nil }
-            guard !CodeApps.contains(frontmostBundleID()),
+            let bundleID = bundleIDOverride ?? frontmostBundleID()
+            guard !CodeApps.contains(bundleID),
                   vietnamese || _languageBeforeAutoSwitch != nil else {
                 vikeyEngine.resetContext()
                 mirror.discard()
@@ -353,6 +382,7 @@ public final class EngineRouter {
         lock.withLock {
             guard method != self.method else { return }
             self.method = method
+            skippingLeadingWWord = false
             vikey?.resetContext()
             refreshLocked()
         }
@@ -362,6 +392,7 @@ public final class EngineRouter {
     public func setEnabled(_ vietnamese: Bool, explicit: Bool = false) {
         lock.withLock {
             self.vietnamese = vietnamese
+            skippingLeadingWWord = false
             vikey?.setVietnamese(vietnamese)
             if explicit { _languageBeforeAutoSwitch = nil }
         }
@@ -396,6 +427,7 @@ public final class EngineRouter {
     /// Every place the macOS app drops the word goes through `RustBridge.clearBuffer*` to here.
     public func clear() {
         lock.withLock {
+            skippingLeadingWWord = false
             vikey?.resetContext()
             mirror.reset()
         }

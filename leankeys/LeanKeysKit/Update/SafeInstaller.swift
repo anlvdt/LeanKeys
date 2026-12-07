@@ -227,10 +227,27 @@ public enum SafeInstaller {
 
     /// The one place a downloaded update is kept. A pending path restored from the preferences (which any process of
     /// the same user can write) must be this file, or it is ignored.
-    public static let updateFileName = "GoNhanh-update.dmg"
+    public static let updateSubdirectory = "io.github.anlvdt.leankeys"
+    public static let updateFileName = "LeanKeys-update.dmg"
+
+    public static func updateDirectory(in caches: URL) -> URL {
+        caches.appendingPathComponent(updateSubdirectory, isDirectory: true)
+    }
+
+    public static func updateFileURL(in caches: URL) -> URL {
+        updateDirectory(in: caches).appendingPathComponent(updateFileName)
+    }
+
+    @discardableResult
+    public static func prepareUpdateDirectory(in caches: URL) throws -> URL {
+        let dir = updateDirectory(in: caches)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path)
+        return dir
+    }
 
     public static func isExpectedUpdatePath(_ path: String, caches: URL) -> Bool {
-        let expected = caches.appendingPathComponent(updateFileName).standardizedFileURL.path
+        let expected = updateFileURL(in: caches).standardizedFileURL.path
         return URL(fileURLWithPath: path).standardizedFileURL.path == expected
     }
 

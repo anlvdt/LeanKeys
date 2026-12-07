@@ -8,9 +8,9 @@ public struct TerminalVietnameseSection: View {
     static let title = "Gõ tiếng Việt trong Terminal"
     static let note = "Tắt tiếng Việt trước khi gõ mật khẩu (sudo, ssh)."
 
-    /// The terminals in `CodeApps.terminals` that `appURL` finds installed, with their names, sorted by name.
+    /// The terminals in `AppCompatibilityRegistry.terminals` that `appURL` finds installed, with their names, sorted by name.
     static func installedTerminals(appURL: (String) -> URL?) -> [(bundleID: String, name: String)] {
-        VietnameseAppsCard.installed(CodeApps.terminals, appURL: appURL)
+        VietnameseAppsCard.installed(AppCompatibilityRegistry.terminals, appURL: appURL)
     }
 
     private let onChange: () -> Void
@@ -23,7 +23,7 @@ public struct TerminalVietnameseSection: View {
     public var body: some View {
         VietnameseAppsCard(
             title: Self.title, note: Self.note,
-            apps: Self.installedTerminals { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) },
+            apps: InstalledAppURLCache.cachedInstalled(AppCompatibilityRegistry.terminals, cacheKey: "terminals"),
             chosen: { KeyPassthrough.vietnameseTerminals() },
             set: { on, id in KeyPassthrough.setVietnamese(on, terminal: id) },
             onChange: onChange)
@@ -53,10 +53,31 @@ public struct RemoteVietnameseSection: View {
     public var body: some View {
         VietnameseAppsCard(
             title: Self.title, note: Self.note,
-            apps: Self.installedRemotes { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) },
+            apps: InstalledAppURLCache.cachedInstalled(KeyPassthrough.remoteBundleIDs, cacheKey: "remotes"),
             chosen: { KeyPassthrough.vietnameseRemotes() },
             set: { on, id in KeyPassthrough.setVietnamese(on, remote: id) },
             onChange: onChange)
+    }
+}
+
+/// Short-TTL cache for LaunchServices lookups so SwiftUI body re-renders don't scan ~40 bundle IDs on every tick.
+private enum InstalledAppURLCache {
+    private struct Entry {
+        let timestamp: CFAbsoluteTime
+        let apps: [(bundleID: String, name: String)]
+    }
+    private static let ttl: CFAbsoluteTime = 10.0
+    private static let lock = NSLock()
+    private static var entries: [String: Entry] = [:]
+
+    static func cachedInstalled(_ ids: Set<String>, cacheKey: String) -> [(bundleID: String, name: String)] {
+        let now = CFAbsoluteTimeGetCurrent()
+        if let entry = lock.withLock({ entries[cacheKey] }), now - entry.timestamp < ttl {
+            return entry.apps
+        }
+        let scanned = VietnameseAppsCard.installed(ids) { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) }
+        lock.withLock { entries[cacheKey] = Entry(timestamp: now, apps: scanned) }
+        return scanned
     }
 }
 

@@ -50,4 +50,31 @@ public final class ClipboardRestoreChain<Snapshot> {
             return original
         }
     }
+
+    /// Atomically snapshots the user's pasteboard if needed, executes `write` (returning the new `changeCount`),
+    /// and updates chain state under `lock` so concurrent restores cannot interleave between read, write, and token issue.
+    public func performPaste(currentChangeCount: () -> Int, snapshot: () -> Snapshot, write: () -> Int) -> Token {
+        lock.withLock {
+            if original == nil || lastWrittenChangeCount != currentChangeCount() {
+                original = snapshot()
+            }
+            let newCount = write()
+            lastWrittenChangeCount = newCount
+            generation += 1
+            return Token(generation: generation, changeCount: newCount)
+        }
+    }
+
+    /// Atomically verifies `token` is still the latest paste and the pasteboard is unmodified, then invokes `restore`
+    /// while holding `lock` so a concurrent paste on the event-tap thread cannot snapshot or overwrite mid-restore.
+    @discardableResult
+    public func performRestore(_ token: Token, currentChangeCount: () -> Int, restore: (Snapshot) -> Void) -> Bool {
+        lock.withLock {
+            guard token.generation == generation else { return false }
+            defer { original = nil; lastWrittenChangeCount = nil }
+            guard currentChangeCount() == token.changeCount, let orig = original else { return false }
+            restore(orig)
+            return true
+        }
+    }
 }

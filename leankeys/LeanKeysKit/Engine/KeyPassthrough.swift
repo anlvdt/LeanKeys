@@ -59,9 +59,9 @@ public enum KeyPassthrough {
     /// The terminals the user chose to type Vietnamese in (Cài đặt › Nâng cao): bundle IDs, none by default.
     public static let terminalVietnameseKey = "LeanKeys.terminalVietnamese"
 
-    /// The chosen terminals that are terminals (`CodeApps.terminals`); anything else stored there is ignored.
+    /// The chosen terminals that are terminals (`AppCompatibilityRegistry.terminals`); anything else stored there is ignored.
     public static func vietnameseTerminals(defaults: UserDefaults = .standard) -> Set<String> {
-        Set(defaults.stringArray(forKey: terminalVietnameseKey) ?? []).intersection(CodeApps.terminals)
+        Set(defaults.stringArray(forKey: terminalVietnameseKey) ?? []).intersection(AppCompatibilityRegistry.terminals)
     }
 
     /// Chooses (or no longer chooses) a terminal for Vietnamese typing.
@@ -92,14 +92,22 @@ public enum KeyPassthrough {
     /// `CodeApps.contains`, so nothing typed there is learned or capitalised.
     public static func reason(bundleID: String?, focused: AXUIElement?,
                               defaults: UserDefaults = .standard) -> String? {
+        reasonWithAXStatus(bundleID: bundleID, focused: focused, defaults: defaults).reason
+    }
+
+    /// Same decision as `reason(bundleID:focused:defaults:)`, plus `axFailed` when `focused` was queried and
+    /// timed out / errored so callers can feed `AXCircuitBreaker`.
+    public static func reasonWithAXStatus(bundleID: String?, focused: AXUIElement?,
+                                          defaults: UserDefaults = .standard) -> (reason: String?, axFailed: Bool) {
         if let bundleID, remoteBundleIDs.contains(bundleID),
-           !vietnameseRemotes(defaults: defaults).contains(bundleID) { return "remote" }
+           !vietnameseRemotes(defaults: defaults).contains(bundleID) { return ("remote", false) }
         if let bundleID, AppCompatibilityRegistry.terminals.contains(bundleID),
-           !vietnameseTerminals(defaults: defaults).contains(bundleID) { return "terminal" }
-        if let bundleID, credentialAppBundleIDs.contains(bundleID) { return "credential-app" }
-        guard let focused else { return nil }
+           !vietnameseTerminals(defaults: defaults).contains(bundleID) { return ("terminal", false) }
+        if let bundleID, credentialAppBundleIDs.contains(bundleID) { return ("credential-app", false) }
+        guard let focused else { return (nil, false) }
         // An error or timeout reads as "not a credential field": typing must not stall or stop on a busy app.
-        return isCredentialField(attributes: readAttributes(focused) ?? [:]) ? "credential" : nil
+        guard let attrs = readAttributes(focused) else { return (nil, true) }
+        return (isCredentialField(attributes: attrs) ? "credential" : nil, false)
     }
 
     /// Pure decision on the focused element's attributes (AX attribute name → string value).

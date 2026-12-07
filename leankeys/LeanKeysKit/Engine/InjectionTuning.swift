@@ -269,10 +269,19 @@ extension BrowserEditorInjection {
 
     /// The element's DOM classes, read with a 25 ms cap; empty when the app does not expose them or does not answer.
     public static func domClasses(of element: AXUIElement) -> [String] {
+        domClassesWithStatus(of: element).classes
+    }
+
+    /// Same as `domClasses(of:)`, plus `axFailed` when AX failed with a responsiveness error (cannotComplete / apiDisabled).
+    public static func domClassesWithStatus(of element: AXUIElement) -> (classes: [String], axFailed: Bool) {
         AXUIElementSetMessagingTimeout(element, 0.025)
         var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, "AXDOMClassList" as CFString, &value) == .success else { return [] }
-        return (value as? [String]) ?? []
+        let status = AXUIElementCopyAttributeValue(element, "AXDOMClassList" as CFString, &value)
+        if status == .cannotComplete || status == .apiDisabled {
+            return ([], true)
+        }
+        guard status == .success else { return ([], false) }
+        return ((value as? [String]) ?? [], false)
     }
 }
 

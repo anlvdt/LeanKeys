@@ -10,6 +10,8 @@ public enum LeftoverLearnedData {
         FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/LeanKeys")
     }
 
+    /// The phrase learner's old `learn.bin` and its key files.
+    static var learnURL: URL { KeychainEncryptedFileStore.defaultURL }
     /// `learned-names.bin` and its key files (`<file>.aes-gcm.key`, `<file>.hmac-sha256.key`).
     static var namesURL: URL { supportFolder.appendingPathComponent("learned-names.bin") }
     /// The pinned words ("Từ giữ nguyên") and their key files.
@@ -24,8 +26,13 @@ public enum LeftoverLearnedData {
     public static func removeInBackground() {
         forgetRemovedSettings(in: .standard)
         DispatchQueue.global(qos: .utility).async {
+            removeStore(at: learnURL, keychainService: "io.github.anlvdt.leankeys.learn")
             removeStore(at: namesURL, keychainService: "io.github.anlvdt.leankeys.names")
             removeStore(at: pinnedWordsURL, keychainService: "io.github.anlvdt.leankeys.undo")
+            let fm = FileManager.default
+            if let contents = try? fm.contentsOfDirectory(atPath: supportFolder.path), contents.isEmpty {
+                try? fm.removeItem(at: supportFolder)
+            }
         }
     }
 

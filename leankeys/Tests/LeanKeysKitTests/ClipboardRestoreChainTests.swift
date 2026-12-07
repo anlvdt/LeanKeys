@@ -69,4 +69,22 @@ final class ClipboardRestoreChainTests: XCTestCase {
         fire(paste("B", on: pb, chain: chain), on: pb, chain: chain)
         XCTAssertEqual(pb.content, "U2")
     }
+
+    func testAtomicPerformPasteAndPerformRestore() {
+        let pb = FakePasteboard(), chain = ClipboardRestoreChain<String>()
+        let a = chain.performPaste(
+            currentChangeCount: { pb.count },
+            snapshot: { pb.content },
+            write: { pb.write("A"); return pb.count }
+        )
+        let b = chain.performPaste(
+            currentChangeCount: { pb.count },
+            snapshot: { pb.content },
+            write: { pb.write("B"); return pb.count }
+        )
+        XCTAssertFalse(chain.performRestore(a, currentChangeCount: { pb.count }) { pb.write($0) })
+        XCTAssertEqual(pb.content, "B")
+        XCTAssertTrue(chain.performRestore(b, currentChangeCount: { pb.count }) { pb.write($0) })
+        XCTAssertEqual(pb.content, "O")
+    }
 }

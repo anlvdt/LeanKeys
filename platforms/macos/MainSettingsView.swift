@@ -394,6 +394,7 @@ class AppState: ObservableObject {
                 profileSavedEnabled = isEnabled
             }
             RustBridge.setEnabled(true)
+            EngineRouter.shared.setEnabled(InputSourceObserver.shared.isAllowedInputSource, explicit: true) // LEANKEYS-HOOK: language-sync
             setEnabledSilently(true)
         }
     }
@@ -2261,11 +2262,17 @@ struct InlineSnippetsView: View {
     }
 
     private func saveForm() {
+        let key = formKey.trimmingCharacters(in: .whitespaces)
+        guard !key.isEmpty, !formValue.isEmpty else { return }
         if let id = editingId, let idx = appState.shortcuts.firstIndex(where: { $0.id == id }) {
-            appState.shortcuts[idx].key = formKey
+            appState.shortcuts[idx].key = key
             appState.shortcuts[idx].value = formValue
+        } else if let idx = appState.shortcuts.firstIndex(where: { $0.key.lowercased() == key.lowercased() }) {
+            appState.shortcuts[idx].key = key
+            appState.shortcuts[idx].value = formValue
+            appState.shortcuts[idx].isEnabled = true
         } else {
-            appState.shortcuts.append(ShortcutItem(key: formKey, value: formValue, isEnabled: true))
+            appState.shortcuts.append(ShortcutItem(key: key, value: formValue, isEnabled: true))
         }
         clearForm()
     }
@@ -2293,9 +2300,24 @@ struct InlineSnippetsView: View {
             panel.begin { response in
                 guard response == .OK, let url = panel.url else { return }
                 DispatchQueue.global(qos: .userInitiated).async {
-                    guard let content = try? String(contentsOf: url, encoding: .utf8) else { return }
-                    DispatchQueue.main.async {
-                        _ = appState?.importShortcuts(from: content)
+                    do {
+                        let content: String
+                        if let utf8 = try? String(contentsOf: url, encoding: .utf8) {
+                            content = utf8
+                        } else {
+                            content = try String(contentsOf: url, encoding: .utf16)
+                        }
+                        DispatchQueue.main.async {
+                            _ = appState?.importShortcuts(from: content)
+                        }
+                    } catch {
+                        DispatchQueue.main.async {
+                            let alert = NSAlert()
+                            alert.messageText = "Không đọc được tệp gõ tắt"
+                            alert.informativeText = error.localizedDescription
+                            alert.alertStyle = .warning
+                            alert.runModal()
+                        }
                     }
                 }
             }
@@ -2310,9 +2332,19 @@ struct InlineSnippetsView: View {
             panel.allowedContentTypes = [.plainText]
             panel.begin { response in
                 guard response == .OK, let url = panel.url else { return }
+                let content = appState?.exportShortcuts() ?? ""
                 DispatchQueue.global(qos: .userInitiated).async {
-                    let content = appState?.exportShortcuts() ?? ""
-                    try? content.write(to: url, atomically: true, encoding: .utf8)
+                    do {
+                        try content.write(to: url, atomically: true, encoding: .utf8)
+                    } catch {
+                        DispatchQueue.main.async {
+                            let alert = NSAlert()
+                            alert.messageText = "Không lưu được tệp gõ tắt"
+                            alert.informativeText = error.localizedDescription
+                            alert.alertStyle = .warning
+                            alert.runModal()
+                        }
+                    }
                 }
             }
         }

@@ -92,6 +92,7 @@ public final class KeychainEncryptedFileStore: LearnStore, LearnKeyProvider {
             for account in [Account.aes, Account.hmac] {
                 let key = Self.keyURL(for: url, account: account)
                 if FileManager.default.fileExists(atPath: key.path) { try FileManager.default.removeItem(at: key) }
+                try? legacy?.delete(account)
             }
         }
     }

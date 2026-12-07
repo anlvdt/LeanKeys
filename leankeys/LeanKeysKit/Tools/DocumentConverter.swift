@@ -170,28 +170,41 @@ public enum DocumentConverter {
 
     // MARK: - RTF, DOC, ODT
 
+    /// Executes AppKit attributed-string / importer calls on the main thread when invoked from a worker queue.
+    private static func onMain<T>(_ work: () throws -> T) throws -> T {
+        if Thread.isMainThread { return try work() }
+        return try DispatchQueue.main.sync(execute: work)
+    }
+
     private static func convertAttributed(_ url: URL, _ conversion: VietnameseConversion, into folder: URL, label: String,
                                           readAs: NSAttributedString.DocumentType, writeAs: NSAttributedString.DocumentType,
                                           ext: String) throws -> Output {
-        let attributed: NSAttributedString
-        do {
-            attributed = try NSAttributedString(url: url, options: [.documentType: readAs], documentAttributes: nil)
-        } catch { throw Failure.unreadable(error.localizedDescription) }
-        guard attributed.length > 0 else { throw Failure.noText }
-        let from: VietnameseCharset?
-        switch conversion.source {
-        case .unicode: from = nil
-        case let .charset(c): from = c
-        case .auto: from = VietnameseCharsetDetector.detect(attributed.string)?.charset ?? fontHint(in: attributed)
+        let (attributed, from, data): (NSAttributedString, VietnameseCharset?, Data) = try onMain {
+            let attr: NSAttributedString
+            do {
+                attr = try NSAttributedString(url: url, options: [.documentType: readAs], documentAttributes: nil)
+            } catch { throw Failure.unreadable(error.localizedDescription) }
+            guard attr.length > 0 else { throw Failure.noText }
+            let detectedFrom: VietnameseCharset?
+            switch conversion.source {
+            case .unicode: detectedFrom = nil
+            case let .charset(c): detectedFrom = c
+            case .auto: detectedFrom = VietnameseCharsetDetector.detect(attr.string)?.charset ?? fontHint(in: attr)
+            }
+            if conversion.source == .auto, detectedFrom == nil, conversion.target == nil, conversion.caseTool == .keep {
+                throw VietnameseCharset.containsUnicodeVietnamese(attr.string) ? Failure.alreadyUnicode : Failure.notRecognized
+            }
+            let converted = convertAttributed(attr, conversion, decodingFrom: detectedFrom)
+            let encoded: Data
+            do {
+                encoded = try converted.data(from: NSRange(location: 0, length: converted.length),
+                                             documentAttributes: [.documentType: writeAs])
+            } catch { throw Failure.writeFailed(error.localizedDescription) }
+            return (attr, detectedFrom, encoded)
         }
-        if conversion.source == .auto, from == nil, conversion.target == nil, conversion.caseTool == .keep {
-            throw VietnameseCharset.containsUnicodeVietnamese(attributed.string) ? Failure.alreadyUnicode : Failure.notRecognized
-        }
-        let converted = convertAttributed(attributed, conversion, decodingFrom: from)
+        _ = attributed
         let out = outputURL(for: url, in: folder, label: label, ext: ext)
         do {
-            let data = try converted.data(from: NSRange(location: 0, length: converted.length),
-                                          documentAttributes: [.documentType: writeAs])
             try data.write(to: out)
         } catch { throw Failure.writeFailed(error.localizedDescription) }
         return Output(url: out, decodedFrom: from, notes: from.map { ["Bảng mã nguồn: \($0.shortName)"] } ?? [])

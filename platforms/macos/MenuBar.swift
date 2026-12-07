@@ -740,7 +740,8 @@ class MenuBarController: NSObject, NSWindowDelegate {
 
         window.contentViewController = nil
         settingsWindow = nil
-        NSApp.setActivationPolicy(.accessory)
+        let hasOtherTitledWindow = NSApp.windows.contains { $0 !== window && $0.isVisible && $0.styleMask.contains(.titled) } // LEANKEYS-HOOK: settings-engine
+        if !hasOtherTitledWindow { NSApp.setActivationPolicy(.accessory) } // LEANKEYS-HOOK: settings-engine
 
         // Restart app to reclaim memory if enabled
         // Use deferred restart: if app is quitting, applicationWillTerminate

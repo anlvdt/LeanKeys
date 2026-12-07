@@ -212,10 +212,11 @@ final class SafeInstallerTests: XCTestCase {
 
     func testRestoredUpdatePathMustBeTheCachesFile() {
         let caches = URL(fileURLWithPath: "/Users/u/Library/Caches")
-        XCTAssertTrue(SafeInstaller.isExpectedUpdatePath("/Users/u/Library/Caches/GoNhanh-update.dmg", caches: caches))
-        XCTAssertFalse(SafeInstaller.isExpectedUpdatePath("/tmp/GoNhanh-update.dmg", caches: caches))
-        XCTAssertFalse(SafeInstaller.isExpectedUpdatePath("/Users/u/Library/Caches/x/../../GoNhanh-update.dmg",
-                                                          caches: caches), "resolved, it is Library/GoNhanh-update.dmg")
-        XCTAssertFalse(SafeInstaller.isExpectedUpdatePath("/Users/u/Library/Caches/evil.dmg", caches: caches))
+        XCTAssertTrue(SafeInstaller.isExpectedUpdatePath("/Users/u/Library/Caches/io.github.anlvdt.leankeys/LeanKeys-update.dmg", caches: caches))
+        XCTAssertFalse(SafeInstaller.isExpectedUpdatePath("/Users/u/Library/Caches/GoNhanh-update.dmg", caches: caches))
+        XCTAssertFalse(SafeInstaller.isExpectedUpdatePath("/tmp/LeanKeys-update.dmg", caches: caches))
+        XCTAssertFalse(SafeInstaller.isExpectedUpdatePath("/Users/u/Library/Caches/io.github.anlvdt.leankeys/x/../../LeanKeys-update.dmg",
+                                                          caches: caches), "resolved, it is Caches/LeanKeys-update.dmg")
+        XCTAssertFalse(SafeInstaller.isExpectedUpdatePath("/Users/u/Library/Caches/io.github.anlvdt.leankeys/evil.dmg", caches: caches))
     }
 }

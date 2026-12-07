@@ -42,4 +42,17 @@ final class ConverterQueueTests: XCTestCase {
         poll()
         wait(for: [done], timeout: 5)
     }
+
+    func testApplyFileResultMatchesByIDAfterMutation() {
+        let model = ConverterModel()
+        let first = URL(fileURLWithPath: "/tmp/a.txt")
+        let second = URL(fileURLWithPath: "/tmp/b.txt")
+        model.add([first, second])
+        let secondID = model.files[1].id
+        model.files.removeFirst()
+        model.applyFileResult(id: secondID, state: .failed("err"))
+        guard case .failed("err") = model.files[0].state else {
+            return XCTFail("expected second file to be updated by ID")
+        }
+    }
 }
