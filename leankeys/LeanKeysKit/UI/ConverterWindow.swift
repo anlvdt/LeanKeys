@@ -24,8 +24,8 @@ public final class ConverterWindowController: NSObject, NSWindowDelegate {
             self.window = window
         }
         if !files.isEmpty { model.add(files); model.mode = .files }
-        // A menu-bar app needs to become a regular app for its window to take keyboard focus.
-        NSApp.setActivationPolicy(.regular)
+        // Stay an accessory app (hidden from Dock) while activating the window for keyboard focus.
+        NSApp.setActivationPolicy(.accessory)
         ensureMainMenu()
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
@@ -57,11 +57,7 @@ public final class ConverterWindowController: NSObject, NSWindowDelegate {
 
     public func windowWillClose(_ notification: Notification) {
         model.clearTextBuffers()
-        // Go back to a menu-bar-only app unless another window (Settings…) is still open.
-        DispatchQueue.main.async {
-            let others = NSApp.windows.filter { $0 !== self.window && $0.isVisible && $0.styleMask.contains(.titled) }
-            if others.isEmpty { NSApp.setActivationPolicy(.accessory) }
-        }
+        NSApp.setActivationPolicy(.accessory)
     }
 }
 

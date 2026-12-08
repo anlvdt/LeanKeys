@@ -636,7 +636,7 @@ class MenuBarController: NSObject, NSWindowDelegate {
             settingsWindow = window
         }
         // Show app in menu bar temporarily
-        NSApp.setActivationPolicy(.regular)
+        NSApp.setActivationPolicy(.accessory) // LEANKEYS-HOOK: settings-engine (keep hidden from Dock)
         setupMainMenu() // Set menu before showing window
         NSApp.activate(ignoringOtherApps: true)
         settingsWindow?.makeKeyAndOrderFront(nil)
