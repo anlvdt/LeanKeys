@@ -1,0 +1,88 @@
+[
+  {
+    "id": "common",
+    "title": "Gõ nhanh thông dụng",
+    "subtitle": "Các từ tiếng Việt phổ thông có một nghĩa rõ ràng",
+    "symbol": "bolt.fill",
+    "entries": [
+      { "trigger": "ko", "replacement": "không" },
+      { "trigger": "dc", "replacement": "được" },
+      { "trigger": "ng", "replacement": "người" },
+      { "trigger": "nhg", "replacement": "nhưng" },
+      { "trigger": "vs", "replacement": "với" },
+      { "trigger": "cx", "replacement": "cũng" },
+      { "trigger": "mng", "replacement": "mọi người" },
+      { "trigger": "bth", "replacement": "bình thường" },
+      { "trigger": "hnay", "replacement": "hôm nay" },
+      { "trigger": "hqua", "replacement": "hôm qua" },
+      { "trigger": "ntn", "replacement": "như thế nào" },
+      { "trigger": "cty", "replacement": "công ty" },
+      { "trigger": "tgian", "replacement": "thời gian" },
+      { "trigger": "vde", "replacement": "vấn đề" },
+      { "trigger": "kqua", "replacement": "kết quả" },
+      { "trigger": "dchi", "replacement": "địa chỉ" }
+    ]
+  },
+  {
+    "id": "office",
+    "title": "Hành chính & Văn phòng",
+    "subtitle": "Cụm từ hành chính, giấy tờ, hợp đồng và email công việc",
+    "symbol": "doc.text.fill",
+    "entries": [
+      { "trigger": "chxhcnvn", "replacement": "Cộng hòa xã hội chủ nghĩa Việt Nam" },
+      { "trigger": "doclap", "replacement": "Độc lập - Tự do - Hạnh phúc" },
+      { "trigger": "ubnd", "replacement": "Ủy ban nhân dân" },
+      { "trigger": "hdnd", "replacement": "Hội đồng nhân dân" },
+      { "trigger": "tnhh", "replacement": "Trách nhiệm hữu hạn" },
+      { "trigger": "cccd", "replacement": "Căn cước công dân" },
+      { "trigger": "bhxh", "replacement": "Bảo hiểm xã hội" },
+      { "trigger": "bhyt", "replacement": "Bảo hiểm y tế" },
+      { "trigger": "bhtn", "replacement": "Bảo hiểm thất nghiệp" },
+      { "trigger": "gplx", "replacement": "Giấy phép lái xe" },
+      { "trigger": "gtgt", "replacement": "Giá trị gia tăng" },
+      { "trigger": "mst", "replacement": "Mã số thuế" },
+      { "trigger": "stk", "replacement": "Số tài khoản" },
+      { "trigger": "hdong", "replacement": "hợp đồng" },
+      { "trigger": "hdon", "replacement": "hóa đơn" },
+      { "trigger": "kgui", "replacement": "Kính gửi:" },
+      { "trigger": "ttrong", "replacement": "Trân trọng," },
+      { "trigger": "kchao", "replacement": "Kính chào," }
+    ]
+  },
+  {
+    "id": "locations",
+    "title": "Địa danh Việt Nam",
+    "subtitle": "Quốc gia, các thành phố trực thuộc Trung ương và đô thị lớn",
+    "symbol": "map.fill",
+    "entries": [
+      { "trigger": "vn", "replacement": "Việt Nam" },
+      { "trigger": "hn", "replacement": "Hà Nội" },
+      { "trigger": "tphcm", "replacement": "Thành phố Hồ Chí Minh" },
+      { "trigger": "hcm", "replacement": "Hồ Chí Minh" },
+      { "trigger": "dnang", "replacement": "Đà Nẵng" },
+      { "trigger": "hphong", "replacement": "Hải Phòng" },
+      { "trigger": "ctho", "replacement": "Cần Thơ" },
+      { "trigger": "tphue", "replacement": "Thành phố Huế" },
+      { "trigger": "sgon", "replacement": "Sài Gòn" },
+      { "trigger": "vtau", "replacement": "Vũng Tàu" },
+      { "trigger": "ntrang", "replacement": "Nha Trang" },
+      { "trigger": "dlat", "replacement": "Đà Lạt" }
+    ]
+  },
+  {
+    "id": "symbols",
+    "title": "Ký hiệu & Mũi tên",
+    "subtitle": "Gõ xong bung ngay không cần bấm Space",
+    "symbol": "arrow.left.arrow.right",
+    "entries": [
+      { "trigger": "->", "replacement": "→" },
+      { "trigger": "<-", "replacement": "←" },
+      { "trigger": "=>", "replacement": "⇒" },
+      { "trigger": "!=", "replacement": "≠" },
+      { "trigger": "<=", "replacement": "≤" },
+      { "trigger": ">=", "replacement": "≥" },
+      { "trigger": "+-", "replacement": "±" },
+      { "trigger": "...", "replacement": "…" }
+    ]
+  }
+]

@@ -596,6 +596,22 @@ class AppState: ObservableObject {
         return imported
     }
 
+    // LEANKEYS-HOOK-BEGIN: shortcut-store
+    @discardableResult
+    func addPresetShortcuts(_ entries: [ShortcutPresetEntry]) -> Int {
+        let result = ShortcutPresetCatalog.merge(
+            selected: entries,
+            into: shortcuts,
+            keyOf: { $0.key },
+            makeItem: { ShortcutItem(key: $0, value: $1, isEnabled: true) }
+        )
+        if result.addedCount > 0 {
+            shortcuts = result.items
+        }
+        return result.addedCount
+    }
+
+    // LEANKEYS-HOOK-END
     /// Unescape shortcut value: \\n → newline, \\\\ → backslash
     private static func unescapeShortcutValue(_ value: String) -> String {
         var result = ""
@@ -2146,6 +2162,7 @@ struct InlineSnippetsView: View {
     @State private var formValue = ""
     @State private var editingId: UUID?
     @State private var selectedIds: Set<UUID> = []
+    @State private var showPresetSheet = false // LEANKEYS-HOOK: shortcut-store
 
     private var isEditing: Bool { editingId != nil }
     private var canSave: Bool { !formKey.isEmpty && !formValue.isEmpty }
@@ -2174,12 +2191,16 @@ struct InlineSnippetsView: View {
 
             Group {
                 if appState.shortcuts.isEmpty {
-                    Text("Chưa có từ viết tắt nào. Ví dụ: thêm vn → Việt Nam, rồi gõ vn và Space.")
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 24)
-                        .leanSecondary()
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(Color(NSColor.controlBackgroundColor))
+                    VStack(spacing: 10) { // LEANKEYS-HOOK: shortcut-store
+                        Text("Chưa có từ viết tắt nào. Ví dụ: thêm vn → Việt Nam, rồi gõ vn và Space.") // LEANKEYS-HOOK: shortcut-store
+                            .multilineTextAlignment(.center) // LEANKEYS-HOOK: shortcut-store
+                            .padding(.horizontal, 24) // LEANKEYS-HOOK: shortcut-store
+                            .leanSecondary() // LEANKEYS-HOOK: shortcut-store
+                        Button("Chọn từ bộ mẫu…") { showPresetSheet = true } // LEANKEYS-HOOK: shortcut-store
+                            .controlSize(.small) // LEANKEYS-HOOK: shortcut-store
+                    } // LEANKEYS-HOOK: shortcut-store
+                    .frame(maxWidth: .infinity, maxHeight: .infinity) // LEANKEYS-HOOK: shortcut-store
+                    .background(Color(NSColor.controlBackgroundColor)) // LEANKEYS-HOOK: shortcut-store
                 } else {
                     shortcutsTable
                 }
@@ -2191,6 +2212,7 @@ struct InlineSnippetsView: View {
             )
 
             HStack(spacing: 8) {
+                Button("Bộ mẫu…") { showPresetSheet = true } // LEANKEYS-HOOK: shortcut-store
                 Button("Nhập…") { importShortcuts() }
                 Button("Xuất…") { exportShortcuts() }
                     .disabled(appState.shortcuts.isEmpty)
@@ -2204,6 +2226,14 @@ struct InlineSnippetsView: View {
             .controlSize(.small)
         }
         .padding(20)
+        .sheet(isPresented: $showPresetSheet) { // LEANKEYS-HOOK: shortcut-store
+            ShortcutPresetSheet( // LEANKEYS-HOOK: shortcut-store
+                existingTriggers: Set(appState.shortcuts.map(\.key)), // LEANKEYS-HOOK: shortcut-store
+                onAdd: { entries in // LEANKEYS-HOOK: shortcut-store
+                    _ = appState.addPresetShortcuts(entries) // LEANKEYS-HOOK: shortcut-store
+                } // LEANKEYS-HOOK: shortcut-store
+            ) // LEANKEYS-HOOK: shortcut-store
+        } // LEANKEYS-HOOK: shortcut-store
     }
 
     private var shortcutsTable: some View {
